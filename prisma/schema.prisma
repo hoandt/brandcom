@@ -73,6 +73,7 @@ model CarrierSettings {
   vasTypes                      String[] @default([])
   collectFeeAmount              Int      @default(0)
   defaultDeliverInstruction     String?
+  operatingSchedule             Json?
   createdAt                     DateTime @default(now())
   updatedAt                     DateTime @updatedAt
 
@@ -141,6 +142,7 @@ model ProductVariant {
   isActive      Boolean              @default(true)
   imageUrl      String?
   inventories   WarehouseInventory[]
+  pancakeMappings PancakeVariantMapping[]
 }
 
 model Order {
@@ -175,8 +177,71 @@ model Order {
   voucherName      String?
   cartDiscount     Decimal?    @default(0)
   shippingDiscount Decimal?    @default(0)
+  vietQrPayment    Json?
+  vietQrReceipt    VietQrPaymentReceipt?
+  vietQrTransferReport VietQrTransferReport?
+  pancakeSync      PancakeOrderSync?
+  webhookVersion   Int         @default(1) @ignore // Accessed only by the optional webhook publisher.
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
+}
+
+enum PancakeSyncStatus {
+  PENDING
+  SYNCED
+  FAILED
+  VERIFY
+  SKIPPED
+}
+
+enum PancakeSyncOperation {
+  CREATE
+  UPDATE
+  CANCEL
+}
+
+model PancakeOrderSync {
+  orderId         String                @id
+  order           Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shopId          Int
+  pancakeOrderId  String?
+  status          PancakeSyncStatus     @default(PENDING)
+  operation       PancakeSyncOperation?
+  revision        Int                   @default(1)
+  leaseToken      String?
+  leaseUntil      DateTime?
+  lastAttemptAt   DateTime?
+  lastSyncedAt    DateTime?
+  lastOrderStatus String?
+  errorCode       String?
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([shopId, pancakeOrderId])
+  @@index([shopId, status, updatedAt])
+}
+
+model PancakeVariantMapping {
+  shopId             Int
+  auriaVariantId     String
+  auriaVariant       ProductVariant @relation(fields: [auriaVariantId], references: [id], onDelete: Cascade)
+  pancakeProductId   String
+  pancakeVariationId String
+  pancakeProductName String
+  pancakeVariantName String?
+  pancakeSku         String?
+  updatedAt          DateTime       @updatedAt
+
+  @@id([shopId, auriaVariantId])
+  @@index([auriaVariantId])
+}
+
+model VietQrPaymentReceipt {
+  transactionId String   @id
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  amount        Decimal  @db.Decimal(20, 0)
+  currency      String
+  createdAt     DateTime @default(now())
 }
 
 model VietQrCallbackLog {
@@ -227,6 +292,12 @@ model BankAppReturnLog {
   @@index([createdAt, id])
 }
 
+model VietQrTransferReport {
+  orderId    String   @id
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reportedAt DateTime @default(now())
+}
+
 model CassoStatementAccount {
   connectionId  String
   accountNumber String
@@ -257,6 +328,30 @@ model CassoStatementTransaction {
 model CassoStatementSync {
   connectionId String   @id
   fetchedAt    DateTime
+}
+
+enum OrderWebhookStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+model OrderWebhookOutbox {
+  id            String             @id
+  orderId       String
+  orderVersion  Int
+  eventType     String
+  body          String             @db.Text
+  status        OrderWebhookStatus @default(PENDING)
+  attemptCount  Int                @default(0)
+  nextAttemptAt DateTime           @default(now())
+  responseCode  Int?
+  lastError     String?
+  deliveredAt   DateTime?
+  createdAt     DateTime           @default(now())
+
+  @@unique([orderId, orderVersion, eventType])
+  @@index([status, nextAttemptAt])
 }
 
 model OrderItem {
@@ -314,6 +409,22 @@ model ProductReview {
 
   @@unique([productId, userId])
   @@index([productId, status, createdAt])
+}
+
+model ReelView {
+  reelId    String   @db.VarChar(64)
+  viewerId  String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@id([reelId, viewerId])
+}
+
+model ReelLike {
+  reelId    String @db.VarChar(64)
+  browserId String @db.Uuid
+
+  @@id([reelId, browserId])
+  @@index([browserId])
 }
 
 model ReviewHelpfulVote {

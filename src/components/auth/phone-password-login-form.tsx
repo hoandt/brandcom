@@ -79,7 +79,7 @@ export function PhonePasswordLoginForm({
           inputMode="tel"
           autoComplete="tel"
           placeholder={t("phonePlaceholder")}
-          className="h-12 rounded-none text-base"
+          className="h-12 rounded-lg text-base"
           aria-invalid={Boolean(errorMessage)}
           autoFocus
         />
@@ -98,7 +98,7 @@ export function PhonePasswordLoginForm({
             }}
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
-            className="h-12 rounded-none pr-12"
+            className="h-12 rounded-lg pr-12"
             aria-invalid={Boolean(errorMessage)}
           />
           <button
@@ -118,14 +118,14 @@ export function PhonePasswordLoginForm({
       </label>
 
       {errorMessage && (
-        <p className="border-l-2 border-destructive bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
           {errorMessage}
         </p>
       )}
 
       <Button
         type="submit"
-        className="h-12 w-full rounded-none text-xs uppercase tracking-widest"
+        className="h-12 w-full rounded-lg text-xs font-semibold uppercase tracking-widest"
         disabled={
           loginMutation.isPending ||
           !isValidVietnamesePhone(phone) ||

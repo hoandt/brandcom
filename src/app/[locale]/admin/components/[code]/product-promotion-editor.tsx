@@ -9,6 +9,7 @@ import type { ProductPromotionConfig, PromotionSettings } from "@/lib/product-pr
 
 const toggleFields = [
   ["enabled", "Promotion layout"],
+  ["offerSpotlight", "Offers overview"],
   ["stickyBar", "Sticky purchase bar"],
   ["cartDrawer", "Cart confirmation drawer"],
   ["bundleUpgrade", "Offer bundle upgrades in the cart drawer"],
@@ -16,6 +17,7 @@ const toggleFields = [
 
 const copyFields = [
   ["intro", "Product introduction", 500],
+  ["purchaseCue", "Offer overview note (Vietnamese)", 180],
   ["returnPolicy", "Return policy", 1000],
   ["threePairIncludedGift", "Gift already packed with the 3-pair SKU", 120],
   ["flashVoucherCode", "Voucher code for the offer countdown", 80],
@@ -44,6 +46,7 @@ function PromotionFields({ settings, onChange, override = false }: {
 
   const inheritedLabel = override ? "Inherit shared setting" : "Use storefront default";
   const comparison = settings.comparison;
+  const buyXGetY = settings.buyXGetY;
 
   return (
     <div className="space-y-5">
@@ -141,6 +144,49 @@ function PromotionFields({ settings, onChange, override = false }: {
             )}
           </Field>
         ))}
+        <Field label="Benefit pills">
+          {(id) => (
+            <>
+              <Textarea id={id} rows={3} value={settings.benefits?.join("\n") ?? ""}
+                placeholder={override && settings.benefits === undefined ? inheritedLabel : "One benefit per line"}
+                onChange={(event) => update("benefits", event.target.value.split("\n"))} />
+              {override && (
+                <div className="flex gap-4 text-xs">
+                  <button type="button" className="underline" onClick={() => update("benefits", undefined)}>Inherit</button>
+                  <button type="button" className="underline" onClick={() => update("benefits", [])}>Hide</button>
+                </div>
+              )}
+            </>
+          )}
+        </Field>
+      </div>
+
+      <div className="space-y-3">
+        <Field label="Buy X, get Y">
+          {(id) => (
+            <select id={id} className={selectClass} value={buyXGetY ? "custom" : buyXGetY === null ? "off" : ""}
+              onChange={(event) => update("buyXGetY", event.target.value === "custom"
+                ? { buyPairs: 2, giftPairs: 1 }
+                : event.target.value === "off" ? null : undefined)}>
+              <option value="">{inheritedLabel}</option>
+              <option value="off">Off</option>
+              <option value="custom">Configure a bundle offer</option>
+            </select>
+          )}
+        </Field>
+        {buyXGetY && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {([["buyPairs", "Paid pairs"], ["giftPairs", "Free pairs"]] as const).map(([key, label]) => (
+                <Field key={key} label={label}>
+                  {(id) => <Input id={id} type="number" min={1} max={998} required value={buyXGetY[key]}
+                    onChange={(event) => update("buyXGetY", { ...buyXGetY, [key]: event.target.valueAsNumber })} />}
+                </Field>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">The customer selects an existing, in-stock bundle with the paid and free pairs packed together. The full bundle must have the same price as the paid bundle in the selected size.</p>
+          </>
+        )}
       </div>
 
       <Field label="Comparison table">

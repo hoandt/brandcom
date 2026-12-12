@@ -1,32 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations, useLocale } from "next-intl";
 import {
-  Truck,
+  Clock,
   Search,
-  CheckCircle2,
-  XCircle,
   Settings,
   Edit2,
   Trash2,
-  ExternalLink,
-  ShieldCheck,
-  Zap,
-  Boxes,
-  Loader2,
   RefreshCw,
-  Clock,
-  DollarSign,
   Plus,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CarrierScheduleEditor } from "@/components/admin/carrier-schedule-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Dialog,
   DialogContent,
@@ -35,7 +29,23 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { CarrierItem } from "@/app/api/admin/carriers/route";
+import type { CarrierItem } from "@/app/api/admin/carriers/route";
+import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
+import {
+  DEFAULT_CARRIER_SCHEDULE,
+  getCarrierScheduleStatus,
+  type CarrierOperatingSchedule,
+} from "@/lib/shipping/carrier-schedule";
+import { cn, formatPrice } from "@/lib/utils";
+
+const serviceTypes = [
+  { id: 1, label: "standard" },
+  { id: 2, label: "express" },
+  { id: 3, label: "economy" },
+] as const;
+
+const desktopColumn = "hidden @min-[54rem]:table-cell";
+const selectClassName = "h-9 rounded-md border border-input bg-card px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 
 export default function AdminCarriersPage() {
   const t = useTranslations("AdminCarriers");
@@ -48,6 +58,8 @@ export default function AdminCarriersPage() {
   // Modals
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingCarrier, setEditingCarrier] = useState<CarrierItem | null>(null);
+  const [schedulingCarrier, setSchedulingCarrier] = useState<CarrierItem | null>(null);
+  const [quickSchedule, setQuickSchedule] = useState<CarrierOperatingSchedule>(DEFAULT_CARRIER_SCHEDULE);
   const [deletingCarrier, setDeletingCarrier] = useState<CarrierItem | null>(null);
 
   // Form Fields
@@ -58,19 +70,21 @@ export default function AdminCarriersPage() {
   const [estimatedDelivery, setEstimatedDelivery] = useState("1-3 business days");
   const [trackingUrlTemplate, setTrackingUrlTemplate] = useState("");
   const [enabled, setEnabled] = useState(true);
+  const [operatingSchedule, setOperatingSchedule] = useState<CarrierOperatingSchedule>(DEFAULT_CARRIER_SCHEDULE);
 
   // ── 1. Fetch Carriers from DB ────────────────────────────────
-  const { data, isLoading, isError, refetch } = useQuery<{ carriers: CarrierItem[] }>({
+  const { data, isPending, isFetching, isError, refetch } = useQuery<{ carriers: CarrierItem[] }>({
     queryKey: ["admin-carriers"],
-    queryFn: async () => {
-      const res = await fetch("/api/admin/carriers");
+    queryFn: async ({ signal }) => {
+      const res = await fetch("/api/admin/carriers", { signal });
       if (!res.ok) throw new Error("Failed to fetch carriers");
       return res.json();
     },
     staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 
-  const carriers = data?.carriers || [];
+  const carriers = data?.carriers ?? [];
 
   // ── 2. Mutations ──────────────────────────────────────────────
   const createMutation = useMutation({
@@ -82,6 +96,7 @@ export default function AdminCarriersPage() {
       estimatedDelivery: string;
       trackingUrlTemplate: string;
       enabled: boolean;
+      operatingSchedule?: CarrierOperatingSchedule | null;
     }) => {
       const res = await fetch("/api/admin/carriers", {
         method: "POST",
@@ -94,15 +109,17 @@ export default function AdminCarriersPage() {
       }
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-carriers"] });
-      queryClient.invalidateQueries({ queryKey: ["shipping-carriers"] });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-carriers"] }),
+        queryClient.invalidateQueries({ queryKey: ["shipping-carriers"] }),
+      ]);
       toast.success(t("created"));
       setIsAddOpen(false);
       resetForm();
     },
     onError: (err: Error) => {
-      toast.error(err.message || t("loadError"));
+      toast.error(err.message || t("saveError"));
     },
   });
 
@@ -115,6 +132,7 @@ export default function AdminCarriersPage() {
       serviceType: number;
       estimatedDelivery?: string;
       trackingUrlTemplate?: string;
+      operatingSchedule?: CarrierOperatingSchedule | null;
     }) => {
       const res = await fetch("/api/admin/carriers", {
         method: "PUT",
@@ -124,14 +142,17 @@ export default function AdminCarriersPage() {
       if (!res.ok) throw new Error("Failed to update carrier");
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-carriers"] });
-      queryClient.invalidateQueries({ queryKey: ["shipping-carriers"] });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-carriers"] }),
+        queryClient.invalidateQueries({ queryKey: ["shipping-carriers"] }),
+      ]);
       toast.success(t("updated"));
       setEditingCarrier(null);
+      setSchedulingCarrier(null);
     },
     onError: () => {
-      toast.error(t("loadError"));
+      toast.error(t("saveError"));
     },
   });
 
@@ -143,14 +164,16 @@ export default function AdminCarriersPage() {
       if (!res.ok) throw new Error("Failed to delete carrier");
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-carriers"] });
-      queryClient.invalidateQueries({ queryKey: ["shipping-carriers"] });
-      toast.success("Carrier deleted");
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-carriers"] }),
+        queryClient.invalidateQueries({ queryKey: ["shipping-carriers"] }),
+      ]);
+      toast.success(t("deleted"));
       setDeletingCarrier(null);
     },
     onError: () => {
-      toast.error("Failed to delete carrier");
+      toast.error(t("deleteError"));
     },
   });
 
@@ -162,6 +185,7 @@ export default function AdminCarriersPage() {
     setEstimatedDelivery("1-3 business days");
     setTrackingUrlTemplate("");
     setEnabled(true);
+    setOperatingSchedule(DEFAULT_CARRIER_SCHEDULE);
   };
 
   const handleOpenAdd = () => {
@@ -178,13 +202,29 @@ export default function AdminCarriersPage() {
     setEstimatedDelivery(item.estimatedDelivery);
     setTrackingUrlTemplate(item.trackingUrlTemplate);
     setEnabled(item.enabled);
+    setOperatingSchedule(item.operatingSchedule ?? DEFAULT_CARRIER_SCHEDULE);
+  };
+
+  const handleOpenSchedule = (item: CarrierItem) => {
+    setSchedulingCarrier(item);
+    setQuickSchedule(item.operatingSchedule ?? { ...DEFAULT_CARRIER_SCHEDULE, enabled: true });
+  };
+
+  const validateSchedule = (schedule: CarrierOperatingSchedule) => {
+    if (!schedule.enabled) return true;
+    if (schedule.windows.some((window) => !window.start || !window.end || window.start === window.end)) {
+      toast.error(t("scheduleInvalidWindow"));
+      return false;
+    }
+    return true;
   };
 
   const handleSaveAdd = () => {
     if (!code.trim() || !name.trim()) {
-      toast.error("Please enter a valid carrier code and name");
+      toast.error(t("invalidCarrier"));
       return;
     }
+    if (!validateSchedule(operatingSchedule)) return;
     createMutation.mutate({
       code: code.trim(),
       name: name.trim(),
@@ -193,11 +233,13 @@ export default function AdminCarriersPage() {
       estimatedDelivery: estimatedDelivery.trim(),
       trackingUrlTemplate: trackingUrlTemplate.trim(),
       enabled,
+      operatingSchedule,
     });
   };
 
   const handleSaveEdit = () => {
     if (!editingCarrier || !name.trim()) return;
+    if (!validateSchedule(operatingSchedule)) return;
     updateMutation.mutate({
       carrier: editingCarrier.code,
       name: name.trim(),
@@ -206,552 +248,409 @@ export default function AdminCarriersPage() {
       serviceType: serviceTypeId,
       estimatedDelivery: estimatedDelivery.trim(),
       trackingUrlTemplate: trackingUrlTemplate.trim(),
+      operatingSchedule,
     });
   };
 
-  // Filter carriers
-  const filteredCarriers = carriers.filter((item) => {
-    const matchesSearch =
-      item.name.toLowerCase().includes(search.toLowerCase()) ||
-      item.code.toLowerCase().includes(search.toLowerCase()) ||
-      item.serviceType.toLowerCase().includes(search.toLowerCase());
+  const handleSaveQuickSchedule = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!schedulingCarrier) return;
+    if (!validateSchedule(quickSchedule)) return;
+    updateMutation.mutate({
+      carrier: schedulingCarrier.code,
+      name: schedulingCarrier.name,
+      enabled: schedulingCarrier.enabled,
+      baseFee: schedulingCarrier.baseFee,
+      serviceType: schedulingCarrier.serviceTypeId,
+      estimatedDelivery: schedulingCarrier.estimatedDelivery,
+      trackingUrlTemplate: schedulingCarrier.trackingUrlTemplate,
+      operatingSchedule: quickSchedule,
+    });
+  };
 
-    const matchesStatus =
-      statusFilter === "all"
-        ? true
-        : statusFilter === "active"
-        ? item.enabled
-        : !item.enabled;
+  function serviceLabel(carrier: CarrierItem) {
+    const type = serviceTypes.find(({ id }) => id === carrier.serviceTypeId);
+    return type ? t(type.label) : carrier.serviceType;
+  }
 
-    return matchesSearch && matchesStatus;
-  });
+  function apiStatus(carrier: CarrierItem) {
+    if (!carrier.isApiIntegrated) return t("manual");
+    return t(carrier.isApiConfigured ? "configured" : "notConfigured");
+  }
 
-  const activeCount = carriers.filter((c) => c.enabled).length;
-  const instantCount = carriers.filter((c) => c.serviceTypeId === 2 && c.enabled).length;
-  const apiConnectedCount = carriers.filter((c) => c.isApiConfigured).length;
+  const searchTerm = search.trim().toLocaleLowerCase(locale);
+  const filteredCarriers = carriers.filter((carrier) =>
+    (statusFilter === "all" || carrier.enabled === (statusFilter === "active"))
+    && [carrier.name, carrier.code, carrier.serviceType, serviceLabel(carrier)]
+      .some((value) => value.toLocaleLowerCase(locale).includes(searchTerm)),
+  );
+  const activeCount = carriers.filter(({ enabled }) => enabled).length;
+  const expressCount = carriers.filter(({ serviceTypeId, enabled }) => serviceTypeId === 2 && enabled).length;
+  const apiCount = carriers.filter(({ isApiIntegrated, isApiConfigured }) => isApiIntegrated && isApiConfigured).length;
+  const metrics = [
+    { label: t("totalCarriers"), value: carriers.length },
+    { label: t("checkoutEnabled"), value: activeCount },
+    { label: t("expressEnabled"), value: expressCount },
+    { label: t("apiConnected"), value: apiCount },
+  ];
+  const editorOpen = isAddOpen || editingCarrier !== null;
+  const saving = createMutation.isPending || updateMutation.isPending;
+  const mutating = saving || deleteMutation.isPending;
+
+  function closeEditor() {
+    setIsAddOpen(false);
+    setEditingCarrier(null);
+  }
+
+  function saveCarrier(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editingCarrier) handleSaveEdit();
+    else handleSaveAdd();
+  }
 
   return (
-    <div className="w-full space-y-4">
-      {/* ── Page Header ────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
+    <div className="@container min-w-0 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div>
-          <h1 className="text-lg font-bold uppercase tracking-wider flex items-center gap-2">
-            <Truck className="h-5 w-5 text-primary" />
-            {t("title")}
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">{t("subtitle")}</p>
+          <h1 className="text-2xl font-semibold">{t("title")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
         </div>
-
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             size="xs"
-            onClick={() => refetch()}
-            className="h-8 rounded-none text-xs"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            className="h-9 gap-1.5 rounded-md border-input bg-card px-2.5 tracking-normal text-foreground shadow-none hover:bg-muted hover:text-foreground"
           >
-            <RefreshCw className="h-3.5 w-3.5 mr-1" />
-            Refresh
+            <RefreshCw className={cn("size-3.5", isFetching && "motion-safe:animate-spin")} aria-hidden="true" />
+            {t("refresh")}
           </Button>
-
-          <Button
-            size="xs"
-            onClick={handleOpenAdd}
-            className="h-8 rounded-none text-xs uppercase tracking-wider font-bold"
-          >
-            <Plus className="h-3.5 w-3.5 mr-1" />
+          <Button size="xs" onClick={handleOpenAdd} disabled={mutating} className="h-9 gap-1.5 rounded-md px-3 tracking-normal shadow-none">
+            <Plus className="size-4" aria-hidden="true" />
             {t("add")}
           </Button>
         </div>
       </div>
 
-      {/* ── Metric Highlights Bar ──────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="border border-border p-3 bg-card rounded-none">
-          <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">Total Carriers</span>
-          <div className="text-xl font-bold mt-1 flex items-center justify-between">
-            {carriers.length}
-            <Boxes className="h-4 w-4 text-muted-foreground" />
+      <dl aria-busy={isPending} className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border @min-[38rem]:grid-cols-4">
+        {metrics.map(({ label, value }) => (
+          <div key={label} className="min-w-0 bg-card px-3 py-2.5 sm:px-4">
+            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+            <dd className="mt-1 text-xl leading-6 font-semibold tabular-nums">
+              {isPending ? <Skeleton className="h-6 w-6 rounded-sm" /> : data ? value : "—"}
+            </dd>
           </div>
+        ))}
+      </dl>
+
+      <section aria-label={t("carrierList")} className="overflow-hidden rounded-lg border bg-card">
+        <div className="flex flex-wrap items-center gap-2 border-b p-3">
+          <div className="relative min-w-full flex-1 sm:min-w-36 sm:max-w-sm">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              type="search"
+              aria-label={t("search")}
+              placeholder={t("search")}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="h-9 rounded-md pl-8 text-sm"
+            />
+          </div>
+          <select
+            aria-label={t("status")}
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
+            className={selectClassName}
+          >
+            <option value="all">{t("allStatuses")}</option>
+            <option value="active">{t("active")}</option>
+            <option value="inactive">{t("inactive")}</option>
+          </select>
+          {data && (
+            <span className="ml-auto text-xs text-muted-foreground tabular-nums" role="status">
+              {t("resultCount", { count: filteredCarriers.length, total: carriers.length })}
+            </span>
+          )}
         </div>
 
-        <div className="border border-border p-3 bg-card rounded-none">
-          <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">Active in Checkout</span>
-          <div className="text-xl font-bold mt-1 text-primary flex items-center justify-between">
-            {activeCount}
-            <CheckCircle2 className="h-4 w-4 text-primary" />
-          </div>
-        </div>
+        {isError && (
+          <p role="alert" className="m-0 border-b px-4 py-3 text-sm text-destructive">{t("loadError")}</p>
+        )}
+        <Table aria-label={t("carrierList")} aria-busy={isPending}>
+          <TableHeader className="bg-muted/65 text-xs">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col" className="h-9 px-3 text-muted-foreground sm:px-4">{t("name")}</TableHead>
+              <TableHead scope="col" className={cn(desktopColumn, "h-9 text-muted-foreground")}>{t("serviceType")}</TableHead>
+              <TableHead scope="col" className={cn(desktopColumn, "h-9 text-muted-foreground")}>{t("estimatedDelivery")}</TableHead>
+              <TableHead scope="col" className={cn(desktopColumn, "h-9 text-right text-muted-foreground")}>{t("baseFee")}</TableHead>
+              <TableHead scope="col" className="h-9 text-muted-foreground">{t("checkout")}</TableHead>
+              <TableHead scope="col" className={cn(desktopColumn, "h-9 text-muted-foreground")}>{t("schedule")}</TableHead>
+              <TableHead scope="col" className={cn(desktopColumn, "h-9 text-muted-foreground")}>{t("apiIntegrated")}</TableHead>
+              <TableHead scope="col" className="h-9 pr-3 text-right text-muted-foreground sm:pr-4">{t("actions")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isPending && [0, 1, 2].map((index) => (
+              <TableRow key={index} aria-hidden="true" className="hover:bg-transparent">
+                <TableCell className="px-3 py-3 sm:px-4"><Skeleton className="h-8 w-20 rounded-md" /></TableCell>
+                <TableCell className={desktopColumn}><Skeleton className="h-4 w-20" /></TableCell>
+                <TableCell className={desktopColumn}><Skeleton className="h-4 w-24" /></TableCell>
+                <TableCell className={desktopColumn}><Skeleton className="ml-auto h-4 w-14" /></TableCell>
+                <TableCell><Skeleton className="h-4 w-8 rounded-full" /></TableCell>
+                <TableCell className={desktopColumn}><Skeleton className="h-5 w-24 rounded-full" /></TableCell>
+                <TableCell className={desktopColumn}><Skeleton className="h-4 w-16" /></TableCell>
+                <TableCell className="pr-3 sm:pr-4"><Skeleton className="ml-auto h-7 w-16 rounded-md" /></TableCell>
+              </TableRow>
+            ))}
+            {data && filteredCarriers.length === 0 && (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={8} className="px-4 py-8 text-center whitespace-normal text-muted-foreground">
+                  {t("empty")}
+                </TableCell>
+              </TableRow>
+            )}
+            {filteredCarriers.map((carrier) => {
+              const fee = formatPrice(carrier.baseFee, locale, "VND");
+              const service = serviceLabel(carrier);
+              const estimate = carrier.estimatedDelivery === "1-3 business days" ? t("standardEstimate") : carrier.estimatedDelivery;
+              const integration = apiStatus(carrier);
+              const serviceArea = carrier.code === GRAB_CARRIER ? t("grabServiceArea") : null;
+              const scheduleStatus = getCarrierScheduleStatus(carrier.operatingSchedule);
 
-        <div className="border border-border p-3 bg-card rounded-none">
-          <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">Instant / Express</span>
-          <div className="text-xl font-bold mt-1 flex items-center justify-between">
-            {instantCount}
-            <Zap className="h-4 w-4 text-foreground/80" />
-          </div>
-        </div>
-
-        <div className="border border-border p-3 bg-card rounded-none">
-          <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">API Connected</span>
-          <div className="text-xl font-bold mt-1 flex items-center justify-between">
-            {apiConnectedCount}
-            <ShieldCheck className="h-4 w-4 text-primary" />
-          </div>
-        </div>
-      </div>
-
-      {/* ── Search & Filter Controls ───────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between bg-muted/20 p-2.5 border border-border">
-        <div className="relative flex-1">
-          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            placeholder={t("search")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-8 pl-8 text-xs bg-background rounded-none"
-          />
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] uppercase font-bold text-muted-foreground mr-1">Filter:</span>
-          {(["all", "active", "inactive"] as const).map((mode) => (
-            <Button
-              key={mode}
-              type="button"
-              variant={statusFilter === mode ? "default" : "outline"}
-              size="xs"
-              onClick={() => setStatusFilter(mode)}
-              className={`h-7 text-[10px] uppercase tracking-wider font-bold rounded-none ${
-                statusFilter === mode ? "bg-primary text-primary-foreground" : ""
-              }`}
-            >
-              {mode === "all" ? t("allStatuses") : mode === "active" ? t("active") : t("inactive")}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      {/* ── Carrier List Table Grid ────────────────────────────────── */}
-      <div className="border border-border bg-card rounded-none overflow-hidden">
-        {isLoading ? (
-          <div className="p-8 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
-            <Loader2 className="h-4 w-4 animate-spin text-primary" />
-            {t("loading")}
-          </div>
-        ) : isError ? (
-          <div className="p-8 text-center text-xs text-destructive flex items-center justify-center gap-2">
-            <XCircle className="h-4 w-4" />
-            {t("loadError")}
-          </div>
-        ) : filteredCarriers.length === 0 ? (
-          <div className="p-8 text-center text-xs text-muted-foreground space-y-3">
-            <p>{t("empty")}</p>
-            <Button
-              size="xs"
-              onClick={handleOpenAdd}
-              className="h-8 rounded-none text-xs uppercase tracking-wider font-bold"
-            >
-              <Plus className="h-3.5 w-3.5 mr-1" />
-              {t("add")}
-            </Button>
-          </div>
-        ) : (
-          <div className="divide-y divide-border">
-            {filteredCarriers.map((carrier) => (
-              <div
-                key={carrier.id}
-                className="p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/15 transition-colors"
-              >
-                {/* Left: Carrier Identity & Specs */}
-                <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <div className="w-11 h-11 border border-border bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 flex items-center justify-center font-bold text-xs uppercase shrink-0 rounded-none tracking-wider">
-                    {carrier.logoBadge}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-xs font-bold uppercase tracking-wider truncate">
-                        {carrier.name}
-                      </h3>
-                      <span className="text-[10px] text-muted-foreground uppercase font-mono">
-                        ({carrier.code})
-                      </span>
-                      {carrier.enabled ? (
-                        <span className="bg-primary/10 border border-primary/20 text-primary text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-none">
-                          {t("active")}
-                        </span>
-                      ) : (
-                        <span className="bg-muted text-muted-foreground text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-none">
-                          {t("inactive")}
+              return (
+                <TableRow key={carrier.id} className="hover:bg-muted/40">
+                  <th scope="row" className="px-3 py-2.5 text-left font-normal sm:px-4">
+                    <span className="block font-semibold break-words">{carrier.name}</span>
+                    {carrier.name.toLowerCase() !== carrier.code.toLowerCase() && (
+                      <span className="block font-mono text-xs break-all text-muted-foreground">{carrier.code}</span>
+                    )}
+                    <span className="mt-1 block text-xs leading-relaxed break-words text-muted-foreground @min-[54rem]:hidden">
+                      {service} · {estimate} · <span className="whitespace-nowrap tabular-nums">{fee}</span>
+                      {serviceArea && <span className="block">{serviceArea}</span>}
+                      {scheduleStatus.isScheduled && (
+                        <span className="block">
+                          {scheduleStatus.windowsLabel} · {t(scheduleStatus.isOpen ? "scheduleOpenBadge" : "scheduleClosedBadge")}
                         </span>
                       )}
-                      {carrier.code === "spx" && (
-                        <span className="border border-border text-[9px] font-medium px-1.5 py-0.5 text-muted-foreground uppercase rounded-none flex items-center gap-1">
-                          <ShieldCheck className="h-3 w-3 text-primary" /> API Sync
-                        </span>
-                      )}
-                      {carrier.serviceTypeId === 2 && (
-                        <span className="bg-primary/10 text-primary text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-none flex items-center gap-1">
-                          <Zap className="h-3 w-3" /> Instant 2H
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-1 flex items-center gap-4 text-[11px] text-muted-foreground flex-wrap">
-                      <span className="flex items-center gap-1">
-                        <Clock className="h-3 w-3" /> {carrier.estimatedDelivery}
-                      </span>
-                      <span className="flex items-center gap-1 font-medium text-foreground">
-                        <DollarSign className="h-3 w-3 text-muted-foreground" /> Base Fee: {carrier.baseFee.toLocaleString("vi-VN")} ₫
-                      </span>
-                      <span className="text-[10px] text-muted-foreground">
-                        Service: {carrier.serviceType}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Quick Action Controls */}
-                <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-                  <div className="flex items-center gap-2 border border-border px-2.5 py-1 bg-background">
-                    <span className="text-[10px] uppercase font-bold text-muted-foreground">Checkout</span>
-                    <Switch
-                      checked={carrier.enabled}
-                      onCheckedChange={(checked) =>
-                        updateMutation.mutate({
+                      {carrier.isApiIntegrated && <span className="block">{t("apiIntegrated")} · {integration}</span>}
+                    </span>
+                  </th>
+                  <TableCell className={cn(desktopColumn, "whitespace-normal")}>
+                    {service}
+                    {serviceArea && <span className="block text-xs text-muted-foreground">{serviceArea}</span>}
+                  </TableCell>
+                  <TableCell className={cn(desktopColumn, "max-w-52 whitespace-normal break-words")}>{estimate}</TableCell>
+                  <TableCell className={cn(desktopColumn, "text-right font-medium tabular-nums")}>{fee}</TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={carrier.enabled}
+                        disabled={mutating}
+                        onCheckedChange={(checked) => updateMutation.mutate({
                           carrier: carrier.code,
                           enabled: checked,
                           baseFee: carrier.baseFee,
                           serviceType: carrier.serviceTypeId,
-                        })
-                      }
-                      aria-label={`Toggle ${carrier.name}`}
-                    />
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => handleOpenEdit(carrier)}
-                    className="h-8 text-xs rounded-none uppercase tracking-wider font-bold"
-                  >
-                    <Edit2 className="h-3 w-3 mr-1" />
-                    Configure
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => setDeletingCarrier(carrier)}
-                    className="h-8 text-xs rounded-none text-destructive hover:bg-destructive/10"
-                    title="Delete carrier"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-
-                  {carrier.code === "spx" && (
-                    <Button
-                      render={<Link href={`/${locale}/admin/settings/shipping`} />}
-                      variant="ghost"
-                      size="xs"
-                      className="h-8 text-xs rounded-none text-muted-foreground hover:text-foreground"
-                      title="SPX API Settings"
+                        })}
+                        aria-label={t("toggleCheckout", { name: carrier.name })}
+                      />
+                      <span className={cn("hidden text-xs @min-[54rem]:inline", carrier.enabled ? "font-medium text-primary" : "text-muted-foreground")}>
+                        {t(carrier.enabled ? "active" : "inactive")}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell className={cn(desktopColumn, "whitespace-normal")}>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSchedule(carrier)}
+                      disabled={mutating}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                        scheduleStatus.isScheduled
+                          ? scheduleStatus.isOpen
+                            ? "border-primary/25 bg-primary/[0.06] text-primary hover:bg-primary/10"
+                            : "border-border bg-muted/70 text-muted-foreground hover:border-primary/30 hover:text-foreground"
+                          : "border-border/80 bg-white text-muted-foreground hover:border-primary/30 hover:text-primary",
+                      )}
                     >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+                      <Clock className="size-3 shrink-0" aria-hidden="true" />
+                      {scheduleStatus.isScheduled ? (
+                        <span className="tabular-nums">
+                          {scheduleStatus.windowsLabel} · {t(scheduleStatus.isOpen ? "scheduleOpenBadge" : "scheduleClosedBadge")}
+                        </span>
+                      ) : (
+                        <span>{t("scheduleAlways")}</span>
+                      )}
+                    </button>
+                  </TableCell>
+                  <TableCell className={cn(desktopColumn, "text-xs", carrier.isApiIntegrated && carrier.isApiConfigured ? "font-medium text-primary" : "text-muted-foreground")}>
+                    {integration}
+                  </TableCell>
+                  <TableCell className="pr-3 sm:pr-4">
+                    <div className="flex justify-end gap-0.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => handleOpenSchedule(carrier)}
+                        disabled={mutating}
+                        className={cn(
+                          "rounded-md",
+                          scheduleStatus.isScheduled ? "text-primary" : "text-muted-foreground",
+                        )}
+                        aria-label={t("scheduleEdit", { name: carrier.name })}
+                        title={t("schedule")}
+                      >
+                        <Clock className="size-4" aria-hidden="true" />
+                      </Button>
+                      {carrier.code.toLowerCase() === "spx" && (
+                        <Button
+                          render={<Link href={`/${locale}/admin/settings/shipping`} />}
+                          variant="ghost"
+                          size="icon-xs"
+                          className="rounded-md text-muted-foreground"
+                          aria-label={t("apiSettings")}
+                          title={t("apiSettings")}
+                        >
+                          <Settings className="size-4" aria-hidden="true" />
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => handleOpenEdit(carrier)}
+                        disabled={mutating}
+                        className="rounded-md text-muted-foreground"
+                        aria-label={t("editCarrier", { name: carrier.name })}
+                        title={t("edit")}
+                      >
+                        <Edit2 className="size-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => setDeletingCarrier(carrier)}
+                        disabled={mutating}
+                        className="rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={t("deleteCarrier", { name: carrier.name })}
+                        title={t("delete")}
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+        {isPending && <p role="status" className="sr-only">{t("loading")}</p>}
+      </section>
 
-      {/* ── Add Carrier Modal ─────────────────────────────────────── */}
-      <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-        <DialogContent className="rounded-none sm:max-w-md p-4 [&_[data-slot=dialog-close]]:rounded-none border-border">
-          <DialogHeader className="border-b border-border pb-3">
-            <DialogTitle className="text-xs uppercase tracking-wider font-bold flex items-center gap-2">
-              <Plus className="h-4 w-4 text-primary" />
-              {t("add")}
+      <Dialog open={editorOpen} onOpenChange={(open) => { if (!open) closeEditor(); }}>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl sm:max-w-lg">
+          <DialogHeader className="pr-8">
+            <DialogTitle className="text-lg leading-snug font-semibold">
+              {editingCarrier ? t("editCarrier", { name: editingCarrier.name }) : t("add")}
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Add a new courier shipping partner to your database.
-            </DialogDescription>
+            <DialogDescription className="sr-only">{t("subtitle")}</DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-3 py-3 text-xs">
-            <div className="grid gap-1.5">
-              <Label htmlFor="add-code" className="text-xs uppercase tracking-widest font-bold">
-                Carrier Code (unique identifier)
-              </Label>
-              <Input
-                id="add-code"
-                placeholder="e.g. jnt, grab, lalamove, spx, vtp"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                className="h-9 text-xs rounded-none"
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="add-name" className="text-xs uppercase tracking-widest font-bold">
-                {t("name")}
-              </Label>
-              <Input
-                id="add-name"
-                placeholder="e.g. J&T Express, GrabExpress 2H"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="h-9 text-xs rounded-none"
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="add-baseFee" className="text-xs uppercase tracking-widest font-bold">
-                {t("baseFee")} (VND)
-              </Label>
-              <Input
-                id="add-baseFee"
-                type="number"
-                min="0"
-                step="1000"
-                value={baseFee}
-                onChange={(e) => setBaseFee(Number(e.target.value) || 0)}
-                className="h-9 text-xs rounded-none"
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="add-sla" className="text-xs uppercase tracking-widest font-bold">
-                {t("estimatedDelivery")}
-              </Label>
-              <Input
-                id="add-sla"
-                placeholder="e.g. 1 - 2 business days"
-                value={estimatedDelivery}
-                onChange={(e) => setEstimatedDelivery(e.target.value)}
-                className="h-9 text-xs rounded-none"
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="add-serviceType" className="text-xs uppercase tracking-widest font-bold">
-                Service Mode
-              </Label>
-              <select
-                id="add-serviceType"
-                value={serviceTypeId}
-                onChange={(e) => setServiceTypeId(Number(e.target.value))}
-                className="h-9 border border-border bg-background px-3 text-xs rounded-none w-full"
-              >
-                <option value={1}>Standard Service (Standard / Nhanh)</option>
-                <option value={2}>Express / Instant Service (Hỏa Tốc 2H)</option>
-                <option value={3}>Economy Service (Tiết Kiệm)</option>
-              </select>
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="add-tracking" className="text-xs uppercase tracking-widest font-bold">
-                {t("trackingUrl")}
-              </Label>
-              <Input
-                id="add-tracking"
-                placeholder="e.g. https://jtexpress.vn/track?billcode={trackingNumber}"
-                value={trackingUrlTemplate}
-                onChange={(e) => setTrackingUrlTemplate(e.target.value)}
-                className="h-9 text-xs rounded-none"
-              />
-            </div>
-
-            <div className="flex items-center justify-between border p-2.5 bg-muted/20 mt-1">
-              <Label htmlFor="add-enabled" className="text-xs font-bold uppercase tracking-wider">
-                Enable for Checkout
-              </Label>
-              <Switch
-                id="add-enabled"
-                checked={enabled}
-                onCheckedChange={setEnabled}
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="border-t border-border pt-3 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => setIsAddOpen(false)}
-              className="h-8 rounded-none text-xs"
-            >
-              {t("cancel")}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              onClick={handleSaveAdd}
-              disabled={createMutation.isPending}
-              className="h-8 rounded-none text-xs uppercase tracking-wider font-bold"
-            >
-              {createMutation.isPending ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                t("save")
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Edit Carrier Settings Dialog Modal ──────────────────────── */}
-      <Dialog open={editingCarrier !== null} onOpenChange={(open) => !open && setEditingCarrier(null)}>
-        <DialogContent className="rounded-none sm:max-w-md p-4 [&_[data-slot=dialog-close]]:rounded-none border-border">
-          <DialogHeader className="border-b border-border pb-3">
-            <DialogTitle className="text-xs uppercase tracking-wider font-bold flex items-center gap-2">
-              <Truck className="h-4 w-4 text-primary" />
-              {t("edit")}: {editingCarrier?.name}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Configure rate, SLA, tracking URL, and activation status.
-            </DialogDescription>
-          </DialogHeader>
-
-          {editingCarrier && (
-            <div className="grid gap-3 py-3 text-xs">
-              <div className="flex items-center justify-between border p-2.5 bg-muted/20">
-                <Label htmlFor="edit-enabled-switch" className="text-xs font-bold uppercase tracking-wider">
-                  Enable for Checkout
-                </Label>
-                <Switch
-                  id="edit-enabled-switch"
-                  checked={enabled}
-                  onCheckedChange={setEnabled}
-                />
-              </div>
-
+          <form onSubmit={saveCarrier} className="grid gap-4">
+            {!editingCarrier && (
               <div className="grid gap-1.5">
-                <Label htmlFor="edit-name" className="text-xs uppercase tracking-widest font-bold">
-                  {t("name")}
-                </Label>
-                <Input
-                  id="edit-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="h-9 text-xs rounded-none"
-                />
+                <Label htmlFor="carrier-code">{t("code")}</Label>
+                <Input id="carrier-code" required maxLength={30} value={code} onChange={(event) => setCode(event.target.value)} className="h-9 rounded-lg" />
               </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="edit-baseFee" className="text-xs uppercase tracking-widest font-bold">
-                  {t("baseFee")} (VND)
-                </Label>
-                <Input
-                  id="edit-baseFee"
-                  type="number"
-                  min="0"
-                  step="1000"
-                  value={baseFee}
-                  onChange={(e) => setBaseFee(Number(e.target.value) || 0)}
-                  className="h-9 text-xs rounded-none"
-                />
-              </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="edit-sla" className="text-xs uppercase tracking-widest font-bold">
-                  {t("estimatedDelivery")}
-                </Label>
-                <Input
-                  id="edit-sla"
-                  value={estimatedDelivery}
-                  onChange={(e) => setEstimatedDelivery(e.target.value)}
-                  className="h-9 text-xs rounded-none"
-                />
-              </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="edit-serviceType" className="text-xs uppercase tracking-widest font-bold">
-                  Service Mode
-                </Label>
-                <select
-                  id="edit-serviceType"
-                  value={serviceTypeId}
-                  onChange={(e) => setServiceTypeId(Number(e.target.value))}
-                  className="h-9 border border-border bg-background px-3 text-xs rounded-none w-full"
-                >
-                  <option value={1}>Standard Service (Standard / Nhanh)</option>
-                  <option value={2}>Express / Instant Service (Hỏa Tốc 2H)</option>
-                  <option value={3}>Economy Service (Tiết Kiệm)</option>
+            )}
+            <div className="grid gap-1.5">
+              <Label htmlFor="carrier-name">{t("name")}</Label>
+              <Input id="carrier-name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} className="h-9 rounded-lg" />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid min-w-0 gap-1.5">
+                <Label htmlFor="carrier-service">{t("serviceType")}</Label>
+                <select id="carrier-service" value={serviceTypeId} onChange={(event) => setServiceTypeId(Number(event.target.value))} className={selectClassName}>
+                  {serviceTypes.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
                 </select>
               </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="edit-tracking" className="text-xs uppercase tracking-widest font-bold">
-                  {t("trackingUrl")}
-                </Label>
-                <Input
-                  id="edit-tracking"
-                  value={trackingUrlTemplate}
-                  onChange={(e) => setTrackingUrlTemplate(e.target.value)}
-                  className="h-9 text-xs rounded-none"
-                />
+              <div className="grid min-w-0 gap-1.5">
+                <Label htmlFor="carrier-fee">{t("baseFee")} (VND)</Label>
+                <Input id="carrier-fee" type="number" required min={0} value={baseFee} onChange={(event) => setBaseFee(Number(event.target.value) || 0)} className="h-9 rounded-lg tabular-nums" />
               </div>
             </div>
-          )}
+            <div className="grid gap-1.5">
+              <Label htmlFor="carrier-estimate">{t("estimatedDelivery")}</Label>
+              <Input id="carrier-estimate" maxLength={100} value={estimatedDelivery} onChange={(event) => setEstimatedDelivery(event.target.value)} className="h-9 rounded-lg" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="carrier-tracking">{t("trackingUrl")}</Label>
+              <Input id="carrier-tracking" maxLength={500} value={trackingUrlTemplate} onChange={(event) => setTrackingUrlTemplate(event.target.value)} className="h-9 rounded-lg" />
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/40 px-3.5 py-2.5">
+              <Label htmlFor="carrier-enabled">{t("checkoutEnabled")}</Label>
+              <Switch id="carrier-enabled" checked={enabled} onCheckedChange={setEnabled} />
+            </div>
 
-          <DialogFooter className="border-t border-border pt-3 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => setEditingCarrier(null)}
-              className="h-8 rounded-none text-xs"
-            >
-              {t("cancel")}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              onClick={handleSaveEdit}
-              disabled={updateMutation.isPending}
-              className="h-8 rounded-none text-xs uppercase tracking-wider font-bold"
-            >
-              {updateMutation.isPending ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                t("save")
-              )}
-            </Button>
-          </DialogFooter>
+            <CarrierScheduleEditor
+              value={operatingSchedule}
+              onChange={setOperatingSchedule}
+              disabled={saving}
+            />
+
+            <DialogFooter className="p-4">
+              <Button type="button" variant="outline" size="xs" onClick={closeEditor} className="rounded-lg border-input bg-card tracking-normal text-foreground">
+                {t("cancel")}
+              </Button>
+              <Button type="submit" size="xs" disabled={saving} className="rounded-lg tracking-normal">
+                {t(saving ? "saving" : "save")}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
-      {/* ── Delete Confirmation Dialog ─────────────────────────────── */}
-      <Dialog open={deletingCarrier !== null} onOpenChange={(open) => !open && setDeletingCarrier(null)}>
-        <DialogContent className="rounded-none sm:max-w-sm p-4 [&_[data-slot=dialog-close]]:rounded-none border-border">
-          <DialogHeader className="border-b border-border pb-3">
-            <DialogTitle className="text-xs uppercase tracking-wider font-bold text-destructive">
-              Delete Carrier: {deletingCarrier?.name}?
+      <Dialog open={schedulingCarrier !== null} onOpenChange={(open) => { if (!open) setSchedulingCarrier(null); }}>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl sm:max-w-lg">
+          <DialogHeader className="pr-8">
+            <DialogTitle className="text-lg leading-snug font-semibold">
+              {schedulingCarrier && t("scheduleEdit", { name: schedulingCarrier.name })}
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Are you sure you want to remove this carrier from your store database? This action cannot be undone.
-            </DialogDescription>
+            <DialogDescription className="text-xs">{t("scheduleSubtitle")}</DialogDescription>
           </DialogHeader>
 
-          <DialogFooter className="pt-3 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => setDeletingCarrier(null)}
-              className="h-8 rounded-none text-xs"
-            >
+          <form onSubmit={handleSaveQuickSchedule} className="grid gap-4">
+            <CarrierScheduleEditor
+              value={quickSchedule}
+              onChange={setQuickSchedule}
+              disabled={saving}
+            />
+
+            <DialogFooter className="p-4">
+              <Button type="button" variant="outline" size="xs" onClick={() => setSchedulingCarrier(null)} className="rounded-lg border-input bg-card tracking-normal text-foreground">
+                {t("cancel")}
+              </Button>
+              <Button type="submit" size="xs" disabled={saving} className="rounded-lg tracking-normal">
+                {t(saving ? "saving" : "save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deletingCarrier !== null} onOpenChange={(open) => { if (!open) setDeletingCarrier(null); }}>
+        <DialogContent className="rounded-lg sm:max-w-sm">
+          <DialogHeader className="pr-8">
+            <DialogTitle className="text-lg leading-snug font-semibold">
+              {deletingCarrier && t("deleteConfirm", { name: deletingCarrier.name })}
+            </DialogTitle>
+            <DialogDescription>{t("deleteDescription")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="p-3">
+            <Button type="button" variant="outline" size="xs" onClick={() => setDeletingCarrier(null)} className="rounded-md border-input bg-card tracking-normal text-foreground">
               {t("cancel")}
             </Button>
             <Button
@@ -760,9 +659,9 @@ export default function AdminCarriersPage() {
               size="xs"
               onClick={() => deletingCarrier && deleteMutation.mutate(deletingCarrier.code)}
               disabled={deleteMutation.isPending}
-              className="h-8 rounded-none text-xs uppercase tracking-wider font-bold"
+              className="rounded-md tracking-normal"
             >
-              {deleteMutation.isPending ? "Deleting..." : "Delete"}
+              {t(deleteMutation.isPending ? "deleting" : "delete")}
             </Button>
           </DialogFooter>
         </DialogContent>

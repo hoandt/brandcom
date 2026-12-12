@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { useRouter } from "next/navigation";
 
 type OrderDetailClientProps = {
   orderId: string;
@@ -18,32 +18,33 @@ export function OrderDetailClient({
 }: OrderDetailClientProps) {
   const [orderStatus, setOrderStatus] = useState(initialOrderStatus);
   const [paymentStatus, setPaymentStatus] = useState(initialPaymentStatus);
-  const [loading, setLoading] = useState(false);
-  const router = useRouter();
+  const queryClient = useQueryClient();
+  const changed = orderStatus !== initialOrderStatus || paymentStatus !== initialPaymentStatus;
 
-  const handleUpdate = async () => {
-    setLoading(true);
-    try {
+  const update = useMutation({
+    mutationFn: async () => {
       const res = await fetch(`/api/admin/orders/${orderId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderStatus, paymentStatus })
+        body: JSON.stringify({
+          orderStatus: orderStatus !== initialOrderStatus ? orderStatus : undefined,
+          paymentStatus: paymentStatus !== initialPaymentStatus ? paymentStatus : undefined,
+        }),
       });
 
       const data = await res.json();
-      if (res.ok && data.success) {
-        alert("Order status updated successfully!");
-        router.refresh();
-      } else {
-        alert(data.message || "Failed to update status");
-      }
-    } catch (e) {
-      console.error(e);
-      alert("Something went wrong");
-    } finally {
-      setLoading(false);
-    }
-  };
+      if (!res.ok || !data.success) throw new Error(data.message || "Failed to update status");
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "order", orderId] }),
+        queryClient.invalidateQueries({ queryKey: ["order", orderId] }),
+        queryClient.invalidateQueries({ queryKey: ["orders"] }),
+      ]);
+      alert("Order status updated successfully!");
+    },
+    onError: (error) => alert(error.message),
+  });
 
   return (
     <div className="bg-card border rounded-none p-3 shadow-none space-y-3">
@@ -90,11 +91,11 @@ export function OrderDetailClient({
       <div className="flex justify-end pt-2 border-t">
         <Button
           type="button"
-          onClick={handleUpdate}
-          disabled={loading}
+          onClick={() => update.mutate()}
+          disabled={!changed || update.isPending}
           className="h-9 px-6 rounded-none uppercase tracking-wider text-xs font-bold"
         >
-          {loading ? "Updating..." : "Save Status Changes"}
+          {update.isPending ? "Updating..." : "Save Status Changes"}
         </Button>
       </div>
     </div>

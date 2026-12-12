@@ -6,6 +6,11 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { PRODUCT_PROMOTION_CODE } from "@/lib/product-promotion";
+import { RELATED_PRODUCTS_TYPE } from "@/lib/related-products";
+import { REEL_PREFIX, REEL_TYPE } from "@/lib/reels";
+import { PANCAKE_SETTINGS_CODE } from "@/lib/pancake-settings";
+import { ORDER_WEBHOOK_SETTINGS_CODE } from "@/lib/order-webhook-settings";
+import { isOrderNotificationChannelCode, ORDER_NOTIFICATION_CHANNEL_CODES } from "@/lib/order-notification-channels";
 
 export async function GET() {
   if (!isAdminEmail((await auth())?.user?.email)) {
@@ -16,8 +21,9 @@ export async function GET() {
     const components = await prisma.dynamicComponent.findMany({
       where: {
         code: {
-          not: "theme-settings"
-        }
+          notIn: ["theme-settings", ORDER_WEBHOOK_SETTINGS_CODE, PANCAKE_SETTINGS_CODE, ...ORDER_NOTIFICATION_CHANNEL_CODES]
+        },
+        type: { notIn: [RELATED_PRODUCTS_TYPE, REEL_TYPE] },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -44,6 +50,21 @@ export async function POST(req: Request) {
 
     if (code === PRODUCT_PROMOTION_CODE || type === PRODUCT_PROMOTION_CODE) {
       return NextResponse.json({ error: "Use the Product Page Promotions component editor." }, { status: 400 });
+    }
+    if (code.startsWith(`${RELATED_PRODUCTS_TYPE}:`) || type === RELATED_PRODUCTS_TYPE) {
+      return NextResponse.json({ error: "Use the related-products settings in the product editor." }, { status: 400 });
+    }
+    if (code.startsWith(REEL_PREFIX) || type === REEL_TYPE) {
+      return NextResponse.json({ error: "Use the Reels editor." }, { status: 400 });
+    }
+    if (code === PANCAKE_SETTINGS_CODE || type === PANCAKE_SETTINGS_CODE) {
+      return NextResponse.json({ error: "Use Integrations settings." }, { status: 400 });
+    }
+    if (code === ORDER_WEBHOOK_SETTINGS_CODE || type === ORDER_WEBHOOK_SETTINGS_CODE) {
+      return NextResponse.json({ error: "Use Webhooks settings." }, { status: 400 });
+    }
+    if (isOrderNotificationChannelCode(code) || isOrderNotificationChannelCode(type)) {
+      return NextResponse.json({ error: "Use Notifications settings." }, { status: 400 });
     }
 
     let savedContent = content ?? {};

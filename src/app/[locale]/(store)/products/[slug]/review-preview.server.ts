@@ -2,8 +2,6 @@ import "server-only";
 
 import type { ReviewsResponse } from "@/components/storefront/product-reviews";
 
-const previewOfferDurationMs = 102 * 60_000 + 18_000;
-
 const sampleReviews = [
   { rating: 5, title: "Đúng phân loại đã chọn", body: "Mình nhận đúng loại đã chọn. Sản phẩm đúng mô tả và được đóng gói gọn gàng, kín đáo." },
   { rating: 5, title: "Dễ chọn và dễ sử dụng", body: "Thông tin các lựa chọn rõ ràng, mình tìm được loại phù hợp. Hướng dẫn sử dụng đi kèm cũng dễ hiểu." },
@@ -38,7 +36,6 @@ export function createReviewPreview() {
   return {
     reviewData,
     sold: 4_800,
-    endsAt: new Date(now + previewOfferDurationMs).toISOString(),
   };
 }
 

@@ -1,0 +1,39 @@
+@layer base {
+  /* The body scope also reaches dialogs and menus rendered through portals. */
+  body:has([data-admin-ui]) {
+    --font-heading: system-ui, sans-serif !important;
+    --background: #f7f8fa;
+    --foreground: #1f2937 !important;
+    --card-foreground: var(--foreground);
+    --popover-foreground: var(--foreground);
+    --muted: #f1f3f5;
+    --muted-foreground: #556170;
+    --color-muted-foreground: var(--muted-foreground);
+    --border: #e1e5ea;
+    --input: #d6dce3;
+    --sidebar: var(--card);
+    --sidebar-foreground: var(--foreground);
+    --sidebar-accent: var(--accent);
+    --sidebar-accent-foreground: var(--primary);
+    --sidebar-ring: var(--ring);
+    font-family: var(--font-heading);
+  }
+
+  body:has([data-admin-ui]) :where(h1, h2, h3, h4, h5, h6) {
+    margin: 0;
+    color: var(--foreground);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    letter-spacing: normal;
+    line-height: 1.35;
+  }
+
+  body:has([data-admin-ui]) :where(h1) {
+    font-size: 1.5rem;
+    line-height: 1.25;
+  }
+
+  body:has([data-admin-ui]) :where(h2) {
+    font-size: 1.125rem;
+  }
+}

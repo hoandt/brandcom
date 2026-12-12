@@ -1,20 +1,19 @@
 import { prisma } from "@/lib/prisma";
+import { storefrontProductCache } from "@/lib/storefront-product-cache";
 import {
-  defaultProductPromotion,
   PRODUCT_PROMOTION_CODE,
   resolveProductPromotion,
   validateProductPromotion,
 } from "@/lib/product-promotion";
 
-export async function getProductPromotion(slug: string) {
+export async function getProductPromotion(slug: string, cacheSeconds = 0) {
   try {
-    const component = await prisma.dynamicComponent.findUnique({
+    const component = await storefrontProductCache([PRODUCT_PROMOTION_CODE], cacheSeconds, () => prisma.dynamicComponent.findUnique({
       where: { code: PRODUCT_PROMOTION_CODE },
       select: { content: true, isActive: true },
-    });
+    }));
 
-    if (!component) return resolveProductPromotion(defaultProductPromotion, slug);
-    if (!component.isActive) return null;
+    if (!component?.isActive) return null;
 
     const { content } = validateProductPromotion(component.content);
     if (!content) return null;

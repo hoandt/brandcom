@@ -1,0 +1,30 @@
+.widget {
+  /* Override the SDK's inline stacking layer and keep sheets and dialogs above chat. */
+  z-index: 45 !important;
+}
+
+:global(body):has(
+  :global([data-slot="sheet-content"]:is([data-open], [data-ending-style])),
+  :global([data-slot="dialog-content"]:is([data-open], [data-ending-style]))
+) .widget {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+:global([data-storefront-layout]):has(:global([data-storefront-homepage])) > .widget[data-zalo-launcher] {
+  top: auto !important;
+  right: var(--homepage-dock-right) !important;
+  bottom: var(--homepage-dock-bottom) !important;
+}
+
+@media (width < 64rem) {
+  :global([data-storefront-layout]):has(:global([data-pdp-delivery-estimate])) > .widget[data-zalo-launcher] {
+    /* The SDK sets the launcher position inline. */
+    top: auto !important;
+    right: max(12px, env(safe-area-inset-right)) !important;
+    bottom: calc(
+      max(12px, env(safe-area-inset-bottom), var(--pdp-sticky-purchase-height, 0px) + 12px)
+        + var(--pdp-zalo-delivery-offset, 0px)
+    ) !important;
+  }
+}

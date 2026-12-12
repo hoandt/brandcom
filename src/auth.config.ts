@@ -1,5 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
-import { isAdminEmail } from "@/lib/admin-access";
+import { getAdminApiDenial, isAdminApiPath, isAdminEmail } from "@/lib/admin-access";
 
 export const authConfig = {
   pages: {
@@ -9,12 +9,16 @@ export const authConfig = {
     authorized({ auth, request: { nextUrl } }) {
       const isLoggedIn = !!auth?.user;
       const pathname = nextUrl.pathname;
-      const localeMatch = pathname.match(/^\/(en|vi|th)/);
-      const localePrefix = localeMatch ? localeMatch[0] : "";
+      if (isAdminApiPath(pathname)) return getAdminApiDenial(auth?.user) ?? true;
 
-      const isAdminRoute = /^\/(en|vi|th)?\/?admin/.test(pathname);
-      const isAdminAuthPage = /^\/(en|vi|th)?\/?admin\/login/.test(pathname);
-      const isUnauthorizedPage = /^\/(en|vi|th)?\/?admin\/unauthorized/.test(pathname);
+      const localeMatch = pathname.match(/^\/(en|vi|th)(?=\/|$)/);
+      const localePrefix = localeMatch ? localeMatch[0] : "";
+      const localPath = pathname.slice(localePrefix.length);
+      const adminPath = `${localePrefix || "/vi"}/admin`;
+
+      const isAdminRoute = /^\/admin(?:\/|$)/.test(localPath);
+      const isAdminAuthPage = /^\/admin\/login\/?$/.test(localPath);
+      const isUnauthorizedPage = /^\/admin\/unauthorized\/?$/.test(localPath);
       const isStoreAuthPage = /^\/(en|vi|th)?\/?(login|register)/.test(pathname);
 
       if (isUnauthorizedPage) {
@@ -24,9 +28,9 @@ export const authConfig = {
       if (isAdminAuthPage) {
         if (isLoggedIn) {
           if (isAdminEmail(auth?.user?.email)) {
-            return Response.redirect(new URL(`${localePrefix}/admin`, nextUrl));
+            return Response.redirect(new URL(adminPath, nextUrl));
           } else {
-            return Response.redirect(new URL(`${localePrefix}/admin/unauthorized`, nextUrl));
+            return Response.redirect(new URL(`${adminPath}/unauthorized`, nextUrl));
           }
         }
         return true;
@@ -40,11 +44,14 @@ export const authConfig = {
       }
 
       if (isAdminRoute) {
-        if (isLoggedIn) {
-          if (isAdminEmail(auth?.user?.email)) return true;
-          return Response.redirect(new URL(`${localePrefix}/admin/unauthorized`, nextUrl));
+        if (!isLoggedIn) {
+          const login = new URL(`${adminPath}/login`, nextUrl);
+          login.searchParams.set("callbackUrl", pathname + nextUrl.search);
+          return Response.redirect(login);
         }
-        return false; // Redirect unauthorized users to login page
+        if (!isAdminEmail(auth?.user?.email)) {
+          return Response.redirect(new URL(`${adminPath}/unauthorized`, nextUrl));
+        }
       }
 
       return true;

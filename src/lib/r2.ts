@@ -18,23 +18,21 @@ const s3Client = new S3Client({
 export async function uploadFileToR2(
   buffer: Buffer,
   fileName: string,
-  contentType: string
+  contentType: string,
+  objectKey = `${Date.now()}-${fileName.replace(/\s+/g, "-")}`,
 ): Promise<string> {
   const bucketName = process.env.R2_BUCKET || "";
   const publicUrl = process.env.R2_PUBLIC_URL || "";
 
-  // Unique filename to prevent overwrites
-  const uniqueFileName = `${Date.now()}-${fileName.replace(/\s+/g, "-")}`;
-
   await s3Client.send(
     new PutObjectCommand({
       Bucket: bucketName,
-      Key: uniqueFileName,
+      Key: objectKey,
       Body: buffer,
       ContentType: contentType,
     })
   );
 
   // Return the public CDN URL
-  return `${publicUrl.replace(/\/$/, "")}/${uniqueFileName}`;
+  return `${publicUrl.replace(/\/$/, "")}/${objectKey}`;
 }

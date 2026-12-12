@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { brandConfig } from "@/lib/brand-config";
 
@@ -44,7 +45,7 @@ export function invalidateStoreSettingsCache() {
   globalForStoreSettings.__storeSettingsCache = null;
 }
 
-export async function getStoreSettings(tenantId = DEFAULT_TENANT_ID) {
+export const getStoreSettings = cache(async (tenantId = DEFAULT_TENANT_ID) => {
   const now = Date.now();
   const cachedSettings = globalForStoreSettings.__storeSettingsCache;
   if (cachedSettings && cachedSettings.expiresAt > now && cachedSettings.data.tenantId === tenantId) {
@@ -65,7 +66,7 @@ export async function getStoreSettings(tenantId = DEFAULT_TENANT_ID) {
 
   globalForStoreSettings.__storeSettingsCache = { data: settings, expiresAt: now + CACHE_TTL_MS };
   return settings;
-}
+});
 
 export type PublicStoreSettings = Pick<
   Awaited<ReturnType<typeof getStoreSettings>>,

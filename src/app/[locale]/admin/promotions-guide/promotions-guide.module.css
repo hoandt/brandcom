@@ -1,0 +1,166 @@
+.guide {
+  --guide-ink: #251e20;
+  --guide-muted: #5b5053;
+  --guide-accent: #7a1331;
+  --guide-surface: #fcf8f7;
+  --guide-line: #eae0e2;
+  position: relative;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0.75rem auto;
+  padding: clamp(1rem, 4vw, 2.75rem);
+  background: #fff;
+  color: var(--guide-ink);
+  border: 1px solid var(--guide-line);
+  font: 1.0625rem/1.65 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.guide h1 {
+  margin: 0 0 0.5rem;
+  color: inherit;
+  font: 500 clamp(2rem, 1.5rem + 2vw, 3rem)/1.15 Georgia, serif;
+}
+
+.guide h2,
+.guide h3 {
+  color: inherit;
+  font: 650 1.45rem/1.3 system-ui, sans-serif;
+  letter-spacing: normal;
+  margin: 0 0 0.65rem;
+}
+
+.guide h3 {
+  font-size: 1.0625rem;
+  margin-top: 1.2rem;
+}
+
+.guide p { margin: 0.5rem 0 0.9rem; }
+.guide .brand { margin: 0.65rem 0 0.35rem; font-size: 0.9375rem; font-weight: 650; color: var(--guide-accent); }
+.intro { color: var(--guide-muted); }
+.path { color: var(--guide-muted); }
+.guide a { color: var(--guide-accent); text-decoration: underline; text-underline-offset: 0.2em; }
+.guide :focus-visible { outline: 3px solid var(--guide-accent); outline-offset: 4px; }
+
+.skipLink {
+  position: absolute;
+  z-index: 1;
+  inset: 0.75rem auto auto 0.75rem;
+  padding: 0.55rem 0.85rem;
+  background: #fff;
+}
+
+.skipLink:not(:focus) { clip-path: inset(50%); }
+.back { display: inline-flex; align-items: center; min-height: 44px; }
+
+.guide nav { margin-top: 1.25rem; }
+.guide nav p { margin-bottom: 0.25rem; }
+.guide nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  padding: 0;
+  margin: 0;
+}
+
+.guide nav li + li { margin: 0; }
+.guide nav a { display: inline-flex; align-items: center; min-height: 44px; }
+
+.guide section {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--guide-line);
+  scroll-margin-top: 1rem;
+}
+
+.guide ol { list-style: decimal; padding-inline-start: 1.55rem; margin: 0.65rem 0 1rem; }
+.guide li + li { margin-top: 0.55rem; }
+.guide code { font-size: 0.9375em; }
+
+.offerTypes { margin: 0.55rem 0 1rem; }
+.offerTypes > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0.25rem 1rem;
+  border-top: 1px solid var(--guide-line);
+  padding: 0.65rem 0.75rem;
+  background: var(--guide-surface);
+}
+
+.offerTypes dt { font-weight: 650; }
+
+.note {
+  padding: 0.75rem 0.9rem;
+  margin: 1rem 0;
+  border-inline-start: 3px solid var(--guide-accent);
+  background: var(--guide-surface);
+}
+
+.note p { margin: 0; }
+.note p + p { margin-top: 0.4rem; }
+
+.checklist li + li { margin: 0; }
+.checklist label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding-block: 0.55rem;
+  cursor: pointer;
+}
+
+.checklist input {
+  flex: 0 0 auto;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.3rem 0 0;
+  accent-color: var(--guide-accent);
+}
+
+@media screen and (max-width: 36rem) {
+  .guide { margin-block: 0; }
+  .offerTypes > div { grid-template-columns: 1fr; }
+}
+
+@page auria-promotions-guide { size: A4; margin: 14mm; }
+
+@media print {
+  :global([data-slot="sidebar-wrapper"]):has(.guide) {
+    page: auria-promotions-guide;
+    display: block;
+    min-height: 0;
+  }
+
+  :global([data-slot="sidebar-wrapper"]):has(.guide) > :global([data-slot="sidebar"]),
+  :global([data-slot="sidebar-wrapper"]):has(.guide) > main > header {
+    display: none;
+  }
+
+  :global([data-slot="sidebar-wrapper"]):has(.guide) > main > div { padding: 0; }
+
+  .guide {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 11pt;
+    line-height: 1.35;
+  }
+
+  .guide nav, .guide .skipLink, .guide .back { display: none; }
+  .guide h1 { font-size: 28pt; }
+  .guide h2 { font-size: 14pt; }
+  .guide h3 { font-size: 11pt; margin-block: 0.5rem 0.25rem; }
+  .guide p, .guide ol { margin-block: 0.32rem 0.5rem; }
+  .guide section { margin-top: 0.6rem; padding-top: 0.45rem; }
+  .guide li + li { margin-top: 0.24rem; }
+  .guide a { color: inherit; }
+  .offerTypes, .note { margin-block: 0.45rem; }
+  .offerTypes > div { padding: 0.28rem 0.4rem; }
+  .note { padding-block: 0.5rem; }
+  .checklist label { min-height: 0; padding-block: 0.25rem; }
+  .checklist input { width: 0.85em; height: 0.85em; margin-top: 0.22em; }
+  .guide h2, .guide h3, .path { break-after: avoid; }
+  .note, .offerTypes > div, .guide li { break-inside: avoid; }
+  .guide :global(#payment) { break-before: page; margin-top: 0; }
+}

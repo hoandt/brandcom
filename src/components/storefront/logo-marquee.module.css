@@ -1,12 +1,25 @@
 .viewport {
   margin-top: 1rem;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  scroll-snap-type: inline proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.track {
+  width: max-content;
 }
 
 .logos {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.5rem 1rem;
+  flex-wrap: nowrap;
+  gap: 0.75rem;
+  padding-inline: 0.25rem;
 }
 
 .logos[aria-hidden="true"] {
@@ -15,11 +28,12 @@
 
 .item {
   display: flex;
-  flex: 0 1 calc((100% - 1rem) / 2);
+  flex: 0 0 clamp(7.5rem, 38vw, 9rem);
   min-width: 0;
   min-height: 2.75rem;
   align-items: center;
   justify-content: center;
+  scroll-snap-align: start;
 }
 
 .wordmark {
@@ -57,23 +71,27 @@
   }
 }
 
-@media (min-width: 23rem) {
-  .item {
-    flex-basis: calc((100% - 2rem) / 3);
-  }
-}
-
 @media (min-width: 40rem) {
   .viewport {
     margin-top: 1.25rem;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+
+  .track {
+    width: auto;
   }
 
   .logos {
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 0.5rem 1.5rem;
+    padding-inline: 0;
   }
 
   .item {
-    flex-basis: calc((100% - 4.5rem) / 4);
+    flex: 0 1 calc((100% - 4.5rem) / 4);
+    scroll-snap-align: none;
   }
 }
 
@@ -84,7 +102,7 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 40rem) and (prefers-reduced-motion: no-preference) {
   .viewport[data-animated="true"]:not(:has(:focus-visible)) {
     container-type: inline-size;
     overflow: hidden;

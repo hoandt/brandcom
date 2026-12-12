@@ -108,7 +108,7 @@ export function OtpCodeInput({
           aria-label={`${label} ${index + 1}`}
           aria-invalid={invalid}
           autoFocus={index === 0}
-          className={`h-14 min-w-0 border bg-background text-center text-xl font-black tabular-nums outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50 ${invalid ? "border-destructive" : "border-input"}`}
+          className={`h-14 min-w-0 rounded-lg border bg-white text-center text-xl font-bold tabular-nums outline-none transition-[border-color,box-shadow] focus:border-primary/50 focus:ring-3 focus:ring-primary/15 disabled:opacity-50 ${invalid ? "border-destructive" : "border-input"}`}
         />
       ))}
     </div>

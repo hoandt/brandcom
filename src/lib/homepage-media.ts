@@ -57,6 +57,7 @@ export const socialVideoSchema = z.object({
   includeBundledVideos: z.boolean().optional(),
   items: z.array(z.object({
     title: z.string().trim().min(1, "Enter a video title.").max(120),
+    shortTitle: z.string().trim().max(120).optional(),
     posterUrl: publicUrl,
     videoUrl: optionalUrl,
     socialUrl: optionalUrl,
@@ -69,9 +70,10 @@ export const socialVideoSchema = z.object({
 
 export type LogoMarqueeContent = z.infer<typeof logoMarqueeSchema>
 export type SocialVideoContent = z.infer<typeof socialVideoSchema>
-export type SocialVideoClip = SocialVideoContent["items"][number] & { relatedProduct?: boolean }
+export type SocialVideoClip = SocialVideoContent["items"][number] & { relatedProduct?: boolean; openingQuestion?: string }
 
 export type SocialVideoFeedItem = SocialVideoClip & {
+  reelId?: string
   product?: { title: string; image?: string; price: string }
 }
 

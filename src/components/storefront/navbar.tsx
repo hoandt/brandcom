@@ -1,15 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react"
-import { createPortal } from "react-dom"
-import { usePathname, useRouter } from "next/navigation"
+import { useState, useEffect, useRef } from "react"
+import { createPortal, flushSync } from "react-dom"
+import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { Logo } from "@/components/ui/logo"
-import { Search, Menu, User, Globe, X, ShoppingBag, LogOut } from "lucide-react"
+import { Search, Menu, User, X, ShoppingBag, LogOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { useTranslations, useLocale } from "next-intl"
-import { LanguageSwitcher } from "./language-switcher"
+import { useLocale, useTranslations } from "next-intl"
 import { CartIcon } from "./cart-icon"
+import { StorefrontSearch } from "./storefront-search"
 import { isProductDetailsPath } from "./product-urgency"
 import {
   DropdownMenu,
@@ -17,36 +17,27 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent
 } from "@/components/ui/dropdown-menu"
-import { signOut } from "next-auth/react"
+import { signOutAndClearCart } from "@/lib/auth/client-sign-out"
 import type { Session } from "next-auth"
 import { DesktopCategoryMenu, MobileCategoryMenu } from "./category-navigation"
+import { useReelsDesktop } from "./use-reels-desktop"
 
-export function Navbar({ session, dynamicMenu, logoUrl }: { session: Session | null; dynamicMenu?: any[]; logoUrl?: string }) {
+type NavbarLink = { href: string; label: string }
+
+export function Navbar({ session, dynamicMenu, logoUrl }: { session: Session | null; dynamicMenu?: NavbarLink[] | null; logoUrl?: string }) {
   const pathname = usePathname()
-  const router = useRouter()
   const t = useTranslations("Navbar")
   const tAccount = useTranslations("Account")
+  const deals = useTranslations("Promotions")
   const locale = useLocale()
-  const [isSearchOpen, setIsSearchOpen] = useState(false)
+  const desktopReels = useReelsDesktop()
+  const [searchMode, setSearchMode] = useState<"keyboard" | "pointer" | null>(null)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [isCategoryOpen, setIsCategoryOpen] = useState(false)
-
-  const switchLanguage = (newLocale: string) => {
-    if (newLocale === locale) return;
-    const newPathname = pathname.replace(/^\/(en|vi|th)/, `/${newLocale}`);
-    router.push(newPathname);
-    router.refresh();
-  };
-
-  const languages = [
-    { code: "vi", name: "Tiếng Việt" },
-    { code: "en", name: "English" },
-    { code: "th", name: "ไทย" },
-  ];
+  const searchButton = useRef<HTMLButtonElement>(null)
+  const mobileMenuButton = useRef<HTMLButtonElement>(null)
+  const mobileMenuClose = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!isMobileMenuOpen) return
@@ -57,71 +48,114 @@ export function Navbar({ session, dynamicMenu, logoUrl }: { session: Session | n
     }
 
     document.body.style.overflow = "hidden"
+    const trigger = mobileMenuButton.current
+    mobileMenuClose.current?.focus({ preventScroll: true })
     window.addEventListener("keydown", handleKeyDown)
 
     return () => {
       document.body.style.overflow = previousOverflow
       window.removeEventListener("keydown", handleKeyDown)
+      trigger?.focus({ preventScroll: true })
     }
   }, [isMobileMenuOpen])
 
   const usesHomepageHeader = pathname === `/${locale}` || pathname === "/" || isProductDetailsPath(pathname)
+  const reelsHref = `/${locale}#home-reels`
+  const fullscreenReelsHref = `/${locale}/reels`
+  const isReels = pathname === fullscreenReelsHref
+  const headerWidth = isReels ? "mx-auto w-full max-w-[86rem] px-4 lg:px-7" : "storefront-content"
+  const headerRow = `${headerWidth} h-16 min-w-0 items-center text-foreground ${isReels ? "" : "lg:h-[4.5rem]"}`
+  const reelsAction = "text-white/90 hover:bg-white/10 hover:text-white"
   const isShopActive = ["/collections/", "/categories/", "/products/"].some((segment) => pathname.includes(segment)) || isCategoryOpen
-  const navigationLinkClass = "border-b-2 border-transparent py-3 font-sans text-sm font-medium text-muted-foreground transition-colors hover:border-current hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
+  const configuredLinks = Array.isArray(dynamicMenu) && dynamicMenu.length ? dynamicMenu : [{ href: "/pages/about-us", label: t("aboutUs") }]
+  const promotionsHref = `/${locale}/promotions`
+  const navigationLinks = configuredLinks.map(({ href, label }) => {
+    if (/^\/(?:(?:vi|en|th)\/)?reels\/?$/.test(href)) return { href: reelsHref, label }
+    return { href: href.startsWith("/") && !href.startsWith(`/${locale}`) ? `/${locale}${href}` : href, label }
+  })
+  if (!navigationLinks.some(({ href }) => href === promotionsHref)) {
+    navigationLinks.unshift({ href: promotionsHref, label: deals("title") })
+  }
+  const configuredReelsLink = navigationLinks.find(({ href }) => href === reelsHref)
+  const reelsLink = configuredReelsLink ?? { href: reelsHref, label: "Reels" }
+  if (!configuredReelsLink) {
+    const promotionsIndex = navigationLinks.findIndex(({ href }) => href === promotionsHref)
+    navigationLinks.splice(promotionsIndex + 1, 0, reelsLink)
+  }
+  const headerLogo = (
+    <Logo logoUrl={logoUrl} aria-hidden="true" className={`h-10 w-auto max-w-24 object-contain text-primary ${isReels ? "brightness-0 invert" : "lg:h-12 lg:max-w-none"}`} />
+  )
+
+  function closeSearch() {
+    setSearchMode(null)
+    requestAnimationFrame(() => searchButton.current?.focus({ preventScroll: true }))
+  }
 
   return (
     <header
-      className={`z-50 w-full border-b transition-all duration-300 ${usesHomepageHeader
-        ? "relative border-border/50 bg-white"
-        : "sticky top-0 border-border/50 bg-background/70 backdrop-blur-xl shadow-sm"
-        }`}
+      data-storefront-navbar
+      className={`z-50 w-full ${isReels ? "relative shrink-0 bg-transparent" : `border-b border-border/60 ${usesHomepageHeader
+        ? "relative bg-white"
+        : "sticky top-0 bg-white/90 backdrop-blur-md"}`}`}
     >
-      <div className="storefront-container flex h-[4.5rem] min-w-0 items-center justify-between gap-2 text-foreground transition-colors duration-300 lg:h-20">
-
-        {/* Left Section: Logo & Desktop Links */}
-        <div className="flex h-full min-w-0 shrink items-center gap-6 xl:gap-10">
-          <Link href={`/${locale}`} className="flex shrink-0 items-center">
-            <Logo logoUrl={logoUrl} className="h-9 w-auto text-primary sm:h-11 lg:h-14" />
+      <div className={`${headerRow} gap-2 lg:gap-5 xl:gap-7 ${searchMode ? "hidden" : "flex"}`}>
+        <div className="flex shrink-0 items-center gap-3">
+          <Link href={reelsHref} aria-label={t("logo")} className="flex min-h-11 items-center focus-visible:outline-2 focus-visible:outline-offset-2">
+            {headerLogo}
           </Link>
-
-          <nav className="hidden h-full items-center gap-5 whitespace-nowrap font-sans text-sm lg:flex xl:gap-8">
-            <DesktopCategoryMenu transparent={false} active={isShopActive} isOpen={isCategoryOpen} onOpenChange={setIsCategoryOpen} />
-            {dynamicMenu && Array.isArray(dynamicMenu) && dynamicMenu.length > 0 ? (
-              dynamicMenu.map((item, index) => (
-                <Link key={index} href={item.href.startsWith('/') && !item.href.startsWith(`/${locale}`) ? `/${locale}${item.href}` : item.href} className={navigationLinkClass}>
-                  {item.label}
-                </Link>
-              ))
-            ) : (
-              <Link href={`/${locale}/pages/about-us`} className={navigationLinkClass}>{t("aboutUs")}</Link>
-            )}
-          </nav>
+          {isReels && <span className="border-l border-border pl-3 font-sans text-sm font-semibold text-primary">Reels</span>}
         </div>
 
-        {/* Right Section: Search & Icons */}
-        <div className="flex h-full shrink-0 items-center sm:gap-1 md:gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t("searchAction")}
-              aria-expanded={isSearchOpen}
-              aria-controls="storefront-search"
-              onClick={() => setIsSearchOpen(!isSearchOpen)}
-              className="h-10 w-10 text-foreground sm:h-12 sm:w-12"
-            >
-              <Search className="size-[22px]" strokeWidth={1.65} />
-            </Button>
-            <CartIcon />
-            {session?.user ? (
+        <nav aria-label={t("menu")} className={`hidden h-full shrink-0 items-center gap-4 whitespace-nowrap font-sans text-sm xl:gap-6 ${isReels ? "md:flex" : "lg:flex"}`}>
+          <DesktopCategoryMenu active={isShopActive} isOpen={isCategoryOpen} onOpenChange={setIsCategoryOpen}
+            extraLinks={isReels ? navigationLinks.filter(({ href }) => href !== reelsHref) : undefined} />
+          {!isReels && navigationLinks.map(({ href, label }, index) => {
+            const active = pathname === href
+            return (
+              <Link key={index} href={href} prefetch={href === reelsHref ? false : undefined} aria-current={active ? "page" : undefined} className={`inline-flex min-h-11 items-center text-sm underline-offset-[6px] decoration-1 decoration-foreground/60 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 ${active ? "font-semibold text-foreground underline" : "font-medium text-muted-foreground"}`}>
+                {label}
+              </Link>
+            )
+          })}
+        </nav>
+
+        <div className="@container ml-auto min-w-11 max-w-[360px] flex-1">
+          <Button
+            ref={searchButton}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("searchAction")}
+            aria-expanded={searchMode !== null}
+            aria-controls={searchMode ? "storefront-compact-search" : undefined}
+            onClick={(event) => {
+              const mode = event.detail === 0 ? "keyboard" : "pointer"
+              // Commit the input and focus it during the tap so mobile browsers can open the keyboard.
+              flushSync(() => {
+                setIsCategoryOpen(false)
+                setSearchMode(mode)
+              })
+            }}
+            className={`ml-auto flex size-11 lg:@[240px]:hidden ${isReels ? reelsAction : "text-foreground hover:bg-stone-100 hover:text-foreground"}`}
+          >
+            <Search className="size-5" strokeWidth={1.65} aria-hidden="true" />
+          </Button>
+          <div className="hidden lg:@[240px]:block">
+            <StorefrontSearch locale={locale} />
+          </div>
+        </div>
+
+        <div className="flex h-full shrink-0 items-center sm:gap-1">
+            {!isReels && (session?.user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
-                    <Button variant="ghost" size="icon" aria-label={session.user.name || t("accountAction")} className="size-10 text-foreground sm:size-12">
-                      <User className="size-[22px]" strokeWidth={1.65} />
+                    <Button variant="ghost" size="icon" aria-label={session.user.name || t("accountAction")} className="size-11 text-foreground hover:bg-stone-100 hover:text-foreground">
+                      <User className="size-5" strokeWidth={1.65} />
                     </Button>
                   }
                 />
-                <DropdownMenuContent align="end" className="w-56 rounded-md bg-card p-1 shadow-lg border-border/50">
+                <DropdownMenuContent align="end" className="w-56 rounded-xl bg-card p-1.5 shadow-lg border-border/75">
                   <DropdownMenuItem className="cursor-pointer py-2.5 text-sm font-medium" render={<Link href={`/${locale}/account/orders`} />}>
                     <ShoppingBag className="mr-2 h-4 w-4 text-muted-foreground" />
                     {tAccount("sidebarOrders") || "Đơn Mua"}
@@ -131,32 +165,10 @@ export function Navbar({ session, dynamicMenu, logoUrl }: { session: Session | n
                     {tAccount("sidebarProfile") || "Tài Khoản Của Tôi"}
                   </DropdownMenuItem>
 
-                  {/* Language Selection inside Dropdown */}
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger className="cursor-pointer py-2.5 text-sm font-medium flex items-center">
-                      <Globe className="mr-2 h-4 w-4 text-muted-foreground" />
-                      <span className="flex-1">{tAccount("language") || "Ngôn ngữ"}</span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {languages.find(l => l.code === locale)?.name}
-                      </span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="rounded-md bg-card min-w-[140px] p-1 shadow-lg border-border/50">
-                      {languages.map((lang) => (
-                        <DropdownMenuItem
-                          key={lang.code}
-                          onClick={() => switchLanguage(lang.code)}
-                          className={`cursor-pointer py-2.5 text-sm ${locale === lang.code ? "bg-accent text-accent-foreground font-medium" : ""}`}
-                        >
-                          {lang.name}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-
                   <DropdownMenuSeparator className="my-1" />
                   <DropdownMenuItem
                     className="cursor-pointer py-2.5 text-sm font-medium text-destructive focus:bg-destructive/10 focus:text-destructive"
-                    onClick={() => signOut({ callbackUrl: `/${locale}` })}
+                    onClick={() => void signOutAndClearCart({ callbackUrl: `/${locale}` })}
                   >
                     <LogOut className="mr-2 h-4 w-4" />
                     {tAccount("signOut") || "Đăng Xuất"}
@@ -164,17 +176,15 @@ export function Navbar({ session, dynamicMenu, logoUrl }: { session: Session | n
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : (
-              <>
-                <LanguageSwitcher />
-                <Button variant="ghost" size="icon" aria-label={t("accountAction")} className="size-10 text-foreground sm:size-12" render={<Link href={`/${locale}/login`} />}>
-                  <User className="size-[22px]" strokeWidth={1.65} />
-                </Button>
-              </>
-            )}
+              <Button variant="ghost" size="icon" aria-label={t("accountAction")} className="size-11 text-foreground hover:bg-stone-100 hover:text-foreground" render={<Link href={`/${locale}/login`} />}>
+                <User className="size-5" strokeWidth={1.65} />
+              </Button>
+            ))}
 
 
-            {/* Hamburger Menu on Right on Mobile */}
-            <Button
+            <CartIcon className={isReels ? reelsAction : undefined} />
+            {!isReels && <Button
+              ref={mobileMenuButton}
               type="button"
               variant="ghost"
               size="icon"
@@ -182,11 +192,11 @@ export function Navbar({ session, dynamicMenu, logoUrl }: { session: Session | n
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-catalogue-menu"
               onClick={() => setIsMobileMenuOpen(true)}
-              className="h-10 w-10 text-foreground sm:h-12 sm:w-12 lg:hidden"
+              className="size-11 text-foreground hover:bg-stone-100 hover:text-foreground lg:hidden"
             >
-              <Menu className="size-6" strokeWidth={1.65} />
-            </Button>
-            {isMobileMenuOpen && typeof document !== "undefined" && createPortal(
+              <Menu className="size-5" strokeWidth={1.65} />
+            </Button>}
+            {!isReels && isMobileMenuOpen && typeof document !== "undefined" && createPortal(
               <div
                 id="mobile-catalogue-menu"
                 role="dialog"
@@ -194,26 +204,44 @@ export function Navbar({ session, dynamicMenu, logoUrl }: { session: Session | n
                 aria-label={t("menu")}
                 className="fixed inset-0 z-[100] flex h-dvh w-screen flex-col overflow-hidden bg-background font-sans text-foreground animate-in fade-in duration-150 lg:hidden"
               >
-                <div className="storefront-container flex h-20 shrink-0 items-center border-b">
-                  <Link href={`/${locale}`} onClick={() => setIsMobileMenuOpen(false)}><Logo logoUrl={logoUrl} className="h-11 w-auto text-primary" /></Link>
-                  <span className="ml-auto mr-4 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{locale}</span>
-                  <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="flex h-11 w-11 items-center justify-center border outline-none hover:border-primary hover:text-primary focus-visible:border-primary" aria-label={t("closeMenu")}><X className="h-5 w-5" /></button>
+                <div className="storefront-content flex h-16 shrink-0 items-center justify-between gap-2 border-b">
+                  <Link href={reelsHref} aria-label={t("logo")} onClick={() => setIsMobileMenuOpen(false)} className="flex min-h-11 items-center">{headerLogo}</Link>
+                  <button ref={mobileMenuClose} type="button" onClick={() => setIsMobileMenuOpen(false)} className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-foreground" aria-label={t("closeMenu")}><X className="size-5" strokeWidth={1.65} /></button>
                 </div>
+                <Link href={promotionsHref} aria-current={pathname === promotionsHref ? "page" : undefined}
+                  onClick={() => setIsMobileMenuOpen(false)} className="mx-4 mb-2 flex min-h-11 items-center border-b border-border px-2 text-sm font-semibold text-primary">
+                  {deals("title")}
+                </Link>
+                <Link href={desktopReels ? reelsLink.href : fullscreenReelsHref} prefetch={false} onClick={() => setIsMobileMenuOpen(false)}
+                  className="mx-4 mb-2 flex min-h-11 items-center border-b border-border px-2 text-sm font-semibold text-primary">
+                  {reelsLink.label}
+                </Link>
                 <MobileCategoryMenu onNavigate={() => setIsMobileMenuOpen(false)} />
               </div>,
               document.body,
             )}
         </div>
       </div>
-      {isSearchOpen && (
-        <div className="storefront-container pb-3">
-          <input
-            id="storefront-search"
-            type="search"
-            aria-label={t("searchAction")}
-            placeholder={t("searchPlaceholder")}
-            className="h-11 w-full max-w-md rounded-md border bg-white px-3 font-sans text-sm"
+      {searchMode && (
+        <div
+          id="storefront-compact-search"
+          className={`${headerRow} flex gap-2`}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              closeSearch()
+            }
+          }}
+        >
+          <StorefrontSearch
+            locale={locale}
+            focusOnMount={searchMode}
+            onNavigate={() => setSearchMode(null)}
           />
+          <Button type="button" variant="ghost" size="icon" aria-label={t("closeSearch")} onClick={closeSearch}
+            className={`size-11 ${isReels ? reelsAction : "text-foreground hover:bg-stone-100 hover:text-foreground"}`}>
+            <X className="size-5" strokeWidth={1.65} aria-hidden="true" />
+          </Button>
         </div>
       )}
     </header>

@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { useTranslations } from "next-intl";
-import { CheckCircle2 } from "lucide-react";
+import { Check, CheckCircle2 } from "lucide-react";
 import { cn, formatPrice } from "@/lib/utils";
 import type { PromotionSettings } from "@/lib/product-promotion";
 
@@ -40,15 +40,19 @@ export function OfferPrice({ offer, locale, currency }: {
   locale: string;
   currency?: string;
 }) {
-  const { price, referencePrice, savings } = offer;
+  const t = useTranslations("ProductOffer");
+  const { price, pairCount, referencePrice, savings } = offer;
   const percent = referencePrice ? Math.round(savings / referencePrice * 100) : 0;
   return (
     <span className="flex flex-wrap items-baseline gap-x-2.5 text-foreground">
-      <span className="whitespace-nowrap text-[1.65rem] font-semibold tabular-nums">{formatPrice(price, locale, currency)}</span>
+      <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+        <span className="text-[clamp(1.625rem,4vw,2rem)] font-semibold leading-none tracking-tight tabular-nums">{formatPrice(price, locale, currency)}</span>
+        {pairCount !== null && <span className="text-sm text-muted-foreground">/ {t("bundleQuantity", { count: pairCount })}</span>}
+      </span>
       {referencePrice !== null && (
         <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums">
-          <s className="whitespace-nowrap text-muted-foreground">{formatPrice(referencePrice, locale, currency)}</s>
-          {percent > 0 && <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">−{percent}%</span>}
+          <s className="whitespace-nowrap text-sm text-muted-foreground">{formatPrice(referencePrice, locale, currency)}</s>
+          {percent > 0 && <span className="rounded-full bg-[#F5DCE1] px-2 py-0.5 leading-4 font-semibold text-[#781D32]">−{percent}%</span>}
         </span>
       )}
     </span>
@@ -94,6 +98,36 @@ export function getUpgradeOffer<T extends OfferVariant>(offers: T[], selected: O
   );
 }
 
+export function getOverviewBundle(
+  offers: OfferVariant[],
+  selected: OfferVariant,
+  cartQuantity: (id: string) => number,
+  buyXGetY: PromotionSettings["buyXGetY"],
+  threePairGift?: string,
+) {
+  const sameSize = offers.filter((offer) => offer.size === selected.size && offer.pairCount !== null);
+  const available = sameSize.filter((offer) => offer.stock > cartQuantity(offer.id) || (offer.id === selected.id && offer.stock > 0));
+  let freePairsBundle: OfferVariant | undefined;
+  if (buyXGetY) {
+    const paid = sameSize.find((offer) => offer.pairCount === buyXGetY.buyPairs);
+    if (paid) {
+      freePairsBundle = available.find((offer) =>
+        offer.pairCount === buyXGetY.buyPairs + buyXGetY.giftPairs && offer.price === paid.price
+      );
+    }
+  }
+
+  const includedGiftBundle = threePairGift ? available.find((offer) => offer.pairCount === 3) : undefined;
+  const bundle = freePairsBundle ?? includedGiftBundle;
+  if (!bundle?.pairCount) return;
+
+  const pairs = bundle.pairCount;
+  const giftName = pairs === 3 ? threePairGift : undefined;
+  const paidPairs = freePairsBundle ? buyXGetY?.buyPairs : undefined;
+
+  return { id: bundle.id, pairs, paidPairs, giftName, selected: bundle.id === selected.id };
+}
+
 const variantSwatches = new Map(Object.entries({
   da: "#d8b597", "màu da": "#d8b597", nude: "#d8b597",
   đen: "#252120", black: "#252120",
@@ -111,6 +145,7 @@ export function BundleSelector({
   bestVariantId,
   suggestedVariantId,
   perks = {},
+  shippingMinimum,
 }: {
   variants: OfferVariant[];
   selectedVariantId: string;
@@ -120,6 +155,7 @@ export function BundleSelector({
   bestVariantId?: string;
   suggestedVariantId?: string;
   perks?: Record<string, string>;
+  shippingMinimum?: number;
 }) {
   const groupName = useId();
   const t = useTranslations("ProductOffer");
@@ -132,12 +168,17 @@ export function BundleSelector({
     const sizes = bundleSizes.filter((size) => variants.some((variant) => variant.size === size));
     const sizeVariants = variants.filter((variant): variant is OfferVariant & { pairCount: number } =>
       variant.pairCount !== null && variant.size === (selected?.size ?? null));
+    const availableBundles = sizeVariants.filter(({ stock }) => stock > 0);
+    const hasBundleBadges = availableBundles.some(({ id }) => id === bestVariantId || id === suggestedVariantId);
+    const qualifiesForFreeShipping = ({ price }: OfferVariant) => shippingMinimum !== undefined && price >= shippingMinimum;
+    const showShippingOnCards = availableBundles.some(qualifiesForFreeShipping)
+      && !availableBundles.every(qualifiesForFreeShipping);
 
     return (
       <div className="grid gap-3">
         {sizes.length > 0 && (
           <fieldset className="min-w-0">
-            <legend className="mb-1.5 text-sm font-medium">{t("sizeChoice")}</legend>
+            <legend className="mb-2 text-sm font-semibold text-primary/80">{t("sizeChoice")}</legend>
             <div className="flex flex-wrap gap-2">
               {sizes.map((size) => {
                 const available = variants.filter((variant) => variant.size === size && variant.stock > 0);
@@ -150,10 +191,10 @@ export function BundleSelector({
                     disabled={!next}
                     onClick={() => next && onSelect(next.id)}
                     className={cn(
-                      "min-h-10 min-w-11 rounded-sm border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50",
+                      "min-h-11 min-w-11 rounded-lg border-[1.5px] bg-background px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50",
                       selected?.size === size
-                        ? "border-[1.5px] border-primary bg-[var(--pdp-bundle-tint)] text-primary"
-                        : "border-border hover:border-primary/50",
+                        ? "border-[var(--pdp-bundle-accent)]"
+                        : "border-primary/25 hover:border-primary/60",
                     )}
                   >
                     {size}
@@ -164,51 +205,69 @@ export function BundleSelector({
           </fieldset>
         )}
         <fieldset role="radiogroup" aria-labelledby={`${groupName}-label`} className="min-w-0">
-          <legend id={`${groupName}-label`} className="mb-1.5 text-sm font-medium">{t("bundleChoice")}</legend>
-          <div className="grid gap-2">
+          <legend id={`${groupName}-label`} className="sr-only">{t("bundleChoice")}</legend>
+          <div className={cn("grid items-stretch gap-1.5 lg:gap-x-3", sizeVariants.length === 1 ? "grid-cols-1" : sizeVariants.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
             {sizeVariants.map((variant) => {
               const count = variant.pairCount;
               const isSelected = selectedVariantId === variant.id;
+              const isOutOfStock = variant.stock <= 0;
               const badge = variant.id === bestVariantId ? t("bestValue") : variant.id === suggestedVariantId ? t("recommended") : null;
-              const smallerBundle = sizeVariants.find((option) =>
-                option.pairCount === count - 1 && option.stock > 0);
-              const perPairSavings = variant.perPair !== null && smallerBundle?.perPair !== null && smallerBundle?.perPair !== undefined
-                ? smallerBundle.perPair - variant.perPair
-                : 0;
-              const priceNote = variant.savings > 0
-                ? t("bundleSavings", { price: formatPrice(variant.savings, locale, currency) })
-                : perPairSavings > 0
-                  ? t("bundleUnitSavings", { price: formatPrice(perPairSavings, locale, currency), count: count - 1 })
-                  : variant.perPair !== null && count > 1
-                    ? t("pricePerPair", { price: formatPrice(variant.perPair, locale, currency) })
-                    : null;
-              const descriptions = variant.stock > 0 ? [priceNote, perks[variant.id]].filter(Boolean) : [];
+              const pricePerPair = variant.perPair ?? variant.price;
+              const compactUnitPrice = Math.round(pricePerPair / 100) / 10;
+              const unitPrice = locale === "vi" && currency === "VND" && pricePerPair >= 1000
+                ? `${compactUnitPrice * 1000 === Math.round(pricePerPair) ? "" : "≈"}${compactUnitPrice.toLocaleString(locale)}k`
+                : formatPrice(pricePerPair, locale, currency);
+              const showFreeShipping = showShippingOnCards && qualifiesForFreeShipping(variant);
+              const perk = perks[variant.id];
 
               return (
-                <label key={variant.id} className="relative block">
-                  <input type="radio" name={groupName} value={variant.id} checked={isSelected} disabled={variant.stock <= 0}
+                <label key={variant.id} className="relative block min-w-0">
+                  <input type="radio" name={groupName} value={variant.id} checked={isSelected} disabled={isOutOfStock}
                     onChange={() => onSelect(variant.id)} className="peer sr-only" />
                   <span className={cn(
-                    "flex min-h-14 cursor-pointer items-center justify-between gap-2.5 rounded-[0.75rem] border-[1.5px] px-3 py-2 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
-                    isSelected ? "border-primary bg-[var(--pdp-bundle-tint)]" : "border-border hover:border-primary/50",
+                    "flex h-full cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 text-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-50 lg:px-2.5 lg:py-2",
+                    isSelected
+                      ? "border-[var(--pdp-bundle-accent)] bg-[var(--pdp-bundle-tint)]"
+                      : "border-border bg-background hover:border-primary/40",
                   )}>
-                    <span className="flex shrink-0 items-center gap-2 text-sm">
-                      <span aria-hidden="true" className={cn("grid size-5 shrink-0 place-items-center rounded-full border", isSelected ? "border-primary" : "border-foreground/40")}>
-                        {isSelected && <span className="size-2.5 rounded-full bg-primary" />}
-                      </span>
-                      {t("bundleQuantity", { count })}
-                    </span>
-                    <span className="grid min-w-0 gap-0.5 text-right">
-                      <span className="flex flex-wrap items-baseline justify-end gap-x-1.5">
-                        <span className="whitespace-nowrap text-sm font-semibold tabular-nums">{formatPrice(variant.price, locale, currency)}</span>
-                        {variant.stock <= 0 ? (
-                          <span className="text-xs text-muted-foreground">{t("outOfStock")}</span>
-                        ) : badge && (
-                          <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-medium text-primary">{badge}</span>
+                    {hasBundleBadges && (
+                      <span className="mb-0.5 flex h-4 w-full shrink-0 items-center justify-center">
+                        {!isOutOfStock && badge && (
+                          <span className="max-w-full truncate rounded-full bg-primary/8 px-1.5 py-0.5 text-[0.625rem] leading-none font-semibold text-primary" title={badge}>
+                            {badge}
+                          </span>
                         )}
                       </span>
-                      {descriptions.length > 0 && <span className="text-xs leading-tight text-muted-foreground">{descriptions.join(" · ")}</span>}
+                    )}
+                    <span className={cn("grid min-h-5 w-full grid-cols-[1fr_auto_1fr] items-center text-xs font-semibold sm:text-sm", isSelected && "text-primary")}>
+                      {isSelected && <Check className="mr-1 size-3.5 justify-self-end" strokeWidth={2.5} aria-hidden="true" />}
+                      <span className="col-start-2">{t("bundleQuantity", { count })}</span>
                     </span>
+                    <span className="max-w-full text-[clamp(0.75rem,3.75vw,0.875rem)] leading-tight font-semibold whitespace-nowrap tabular-nums sm:text-base">{formatPrice(variant.price, locale, currency)}</span>
+                    {count > 1 && (
+                      <span className="text-[0.6875rem] leading-tight text-muted-foreground tabular-nums">{t("pricePerPair", { price: unitPrice })}</span>
+                    )}
+                    {!isOutOfStock && showShippingOnCards && !showFreeShipping && (
+                      <span className="sr-only">{t("shippingIneligibleShort")}</span>
+                    )}
+                    {(isOutOfStock || showFreeShipping || perk) && (
+                      <span className="mt-auto grid w-full gap-0.5 pt-0.5 text-[0.6875rem] leading-tight text-muted-foreground sm:flex sm:flex-wrap sm:justify-center sm:gap-x-2">
+                        {isOutOfStock ? (
+                          <span className="text-muted-foreground">{t("outOfStock")}</span>
+                        ) : (
+                          <>
+                            {showFreeShipping && (
+                              <span className="inline-flex items-center justify-center gap-1 whitespace-nowrap text-foreground">
+                                <Check className="size-3 shrink-0 text-muted-foreground" strokeWidth={1.7} aria-hidden="true" />
+                                <span aria-hidden="true">{t("freeShippingShort")}</span>
+                                <span className="sr-only">{t("shippingEligibleShort")}</span>
+                              </span>
+                            )}
+                            {perk && <span className="text-muted-foreground">{perk}</span>}
+                          </>
+                        )}
+                      </span>
+                    )}
                   </span>
                 </label>
               );
@@ -239,7 +298,7 @@ export function BundleSelector({
               aria-pressed={isSelected}
               className={cn(
                 "flex min-h-11 min-w-11 items-center justify-center rounded-sm border px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                isSelected ? "border-primary bg-primary/[0.06] font-medium text-primary" : "border-border text-foreground hover:border-primary/50",
+                isSelected ? "border-primary bg-[var(--pdp-bundle-tint)] font-medium text-foreground" : "border-border text-foreground hover:border-foreground/35",
                 isOutOfStock && "cursor-not-allowed opacity-45",
               )}
             >
@@ -260,29 +319,6 @@ export function BundleSelector({
         })}
       </div>
     </fieldset>
-  );
-}
-
-export function DeliveryNotes({ express, returnPolicy, onShowPolicy }: {
-  express?: PromotionSettings["expressShipping"];
-  returnPolicy?: string;
-  onShowPolicy: () => void;
-}) {
-  const t = useTranslations("ProductOffer");
-  return (
-    <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-border/60 pt-3 text-center text-xs text-muted-foreground">
-      <span>{t(express ? "quickDelivery" : "homeDelivery")}</span>
-      <span aria-hidden="true">·</span>
-      <span>{t("discreetPackaging")}</span>
-      {returnPolicy && (
-        <>
-          <span aria-hidden="true">·</span>
-          <a href="#product-shipping" className="underline-offset-3 hover:underline focus-visible:underline" onClick={onShowPolicy}>
-            {t(/\b7\s+ngày\b/iu.test(returnPolicy) ? "sevenDayReturns" : "returnPolicy")}
-          </a>
-        </>
-      )}
-    </p>
   );
 }
 

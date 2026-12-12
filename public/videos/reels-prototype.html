@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Auria Reels · Design preview</title>
+  <link rel="stylesheet" href="./reels-prototype.css">
+  <script src="./reels-prototype.js" defer></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand"><span>Auria</span> Reels</div>
+    <div class="tabs" role="tablist" aria-label="Design preview">
+      <button id="flow-tab" type="button" role="tab" aria-controls="flow" aria-selected="true">All 4 Screens (Lo-Fi Flow)</button>
+      <button id="prototype-tab" type="button" role="tab" aria-controls="prototype" aria-selected="false" tabindex="-1">Interactive Prototype</button>
+    </div>
+  </header>
+  <main>
+    <section id="flow" role="tabpanel" aria-labelledby="flow-tab">
+      <div class="intro">
+        <p>SHOPPABLE VIDEO · INTERACTION STUDY</p>
+        <h1>More room to watch.</h1>
+        <p>One full-bleed stage. Browse, adjust playback, or shop from controls that open on demand.</p>
+      </div>
+      <div class="blueprints">
+        <article>
+          <h2><span>01</span> Playback</h2>
+          <div class="wire" aria-hidden="true">
+            <div class="wire-hud"><span>×</span><span>Tất cả (6) ▾</span><span>⚙</span></div>
+            <div class="wire-center">9:16 VIDEO</div>
+            <div class="wire-card"><span class="wire-thumb"></span><span>Giọt nước<br>189.000₫</span><span>Mua</span></div>
+            <div class="wire-rail">♡<br>↗<br>☷</div>
+            <div class="wire-track"></div>
+          </div>
+          <ol>
+            <li>The floating playlist pill opens the video browser.</li>
+            <li>The product card swipes between tagged items and collapses into a pill.</li>
+          </ol>
+          <button type="button" class="blueprint-action" data-preview="playback">Try playback <span aria-hidden="true">↗</span></button>
+        </article>
+        <article>
+          <h2><span>02</span> Playlist</h2>
+          <div class="wire" aria-hidden="true">
+            <div class="wire-visible">30% VIDEO</div>
+            <div class="wire-sheet">
+              <div class="wire-handle"></div>
+              <div class="wire-tabs"><span>Tất cả</span><span>Miếng dán</span><span>Phối đồ</span></div>
+              <div class="wire-sort"><span>6 video</span><span>↕ Mới nhất ▾</span></div>
+              <div class="wire-grid"><div>Đang phát</div><div>0:57</div><div>0:27</div><div></div><div></div><div></div></div>
+            </div>
+          </div>
+          <ol>
+            <li>The 70% sheet keeps the video visible above the list.</li>
+            <li>Filter and sort the grid, then select a reel to switch playback.</li>
+          </ol>
+          <button type="button" class="blueprint-action" data-preview="playlist">Try playlist <span aria-hidden="true">↗</span></button>
+        </article>
+        <article>
+          <h2><span>03</span> Playback &amp; sort</h2>
+          <div class="wire" aria-hidden="true">
+            <div class="wire-hud"><span>×</span><span>Tất cả (6) ▾</span><span>⚙</span></div>
+            <div class="wire-dialog"><strong>Điều khiển</strong>
+              <div>Xem sạch <span>○</span></div><div>Tự phát tiếp <span>●</span></div><div>Âm thanh <span>○</span></div>
+              <div>0.75× · 1× · 1.25× · 1.5×</div><div>Mới nhất ▾</div>
+            </div>
+            <div class="wire-track"></div>
+          </div>
+          <ol>
+            <li>Clean Mode clears the overlays and leaves an exit pill.</li>
+            <li>Change audio, autoplay, playback speed, and playlist sorting.</li>
+          </ol>
+          <button type="button" class="blueprint-action" data-preview="settings">Try settings <span aria-hidden="true">↗</span></button>
+        </article>
+        <article>
+          <h2><span>04</span> Quick buy</h2>
+          <div class="wire" aria-hidden="true">
+            <div class="wire-visible wire-pip"><span>LIVE</span> 40%</div>
+            <div class="wire-sheet wire-buy">
+              <div class="wire-handle"></div><strong>Mua nhanh</strong>
+              <div class="wire-product"><span class="wire-thumb"></span> Giọt nước<br>189.000₫</div>
+              <div class="wire-filters">Màu · Da sáng · Da tự nhiên</div>
+              <div class="wire-filters">Size · A–B · C–D</div>
+              <div class="wire-filters">Số lượng − 1 +</div>
+              <div class="wire-footer">Thêm vào giỏ <span>Xem SP</span></div>
+            </div>
+          </div>
+          <ol>
+            <li>Video continues in the top 40% while the 60% sheet opens.</li>
+            <li>Choose variants and quantity, then add to the bag.</li>
+          </ol>
+          <button type="button" class="blueprint-action" data-preview="purchase">Try quick buy <span aria-hidden="true">↗</span></button>
+        </article>
+      </div>
+    </section>
+
+    <section id="prototype" role="tabpanel" aria-labelledby="prototype-tab" lang="vi" hidden>
+      <div class="demo">
+        <div class="phone" id="phone">
+          <video id="video" playsinline muted preload="none"></video>
+          <div class="hud-content" id="hud">
+            <button type="button" class="play-surface" id="play" aria-label="Phát video"><span aria-hidden="true">▶</span></button>
+            <div class="scrims"></div>
+            <div class="hud-top">
+              <button type="button" class="icon" data-action="exit" aria-label="Thoát">×</button>
+              <button type="button" class="glass pill playlist-trigger" data-open="playlist" aria-haspopup="dialog" aria-expanded="false">Tất cả (6) ▾</button>
+              <button type="button" class="icon" id="mute" data-action="mute" aria-label="Tắt tiếng" aria-pressed="true">♩</button>
+              <button type="button" class="icon" data-open="settings" aria-label="Cài đặt phát" aria-haspopup="dialog" aria-expanded="false">⚙</button>
+              <button type="button" class="icon" data-open="cart" aria-label="Giỏ mẫu (0)" aria-haspopup="dialog" aria-expanded="false"><span class="bag-mark" aria-hidden="true"></span><span id="cart-count">0</span></button>
+            </div>
+            <div class="hud-bottom">
+              <div>
+                <div class="product glass" id="product-card">
+                  <div class="product-row">
+                    <img class="product-img" alt="">
+                    <div><strong class="product-name"></strong><span class="product-price"></span></div>
+                    <button type="button" data-action="collapse" aria-label="Thu gọn thẻ sản phẩm" aria-expanded="true">⌄</button>
+                  </div>
+                  <div class="product-actions">
+                    <div id="product-dots" role="group" aria-label="Sản phẩm trong video"></div>
+                    <button type="button" class="primary" data-open="purchase" aria-haspopup="dialog" aria-expanded="false">Mua</button>
+                  </div>
+                </div>
+                <button type="button" class="glass pill" id="product-pill" data-action="expand" aria-expanded="false" hidden>
+                  <img class="product-img" alt=""><span class="product-price"></span>
+                </button>
+                <p id="caption"></p>
+              </div>
+              <div class="rail">
+                <button type="button" class="icon" id="like" data-action="like" aria-label="Thích video" aria-pressed="false"><span aria-hidden="true">♡</span><small id="like-count"></small></button>
+                <button type="button" class="icon" data-action="share" aria-label="Chia sẻ">↗</button>
+                <button type="button" class="icon" data-open="playlist" aria-label="Khám phá video" aria-haspopup="dialog" aria-expanded="false">☷</button>
+              </div>
+            </div>
+            <input id="seek" class="seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Tua video">
+          </div>
+          <button id="clean-exit" type="button" class="glass pill" data-action="clean-exit" hidden>Thoát chế độ xem sạch</button>
+          <div class="veil" data-action="close" hidden></div>
+          <section class="panel playlist" id="playlist" role="dialog" aria-modal="true" aria-labelledby="playlist-title" hidden>
+            <div class="playlist-header">
+              <div class="playlist-drag" data-drag><i aria-hidden="true"></i></div>
+              <h2 id="playlist-title" class="sr-only">Khám phá video</h2>
+              <div class="playlist-tab-row">
+                <div class="playlist-tabs" role="group" aria-label="Chủ đề">
+                  <button type="button" data-topic="all" aria-pressed="true">Tất cả</button>
+                  <button type="button" data-topic="covers" aria-pressed="false">Miếng dán</button>
+                  <button type="button" data-topic="styling" aria-pressed="false">Phối đồ</button>
+                </div>
+                <button type="button" class="playlist-close" data-action="close" aria-label="Đóng danh sách">×</button>
+              </div>
+              <div class="playlist-sort-bar">
+                <span id="playlist-count" aria-live="polite">6 video</span>
+                <div class="playlist-sort-chips" role="group" aria-label="Sắp xếp">
+                  <button type="button" data-sort="newest" aria-pressed="true"><span><i aria-hidden="true">↕</i>Mới nhất</span></button>
+                  <button type="button" data-sort="views" aria-pressed="false"><span><i aria-hidden="true">↕</i>Nhiều lượt xem</span></button>
+                  <button type="button" data-sort="likes" aria-pressed="false"><span><i aria-hidden="true">↕</i>Nhiều tim</span></button>
+                </div>
+                <label class="playlist-sort-menu">
+                  <span aria-hidden="true">↕</span>
+                  <select id="playlist-sort" aria-label="Sắp xếp">
+                    <option value="newest">Mới nhất</option>
+                    <option value="views">Nhiều lượt xem</option>
+                    <option value="likes">Nhiều tim</option>
+                  </select>
+                  <span aria-hidden="true">⌄</span>
+                </label>
+              </div>
+            </div>
+            <div class="thumbs" id="playlist-grid"></div>
+          </section>
+          <section class="panel settings" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+            <div class="panel-top"><h2 id="settings-title">Điều khiển phát</h2><button type="button" data-action="close" aria-label="Đóng cài đặt">×</button></div>
+            <div class="settings-body">
+              <label>Chế độ xem sạch <input type="checkbox" id="clean" role="switch"></label>
+              <label>Tự phát video tiếp theo <input type="checkbox" id="autoplay" role="switch" checked></label>
+              <label>Âm thanh <input type="checkbox" id="audio" role="switch"></label>
+              <fieldset><legend>Tốc độ phát</legend>
+                <div class="filters"><button type="button" data-speed=".75" aria-pressed="false">0.75×</button><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="1.25" aria-pressed="false">1.25×</button><button type="button" data-speed="1.5" aria-pressed="false">1.5×</button></div>
+              </fieldset>
+              <label for="sort">Sắp xếp</label>
+              <select id="sort"><option value="newest">Mới nhất</option><option value="views">Nhiều lượt xem</option><option value="likes">Nhiều tim</option></select>
+            </div>
+          </section>
+          <section class="panel purchase" id="purchase" role="dialog" aria-modal="true" aria-labelledby="purchase-title" hidden>
+            <div class="panel-top" data-drag><i></i><h2 id="purchase-title">Mua nhanh</h2><button type="button" data-action="close" aria-label="Đóng mua nhanh">×</button></div>
+            <div class="purchase-body">
+              <div class="product-row details">
+                <img class="product-img" alt=""><div><strong class="product-name"></strong><span class="product-price"></span><small>★ 4,8 · Còn hàng</small></div>
+              </div>
+              <fieldset><legend>Màu</legend><div class="filters">
+                <button type="button" data-color="Da sáng" aria-pressed="true">Da sáng</button><button type="button" data-color="Da tự nhiên" aria-pressed="false">Da tự nhiên</button><button type="button" data-color="Nâu tây" aria-pressed="false">Nâu tây</button>
+              </div></fieldset>
+              <fieldset><legend>Kích cỡ</legend><div class="filters">
+                <button type="button" data-size="Cup A–B" aria-pressed="true">Cup A–B</button><button type="button" data-size="Cup C–D" aria-pressed="false">Cup C–D</button>
+              </div></fieldset>
+              <div class="quantity"><span>Số lượng</span><div>
+                <button type="button" data-action="minus" aria-label="Giảm số lượng">−</button>
+                <output id="quantity" aria-label="Số lượng">1</output>
+                <button type="button" data-action="plus" aria-label="Tăng số lượng">+</button>
+              </div></div>
+            </div>
+            <div class="purchase-footer">
+              <button type="button" data-action="add">Thêm vào giỏ</button>
+              <a id="view-product" class="primary" href="/vi/products/mieng-dan-giot-nuoc-tron#top">Xem SP</a>
+            </div>
+          </section>
+          <section class="panel playlist" id="cart" role="dialog" aria-modal="true" aria-labelledby="cart-title" hidden>
+            <div class="panel-top" data-drag><i></i><h2 id="cart-title">Giỏ hàng mẫu</h2><button type="button" data-action="close" aria-label="Đóng giỏ hàng">×</button></div>
+            <ul id="cart-items" class="purchase-body"></ul>
+            <output id="cart-total"></output>
+          </section>
+          <p id="status" role="status"></p>
+        </div>
+        <div class="demo-tools">
+          <button type="button" data-action="previous">↑ Video trước</button>
+          <button type="button" data-action="next">↓ Video tiếp theo</button>
+        </div>
+      </div>
+      <p class="demo-note">Video thật của Auria · Màu, giá và giỏ hàng dùng dữ liệu mẫu.</p>
+    </section>
+  </main>
+</body>
+</html>

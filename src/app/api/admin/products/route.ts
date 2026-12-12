@@ -8,6 +8,7 @@ import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { invalidateStorefrontCache } from "@/lib/storefront-cache";
 import { adminProductsListCache, invalidateProductsListCache } from "@/lib/admin-catalog-cache";
+import { RELATED_PRODUCTS_TYPE, relatedProductsCode } from "@/lib/related-products";
 
 async function authorized() {
   const session = await auth();
@@ -87,12 +88,13 @@ export async function DELETE(req: Request) {
       const images = await tx.productImage.deleteMany({ where: { productId: { in: foundIds } } });
       const reviews = await tx.productReview.deleteMany({ where: { productId: { in: foundIds } } });
       const deletedProducts = await tx.product.deleteMany({ where: { id: { in: foundIds } } });
+      await tx.dynamicComponent.deleteMany({
+        where: { type: RELATED_PRODUCTS_TYPE, code: { in: foundIds.map(relatedProductsCode) } },
+      });
       return { products: deletedProducts.count, variants: variants.count, inventories: inventories.count, images: images.count, reviews: reviews.count };
     });
 
-    if (process.env.NODE_ENV === "production") {
-      revalidateTag("products");
-    }
+    revalidateTag("products");
     invalidateProductsListCache();
     invalidateStorefrontCache();
     return NextResponse.json({ success: true, deleted: result });
@@ -237,9 +239,7 @@ export async function POST(req: Request) {
       },
     });
 
-    if (process.env.NODE_ENV === "production") {
-      revalidateTag("products");
-    }
+    revalidateTag("products");
     invalidateProductsListCache();
     invalidateStorefrontCache();
     return NextResponse.json(product);

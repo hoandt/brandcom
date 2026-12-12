@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, FolderTree, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, FolderTree, Link2, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import Image from "next/image";
@@ -10,6 +10,7 @@ import { ProductInventoryDialog } from "@/components/admin/product-inventory-dia
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RELATED_PRODUCTS_LIMIT } from "@/lib/related-products";
 import { toast } from "sonner";
 
 type Product = {
@@ -31,6 +32,8 @@ type Product = {
 export default function AdminProductsPage() {
   const t = useTranslations("AdminProducts");
   const categoryT = useTranslations("AdminCategories");
+  const relatedT = useTranslations("AdminRelatedProducts");
+  const productT = useTranslations("Product");
   const locale = useLocale();
   const queryClient = useQueryClient();
   const [categoryId, setCategoryId] = useState("");
@@ -81,6 +84,29 @@ export default function AdminProductsPage() {
           <Button render={<Link href={`/${locale}/admin/products/new`} />} className="h-9 rounded-none px-4 text-xs font-bold uppercase tracking-wider"><Plus className="mr-2 h-3.5 w-3.5" />{t("add")}</Button>
         </div>
       </header>
+      <section aria-labelledby="related-products-guide" className="flex gap-2.5 border border-primary/15 bg-primary/[0.04] p-3">
+        <Link2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+        <div className="min-w-0 space-y-1">
+          <h2 id="related-products-guide" className="m-0 font-sans text-sm font-semibold text-primary">
+            {relatedT("guideTitle")}
+          </h2>
+          <p className="text-xs leading-relaxed text-foreground">
+            {relatedT.rich("guideSteps", {
+              edit: t("edit"),
+              section: relatedT("title"),
+              save: relatedT("save"),
+              count: RELATED_PRODUCTS_LIMIT,
+              label: text => <strong className="font-semibold">{text}</strong>,
+            })}
+          </p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {relatedT.rich("guideStorefront", {
+              storefront: productT("relatedProducts"),
+              label: text => <strong className="font-semibold">{text}</strong>,
+            })}
+          </p>
+        </div>
+      </section>
       <div className="border bg-card">
         <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-h-9 items-center gap-3">{selectedIds.length > 0 ? <><span className="text-xs font-bold">{selectedIds.length} selected</span><Button type="button" variant="destructive" onClick={() => setConfirmDelete(true)} className="h-8 rounded-none px-3 text-[10px] font-bold uppercase"><Trash2 className="mr-1.5 h-3.5 w-3.5" />Delete selected</Button><button type="button" onClick={() => setSelectedIds([])} className="text-[10px] text-muted-foreground hover:underline">Clear</button></> : <span className="text-[10px] text-muted-foreground">Select products to manage them in bulk</span>}</div>

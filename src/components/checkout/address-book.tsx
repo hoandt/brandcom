@@ -4,27 +4,16 @@ import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { BookUser } from "lucide-react";
-import { AddressBookModal } from "./address-book-modal";
+import { AddressBookModal, type Address, type QuickAddressEdit } from "./address-book-modal";
 
 type AddressBookProps = {
-  onSelectAddress: (address: {
-    id: string;
-    name: string;
-    phone: string;
-    address: string;
-    provinceId: string;
-    provinceName: string;
-    districtId: string;
-    districtName: string;
-    wardId: string;
-    wardName: string;
-    isDefault: boolean;
-  } | null) => void;
+  onSelectAddress: (address: Address | null) => void;
   selectedAddressId?: string | null;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   hasSelection?: boolean;
   hideTrigger?: boolean;
+  quickEdit?: QuickAddressEdit | null;
 };
 
 export function AddressBook({
@@ -34,13 +23,14 @@ export function AddressBook({
   onOpenChange: externalOnOpenChange,
   hasSelection,
   hideTrigger = false,
+  quickEdit,
 }: AddressBookProps) {
   const [internalOpen, setInternalOpen] = useState(false);
 
   const isOpen = externalOpen !== undefined ? externalOpen : internalOpen;
   const setIsOpen = externalOnOpenChange || setInternalOpen;
 
-  const { data: addresses, isError, error } = useQuery({
+  const { data: addresses, isError, error } = useQuery<Address[]>({
     queryKey: ["user-addresses"],
     queryFn: async () => {
       const res = await fetch("/api/user/addresses");
@@ -59,7 +49,7 @@ export function AddressBook({
 
     if (addresses.length > 0) {
       if (!hasSelection) {
-        const defaultAddress = addresses.find((a: any) => a.isDefault) || addresses[0];
+        const defaultAddress = addresses.find((address) => address.isDefault) || addresses[0];
         if (defaultAddress) {
           onSelectAddress(defaultAddress);
         }
@@ -91,10 +81,12 @@ export function AddressBook({
       )}
 
       <AddressBookModal
+        key={quickEdit ? `quick-edit-${quickEdit.address.id}` : "address-book"}
         isOpen={isOpen}
         onOpenChange={setIsOpen}
         selectedAddressId={selectedAddressId}
         onSelectAddress={onSelectAddress}
+        quickEdit={quickEdit}
       />
     </>
   );

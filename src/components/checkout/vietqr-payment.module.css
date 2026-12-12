@@ -1,0 +1,26 @@
+.mobileOnly,
+.mobileBankField {
+  display: none;
+}
+
+.paymentBody {
+  grid-template-columns: minmax(0, min(44%, 16.5rem)) minmax(0, 1fr);
+}
+
+@media (width < 640px), (hover: none) and (pointer: coarse) {
+  .desktopOnly {
+    display: none;
+  }
+
+  .mobileOnly {
+    display: block;
+  }
+
+  .mobileBankField {
+    display: grid;
+  }
+
+  .paymentBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

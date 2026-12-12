@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isAdminEmail } from "@/lib/admin-access";
 import { invalidateStorefrontCache } from "@/lib/storefront-cache";
+import { invalidateStorefrontProductQueries } from "@/lib/storefront-product-cache";
 
 const schema = z.object({
   storeName: z.string().trim().min(1).max(100),
@@ -70,6 +71,7 @@ export async function PUT(request: Request) {
     });
     invalidateStoreSettingsCache();
     invalidateStorefrontCache();
+    invalidateStorefrontProductQueries();
     return NextResponse.json({ settings });
   } catch (error) {
     if (error instanceof z.ZodError) return NextResponse.json({ error: "Invalid settings", issues: error.errors }, { status: 400 });

@@ -1,3 +1,4 @@
+import { invalidateStorefrontCache } from "@/lib/storefront-cache";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
@@ -30,6 +31,7 @@ export async function POST(
       data: { status: newStatus },
     });
 
+    invalidateStorefrontCache("active-vouchers:");
     return NextResponse.json({ success: true, voucher: updated });
   } catch (error) {
     console.error("Error toggling voucher status:", error);

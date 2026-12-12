@@ -23,7 +23,7 @@ export function ProfileClient({ sessionName, locale, title }: ProfileClientProps
   })
 
   return (
-    <div className="bg-card border border-border rounded-none overflow-hidden shadow-none">
+    <div className="bg-card border border-border/75 rounded-xl overflow-hidden shadow-2xs">
       <div className="p-3 border-b border-border bg-muted/20 text-left">
         <h2 className="text-sm font-heading uppercase tracking-widest text-primary font-bold">{title}</h2>
       </div>

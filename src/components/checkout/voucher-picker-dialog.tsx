@@ -39,6 +39,7 @@ type Props = {
   open: boolean;
   onClose: () => void;
   subtotal: number;
+  cartVariantIds: string[];
   appliedCoupons: AppliedCoupon[];
   onApply: (coupon: AppliedCoupon) => void;
   onRemove: (code: string) => void;
@@ -102,7 +103,7 @@ function VoucherCard({
       className={cn(
         "w-full flex items-stretch text-left transition-all rounded-xl border overflow-hidden",
         isActive
-          ? "border-primary bg-primary/[0.04] shadow-[0_0_0_1px_hsl(var(--primary)/0.3)]"
+          ? "border-primary bg-primary/[0.04] ring-1 ring-primary/30"
           : isEligible
           ? "border-border/60 bg-white dark:bg-neutral-900 hover:border-primary/40 hover:shadow-sm cursor-pointer"
           : "border-border/30 bg-muted/30 opacity-50 cursor-not-allowed"
@@ -204,6 +205,7 @@ export function VoucherPickerDialog({
   open,
   onClose,
   subtotal,
+  cartVariantIds,
   appliedCoupons,
   onApply,
   onRemove,
@@ -276,6 +278,7 @@ export function VoucherPickerDialog({
         body: JSON.stringify({
           code: codeToApply,
           subtotal,
+          cartVariantIds,
           appliedCoupons: appliedCoupons.map((c) => c.code),
         }),
       });
@@ -379,7 +382,7 @@ export function VoucherPickerDialog({
               type="button"
               onClick={handleApplySelected}
               disabled={(!manualCode && !selectedCode) || isApplying}
-              className="h-9 px-4 text-xs font-black uppercase tracking-widest rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all shrink-0"
+              className="h-9 px-4 text-xs font-black uppercase tracking-widest rounded-lg bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-all shrink-0"
             >
               {isApplying ? "..." : locale === "vi" ? "Áp dụng" : "Apply"}
             </button>
@@ -477,7 +480,7 @@ export function VoucherPickerDialog({
             type="button"
             onClick={handleApplySelected}
             disabled={(!selectedCode && !manualCode) || isApplying}
-            className="flex-1 h-12 text-sm font-black uppercase tracking-widest rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-primary/20 transition-all"
+            className="flex-1 h-12 text-sm font-black uppercase tracking-widest rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-primary/20 transition-all"
           >
             {isApplying ? "..." : locale === "vi" ? "Đồng ý" : "Confirm"}
           </button>

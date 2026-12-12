@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>VietQR · Bản xem trước thanh toán</title>
+  <link rel="stylesheet" href="./preview.css">
+  <script src="./preview.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4m-8.5-11v5M8 10.5h5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></symbol>
+  </svg>
+
+  <header class="toolbar">
+    <div class="toolbar-title"><strong>Auria</strong><span>Bản xem trước VietQR</span></div>
+    <div class="toolbar-actions">
+      <div class="view-switch" role="group" aria-label="Kích thước bản xem trước">
+        <button type="button" data-view="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" data-view="mobile" aria-pressed="false">Mobile <span>(375px)</span></button>
+      </div>
+      <button type="button" class="sample-confirm" id="sample-confirm" hidden>Xác nhận mẫu</button>
+      <button type="button" class="reset" id="reset"><svg class="icon"><use href="#i-reset"/></svg>Đặt lại</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage" data-layout="desktop" data-state="pending">
+    <article class="payment" aria-labelledby="payment-title">
+      <header class="payment-header">
+        <div class="payment-title">
+          <h1 id="payment-title">Thanh toán đơn hàng</h1>
+          <p class="status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Đang chờ chuyển khoản</span></p>
+        </div>
+        <div class="payment-total">
+          <div><span>Tổng thanh toán</span><strong>207.000 ₫</strong></div>
+          <button type="button" class="copy" data-copy="207000" data-label="số tiền" aria-label="Sao chép số tiền"><svg class="icon"><use href="#i-copy"/></svg></button>
+        </div>
+        <div class="timer" id="timer" role="timer" aria-live="off" aria-label="Thời gian xác nhận" hidden>
+          <span>Thời gian xác nhận</span>
+          <div class="timer-digits"><span class="digit-box" id="minutes">15</span><span aria-hidden="true">:</span><span class="digit-box" id="seconds">00</span></div>
+        </div>
+      </header>
+
+      <ol class="steps" id="steps">
+        <li class="step">
+          <span class="step-marker first" aria-hidden="true">1</span>
+          <div class="step-content">
+            <h2><span class="desktop-title">Chuyển đúng số tiền bên dưới</span><span class="mobile-title">Chọn ứng dụng ngân hàng</span><span class="review-title">Thông tin chuyển khoản</span></h2>
+            <section class="transfer" aria-label="Thông tin chuyển khoản">
+              <header class="transfer-header">
+                <h3>Chuyển khoản ngân hàng <span>· ACB</span></h3>
+                <span class="payment-marks"><b>VietQR</b><span aria-hidden="true">•</span><b>napas 247</b></span>
+              </header>
+              <div class="transfer-body">
+                <div class="bank-picker">
+                  <label class="sr-only" for="bank">Ứng dụng ngân hàng</label>
+                  <select id="bank">
+                    <option value="" selected disabled>Chọn ngân hàng bạn sử dụng</option>
+                    <option>ACB ONE</option><option>MB Bank</option><option>BIDV SmartBanking</option>
+                    <option>VietinBank iPay</option><option>OCB OMNI</option>
+                  </select>
+                  <button type="button" class="primary bank-button" id="open-bank" disabled>Mở ứng dụng ngân hàng</button>
+                </div>
+                <details class="transfer-details" id="transfer-details" open>
+                  <summary>Thông tin chuyển khoản</summary>
+                  <dl class="transfer-rows">
+                    <div class="transfer-row">
+                      <dt>Số tài khoản</dt><dd><span>0000000000</span><button type="button" class="copy" data-copy="0000000000" data-label="số tài khoản" aria-label="Sao chép số tài khoản"><svg class="icon"><use href="#i-copy"/></svg></button></dd>
+                    </div>
+                    <div class="transfer-row">
+                      <dt>Chủ tài khoản</dt><dd><span>TÀI KHOẢN MẪU</span><button type="button" class="copy" data-copy="TÀI KHOẢN MẪU" data-label="chủ tài khoản" aria-label="Sao chép chủ tài khoản"><svg class="icon"><use href="#i-copy"/></svg></button></dd>
+                    </div>
+                    <div class="transfer-row reference-row">
+                      <dt>Nội dung chuyển khoản</dt><dd><code>DEMO207000AURIA</code><button type="button" class="copy" data-copy="DEMO207000AURIA" data-label="nội dung chuyển khoản" aria-label="Sao chép nội dung chuyển khoản"><svg class="icon"><use href="#i-copy"/></svg></button></dd>
+                    </div>
+                  </dl>
+                </details>
+                <div class="qr-panel">
+                  <button type="button" class="qr-trigger" id="zoom" aria-label="Phóng to mã QR mẫu" aria-haspopup="dialog">
+                    <span class="qr-art" data-qr-art></span>
+                    <span class="qr-zoom"><svg class="icon"><use href="#i-zoom"/></svg></span>
+                  </button>
+                  <a class="download" data-qr-download download="vietqr-mau.svg"><svg class="icon"><use href="#i-download"/></svg>Tải mã QR</a>
+                </div>
+              </div>
+            </section>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-marker second" aria-hidden="true">2</span>
+          <div class="step-content">
+            <h2>Xác nhận sau khi chuyển khoản</h2>
+            <p class="notice" id="review-notice" tabindex="-1"><svg class="icon"><use href="#i-info"/></svg><span id="notice-text">Giữ nguyên nội dung chuyển khoản để hệ thống tự động xác nhận thanh toán.</span></p>
+            <div class="confirm-actions" id="confirm-actions">
+              <button class="primary confirm" id="confirm" type="button">Tôi đã chuyển khoản · Thông báo ngay</button>
+              <p class="demo-note">Dữ liệu thanh toán mẫu</p>
+            </div>
+          </div>
+        </li>
+      </ol>
+
+      <section class="success" id="success" hidden aria-labelledby="success-title">
+        <span class="success-icon" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+        <h2 id="success-title" tabindex="-1">Thanh toán thành công</h2>
+        <p>Giao dịch mẫu đã được xác nhận.</p>
+        <strong class="receipt-amount">207.000 ₫</strong>
+        <dl class="receipt">
+          <div><dt>Mã đơn hàng</dt><dd>AURIA-DEMO</dd></div>
+          <div><dt>Nội dung chuyển khoản</dt><dd>DEMO207000AURIA</dd></div>
+          <div><dt>Trạng thái</dt><dd class="receipt-paid">Đã xác nhận</dd></div>
+        </dl>
+        <button type="button" class="reset receipt-reset" id="replay"><svg class="icon"><use href="#i-reset"/></svg>Thử lại</button>
+      </section>
+    </article>
+  </main>
+
+  <dialog class="qr-dialog" id="qr-dialog" aria-labelledby="qr-title">
+    <div class="dialog-content">
+      <header><h2 id="qr-title">Mã QR mẫu</h2><form method="dialog"><button type="submit" class="copy" aria-label="Đóng mã QR" autofocus><svg class="icon"><use href="#i-close"/></svg></button></form></header>
+      <div class="qr-art" data-qr-art></div>
+      <a class="download" data-qr-download download="vietqr-mau.svg"><svg class="icon"><use href="#i-download"/></svg>Tải mã QR</a>
+    </div>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span id="toast-text"></span>
+  </div>
+  <template id="qr-template">
+    <svg role="img" aria-label="Mã VietQR mẫu" xmlns="http://www.w3.org/2000/svg" width="490" height="490" viewBox="0 0 49 49" shape-rendering="crispEdges"><rect width="49" height="49" fill="#ffffff"/><path fill="#000000" d="M4 4h7v1h-7zM12 4h5v1h-5zM19 4h3v1h-3zM23 4h1v1h-1zM28 4h2v1h-2zM31 4h1v1h-1zM34 4h3v1h-3zM38 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h3v1h-3zM17 5h1v1h-1zM19 5h1v1h-1zM22 5h2v1h-2zM25 5h2v1h-2zM28 5h3v1h-3zM32 5h2v1h-2zM35 5h2v1h-2zM38 5h1v1h-1zM44 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h3v1h-3zM18 6h1v1h-1zM23 6h2v1h-2zM26 6h1v1h-1zM29 6h7v1h-7zM38 6h1v1h-1zM40 6h3v1h-3zM44 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM17 7h4v1h-4zM22 7h1v1h-1zM24 7h1v1h-1zM30 7h3v1h-3zM35 7h2v1h-2zM38 7h1v1h-1zM40 7h3v1h-3zM44 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h2v1h-2zM15 8h3v1h-3zM19 8h1v1h-1zM21 8h1v1h-1zM24 8h2v1h-2zM27 8h1v1h-1zM29 8h1v1h-1zM31 8h1v1h-1zM33 8h2v1h-2zM36 8h1v1h-1zM38 8h1v1h-1zM40 8h3v1h-3zM44 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM13 9h1v1h-1zM15 9h2v1h-2zM20 9h3v1h-3zM26 9h2v1h-2zM29 9h1v1h-1zM32 9h1v1h-1zM34 9h1v1h-1zM38 9h1v1h-1zM44 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h1v1h-1zM32 10h1v1h-1zM34 10h1v1h-1zM36 10h1v1h-1zM38 10h7v1h-7zM13 11h6v1h-6zM20 11h1v1h-1zM22 11h4v1h-4zM27 11h4v1h-4zM34 11h3v1h-3zM4 12h1v1h-1zM7 12h6v1h-6zM15 12h1v1h-1zM17 12h1v1h-1zM19 12h1v1h-1zM22 12h2v1h-2zM28 12h1v1h-1zM30 12h2v1h-2zM33 12h3v1h-3zM37 12h1v1h-1zM40 12h1v1h-1zM42 12h3v1h-3zM6 13h4v1h-4zM11 13h1v1h-1zM13 13h3v1h-3zM18 13h1v1h-1zM20 13h1v1h-1zM22 13h2v1h-2zM26 13h1v1h-1zM28 13h1v1h-1zM35 13h1v1h-1zM38 13h1v1h-1zM40 13h1v1h-1zM42 13h1v1h-1zM44 13h1v1h-1zM4 14h1v1h-1zM7 14h1v1h-1zM10 14h1v1h-1zM12 14h1v1h-1zM14 14h2v1h-2zM17 14h2v1h-2zM20 14h1v1h-1zM22 14h2v1h-2zM25 14h4v1h-4zM30 14h2v1h-2zM33 14h3v1h-3zM37 14h1v1h-1zM39 14h1v1h-1zM42 14h1v1h-1zM4 15h4v1h-4zM11 15h1v1h-1zM13 15h1v1h-1zM16 15h2v1h-2zM19 15h3v1h-3zM24 15h2v1h-2zM27 15h2v1h-2zM32 15h3v1h-3zM36 15h1v1h-1zM44 15h1v1h-1zM6 16h6v1h-6zM15 16h2v1h-2zM18 16h1v1h-1zM22 16h6v1h-6zM29 16h1v1h-1zM31 16h5v1h-5zM38 16h5v1h-5zM44 16h1v1h-1zM8 17h1v1h-1zM11 17h1v1h-1zM13 17h3v1h-3zM18 17h3v1h-3zM22 17h2v1h-2zM25 17h1v1h-1zM28 17h3v1h-3zM32 17h5v1h-5zM38 17h1v1h-1zM40 17h4v1h-4zM7 18h2v1h-2zM10 18h3v1h-3zM16 18h6v1h-6zM26 18h1v1h-1zM32 18h2v1h-2zM35 18h4v1h-4zM40 18h2v1h-2zM44 18h1v1h-1zM6 19h3v1h-3zM11 19h1v1h-1zM13 19h1v1h-1zM16 19h3v1h-3zM20 19h1v1h-1zM22 19h2v1h-2zM26 19h1v1h-1zM28 19h4v1h-4zM36 19h1v1h-1zM38 19h1v1h-1zM40 19h1v1h-1zM42 19h1v1h-1zM44 19h1v1h-1zM5 20h3v1h-3zM10 20h1v1h-1zM12 20h2v1h-2zM15 20h11v1h-11zM27 20h2v1h-2zM32 20h1v1h-1zM34 20h1v1h-1zM36 20h2v1h-2zM39 20h2v1h-2zM42 20h1v1h-1zM7 21h3v1h-3zM11 21h4v1h-4zM17 21h1v1h-1zM26 21h1v1h-1zM29 21h2v1h-2zM32 21h2v1h-2zM35 21h2v1h-2zM38 21h1v1h-1zM40 21h1v1h-1zM42 21h1v1h-1zM44 21h1v1h-1zM9 22h5v1h-5zM18 22h1v1h-1zM20 22h1v1h-1zM23 22h6v1h-6zM33 22h3v1h-3zM38 22h4v1h-4zM43 22h2v1h-2zM6 23h4v1h-4zM11 23h1v1h-1zM18 23h1v1h-1zM20 23h5v1h-5zM26 23h1v1h-1zM30 23h1v1h-1zM32 23h1v1h-1zM35 23h2v1h-2zM40 23h3v1h-3zM6 24h3v1h-3zM10 24h3v1h-3zM14 24h6v1h-6zM23 24h1v1h-1zM25 24h2v1h-2zM29 24h2v1h-2zM32 24h1v1h-1zM34 24h1v1h-1zM37 24h4v1h-4zM43 24h2v1h-2zM4 25h3v1h-3zM9 25h1v1h-1zM12 25h1v1h-1zM14 25h1v1h-1zM17 25h4v1h-4zM22 25h3v1h-3zM27 25h2v1h-2zM30 25h1v1h-1zM32 25h2v1h-2zM36 25h3v1h-3zM40 25h1v1h-1zM42 25h1v1h-1zM44 25h1v1h-1zM10 26h1v1h-1zM13 26h1v1h-1zM16 26h1v1h-1zM19 26h4v1h-4zM25 26h1v1h-1zM28 26h1v1h-1zM30 26h2v1h-2zM33 26h1v1h-1zM36 26h2v1h-2zM39 26h1v1h-1zM42 26h2v1h-2zM6 27h1v1h-1zM12 27h2v1h-2zM21 27h5v1h-5zM29 27h1v1h-1zM32 27h3v1h-3zM38 27h3v1h-3zM4 28h1v1h-1zM6 28h1v1h-1zM8 28h3v1h-3zM12 28h1v1h-1zM14 28h4v1h-4zM21 28h12v1h-12zM35 28h7v1h-7zM4 29h5v1h-5zM11 29h1v1h-1zM17 29h1v1h-1zM22 29h3v1h-3zM28 29h3v1h-3zM35 29h2v1h-2zM40 29h3v1h-3zM4 30h1v1h-1zM9 30h4v1h-4zM15 30h1v1h-1zM19 30h1v1h-1zM21 30h1v1h-1zM25 30h2v1h-2zM28 30h2v1h-2zM31 30h2v1h-2zM34 30h2v1h-2zM37 30h2v1h-2zM40 30h2v1h-2zM44 30h1v1h-1zM4 31h2v1h-2zM7 31h1v1h-1zM9 31h1v1h-1zM13 31h1v1h-1zM15 31h1v1h-1zM17 31h1v1h-1zM19 31h2v1h-2zM24 31h1v1h-1zM28 31h1v1h-1zM30 31h1v1h-1zM32 31h1v1h-1zM34 31h3v1h-3zM38 31h1v1h-1zM40 31h1v1h-1zM42 31h1v1h-1zM44 31h1v1h-1zM7 32h2v1h-2zM10 32h4v1h-4zM15 32h1v1h-1zM18 32h3v1h-3zM25 32h10v1h-10zM36 32h2v1h-2zM39 32h2v1h-2zM42 32h3v1h-3zM4 33h1v1h-1zM6 33h1v1h-1zM8 33h1v1h-1zM12 33h1v1h-1zM14 33h1v1h-1zM18 33h2v1h-2zM21 33h2v1h-2zM26 33h2v1h-2zM32 33h3v1h-3zM36 33h1v1h-1zM38 33h3v1h-3zM4 34h4v1h-4zM9 34h2v1h-2zM12 34h2v1h-2zM19 34h2v1h-2zM23 34h1v1h-1zM25 34h2v1h-2zM28 34h1v1h-1zM30 34h2v1h-2zM33 34h2v1h-2zM36 34h2v1h-2zM39 34h4v1h-4zM4 35h2v1h-2zM9 35h1v1h-1zM11 35h1v1h-1zM13 35h3v1h-3zM17 35h2v1h-2zM20 35h1v1h-1zM22 35h4v1h-4zM27 35h1v1h-1zM29 35h2v1h-2zM34 35h1v1h-1zM40 35h3v1h-3zM44 35h1v1h-1zM4 36h2v1h-2zM7 36h4v1h-4zM12 36h1v1h-1zM14 36h1v1h-1zM16 36h2v1h-2zM19 36h1v1h-1zM21 36h1v1h-1zM23 36h1v1h-1zM27 36h1v1h-1zM31 36h2v1h-2zM36 36h6v1h-6zM43 36h2v1h-2zM12 37h2v1h-2zM20 37h1v1h-1zM22 37h1v1h-1zM24 37h3v1h-3zM28 37h1v1h-1zM31 37h4v1h-4zM36 37h1v1h-1zM40 37h1v1h-1zM42 37h1v1h-1zM44 37h1v1h-1zM4 38h7v1h-7zM12 38h6v1h-6zM19 38h1v1h-1zM21 38h2v1h-2zM24 38h1v1h-1zM26 38h1v1h-1zM30 38h2v1h-2zM35 38h2v1h-2zM38 38h1v1h-1zM40 38h5v1h-5zM4 39h1v1h-1zM10 39h1v1h-1zM12 39h1v1h-1zM14 39h3v1h-3zM21 39h1v1h-1zM25 39h2v1h-2zM28 39h1v1h-1zM30 39h1v1h-1zM34 39h1v1h-1zM36 39h1v1h-1zM40 39h1v1h-1zM43 39h2v1h-2zM4 40h1v1h-1zM6 40h3v1h-3zM10 40h1v1h-1zM12 40h1v1h-1zM14 40h1v1h-1zM16 40h1v1h-1zM18 40h1v1h-1zM21 40h5v1h-5zM29 40h5v1h-5zM35 40h10v1h-10zM4 41h1v1h-1zM6 41h3v1h-3zM10 41h1v1h-1zM12 41h3v1h-3zM16 41h2v1h-2zM19 41h3v1h-3zM23 41h1v1h-1zM29 41h1v1h-1zM34 41h3v1h-3zM40 41h5v1h-5zM4 42h1v1h-1zM6 42h3v1h-3zM10 42h1v1h-1zM13 42h1v1h-1zM15 42h1v1h-1zM19 42h1v1h-1zM25 42h1v1h-1zM28 42h2v1h-2zM31 42h5v1h-5zM37 42h2v1h-2zM40 42h2v1h-2zM43 42h2v1h-2zM4 43h1v1h-1zM10 43h1v1h-1zM13 43h2v1h-2zM16 43h2v1h-2zM19 43h1v1h-1zM21 43h2v1h-2zM24 43h1v1h-1zM26 43h3v1h-3zM30 43h1v1h-1zM32 43h3v1h-3zM36 43h3v1h-3zM40 43h2v1h-2zM4 44h7v1h-7zM12 44h3v1h-3zM20 44h6v1h-6zM27 44h2v1h-2zM30 44h2v1h-2zM33 44h2v1h-2zM37 44h2v1h-2zM40 44h1v1h-1zM43 44h1v1h-1z"/></svg>
+  </template>
+</body>
+</html>

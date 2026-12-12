@@ -1,5 +1,20 @@
 export type VoucherBenefit =
   | {
+      scope: "bogo";
+      type: "cheapest_free";
+      variantIds?: string[];
+      value?: never;
+      canCombine?: boolean;
+    }
+  | {
+      scope: "bogo";
+      type: "reward_percentage";
+      variantIds: string[];
+      rewardVariantIds: string[];
+      value: number;
+      canCombine?: boolean;
+    }
+  | {
       scope: "cart";
       type: "fixed_amount";
       value: number;

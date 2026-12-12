@@ -1,0 +1,154 @@
+@keyframes swipeHint {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  25% {
+    transform: translateX(-0.2rem);
+  }
+
+  75% {
+    transform: translateX(0.2rem);
+  }
+}
+
+.warmPreview {
+  filter: sepia(0.07) saturate(0.94) brightness(1.04);
+}
+
+.mediaBorder::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  border-radius: inherit;
+  pointer-events: none;
+  content: "";
+}
+
+.desktopVideoGallery {
+  position: relative;
+  flex: none;
+  block-size: 100%;
+  max-block-size: calc(100cqi * 16 / 9);
+  max-inline-size: 100%;
+  aspect-ratio: 9 / 16;
+}
+
+.desktopPhotoRail {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 100%;
+}
+
+.desktopPhotoTiles {
+  display: grid;
+  block-size: 100%;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-inline-start: 0.5rem;
+}
+
+.fullWidthPlayer:fullscreen {
+  background: var(--pdp-ink);
+}
+
+.fullWidthPlayer:fullscreen video {
+  object-fit: contain;
+}
+
+.inlineSwipe {
+  touch-action: pan-y pinch-zoom;
+}
+
+.videoProgress {
+  --video-track: linear-gradient(to right, #fff var(--video-progress), #ffffff55 var(--video-progress));
+  width: 100%;
+  min-height: 1.25rem;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.videoProgress:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.videoProgress::-webkit-slider-runnable-track {
+  height: 0.1875rem;
+  border-radius: 999px;
+  background: var(--video-track);
+}
+
+.videoProgress::-webkit-slider-thumb {
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-top: -0.21875rem;
+  appearance: none;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.videoProgress::-moz-range-track {
+  height: 0.1875rem;
+  border-radius: 999px;
+  background: var(--video-track);
+}
+
+.videoProgress::-moz-range-thumb {
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+@media (width < 64rem) {
+  .photoPreview {
+    margin-inline: var(--pdp-mobile-inset, 12px);
+    width: auto;
+  }
+
+  .thumbnails {
+    padding-inline: var(--pdp-mobile-inset, 12px);
+    scroll-padding-inline: var(--pdp-mobile-inset, 12px);
+  }
+}
+
+@media (min-width: 64rem) {
+  .withRail {
+    display: grid;
+    grid-template-columns: clamp(3.5rem, 6vw, 4.75rem) minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+
+  .preview {
+    grid-area: 1 / 2;
+  }
+
+  .rail {
+    position: relative;
+    display: block;
+    grid-area: 1 / 1;
+    margin-top: 0;
+  }
+
+  .thumbnails {
+    position: absolute;
+    inset: 0;
+    flex-direction: column;
+    gap: 0.625rem;
+    overflow: hidden auto;
+    overscroll-behavior: auto contain;
+    padding-block: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .swipeHintIcon {
+    animation: swipeHint 950ms ease-in-out 3;
+  }
+}

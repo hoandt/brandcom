@@ -1,34 +1,42 @@
 import { Navbar } from "@/components/storefront/navbar"
 import { Topbar } from "@/components/storefront/topbar"
 import { Footer } from "@/components/storefront/footer"
+import { ZaloChatWidget } from "@/components/storefront/zalo-chat-widget"
+import { CartDrawerProvider } from "@/components/store/cart-drawer-context"
 import { getLocale } from "next-intl/server"
+import { cookies } from "next/headers"
 import { auth } from "@/auth"
 import { getDynamicComponent } from "@/lib/dynamic-components"
+import { brandConfig, defaultAuriaBareLogoUrl, isDefaultAuriaBrand } from "@/lib/brand-config"
 
 export default async function StoreLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
-  const locale = await getLocale();
-  const session = await auth();
-
-  const [mainMenu, footerData, themeData, topbarData] = await Promise.all([
+  const [locale, session, mainMenu, footerData, themeData, topbarData, cookieStore] = await Promise.all([
+    getLocale(),
+    auth(),
     getDynamicComponent("main-navbar"),
     getDynamicComponent("footer"),
-    getDynamicComponent("theme-settings"),
-    getDynamicComponent("top-bar")
+    getDynamicComponent<{ logoUrl?: string }>("theme-settings"),
+    getDynamicComponent("top-bar"),
+    cookies(),
   ]);
 
-  const themeSettings = (themeData as any) || {};
-  const customLogoUrl = themeSettings.logoUrl || undefined;
+  const logoUrl = themeData?.logoUrl || (isDefaultAuriaBrand ? defaultAuriaBareLogoUrl : undefined);
+  const dismissedUntil = Number(cookieStore.get(brandConfig.topbarDismissalCookie)?.value);
+  const topbarDismissedUntil = Number.isFinite(dismissedUntil) && dismissedUntil > Date.now() ? dismissedUntil : 0;
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <Topbar data={topbarData} />
-      <Navbar session={session} dynamicMenu={mainMenu} logoUrl={customLogoUrl} />
-      <main className="flex-1">{children}</main>
-      <Footer locale={locale} dynamicFooter={footerData} logoUrl={customLogoUrl} />
+    <div data-storefront-layout className="flex min-h-screen flex-col">
+      <Topbar data={topbarData} initialDismissedUntil={topbarDismissedUntil} />
+      <CartDrawerProvider>
+        <Navbar session={session} dynamicMenu={mainMenu} logoUrl={logoUrl} />
+        <main className="flex-1">{children}</main>
+      </CartDrawerProvider>
+      <Footer locale={locale} dynamicFooter={footerData} logoUrl={logoUrl} />
+      <ZaloChatWidget locale={locale} />
     </div>
   )
 }

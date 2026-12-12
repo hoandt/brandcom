@@ -6,9 +6,10 @@ import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { explorerCollections, type ExplorerCollection } from "@/lib/collection-explorer"
 
-function ExplorerFrame({ subject, selected, className }: {
+function ExplorerFrame({ subject, selected, visited, className }: {
   subject: "campaign" | "detail"
   selected: ExplorerCollection
+  visited: ReadonlySet<string>
   className: string
 }) {
   const sizes = subject === "campaign"
@@ -17,7 +18,7 @@ function ExplorerFrame({ subject, selected, className }: {
 
   return (
     <div className={className}>
-      {explorerCollections.map((collection) => {
+      {explorerCollections.filter(({ slug }) => visited.has(slug)).map((collection) => {
         const photo = collection[subject]
         const active = collection.slug === selected.slug
 
@@ -27,6 +28,7 @@ function ExplorerFrame({ subject, selected, className }: {
             src={photo.src}
             alt={photo.alt}
             fill
+            loading="lazy"
             sizes={sizes}
             aria-hidden={!active || undefined}
             data-selected={active}
@@ -41,6 +43,7 @@ function ExplorerFrame({ subject, selected, className }: {
 
 export function CollectionExplorer({ locale }: { locale: string }) {
   const [selected, setSelected] = useState(explorerCollections[0])
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([explorerCollections[0].slug]))
 
   return (
     <section
@@ -58,6 +61,7 @@ export function CollectionExplorer({ locale }: { locale: string }) {
               aria-pressed={collection.slug === selected.slug}
               onClick={(event) => {
                 setSelected(collection)
+                setVisited((current) => current.has(collection.slug) ? current : new Set([...current, collection.slug]))
                 event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })
               }}
               className="min-h-11 cursor-pointer rounded-[3px] border-b border-transparent px-0.5 py-2 text-left font-sans text-sm font-normal leading-tight whitespace-nowrap text-[#73615b] hover:text-[#30201b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#67483d] aria-pressed:border-[#67483d] aria-pressed:text-[#30201b] sm:text-base lg:min-h-0 lg:border-0 lg:px-0 lg:py-1.5 lg:text-[clamp(2rem,3.3vw,3.25rem)] lg:tracking-[-0.035em]"
@@ -72,11 +76,13 @@ export function CollectionExplorer({ locale }: { locale: string }) {
         <ExplorerFrame
           subject="campaign"
           selected={selected}
+          visited={visited}
           className="relative aspect-[4/3] overflow-hidden rounded-[10px] bg-[#f1e5df]"
         />
         <ExplorerFrame
           subject="detail"
           selected={selected}
+          visited={visited}
           className="absolute bottom-[7%] left-0 aspect-[3/4] w-[25%] overflow-hidden rounded-[7px] bg-[#f1e5df] ring-1 ring-[#fbf8f3] lg:bottom-[4%] lg:w-[28%] lg:rounded-[9px]"
         />
       </div>

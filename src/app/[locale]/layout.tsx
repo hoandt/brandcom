@@ -66,31 +66,29 @@ type Props = {
 
 export default async function RootLayout({ children, params }: Props) {
   const { locale } = await params;
-  const messages = await getMessages();
-  
-  const theme = await getDynamicComponent("theme-settings");
+  const [messages, theme] = await Promise.all([getMessages(), getDynamicComponent("theme-settings")]);
   const themeSettings = (theme as any) || {};
   
-  const primaryColor = "#881337";
   const secondaryColor = themeSettings.secondaryColor;
   const typographyColor = themeSettings.typographyColor;
   const headingColor = themeSettings.headingColor;
-  const radius = themeSettings.radius || "1rem";
+  const rawRadius = typeof themeSettings.radius === "string" ? themeSettings.radius.trim() : "";
+  const radius = !rawRadius || /^0+(?:\.0+)?(?:px|rem|em)?$/i.test(rawRadius) ? "0.75rem" : rawRadius;
   const fontSans = themeSettings.fontSans && themeSettings.fontSans !== "TikTok Sans" 
     ? `"${themeSettings.fontSans}", sans-serif`
     : undefined;
-  const fontHeading = themeSettings.fontHeading && themeSettings.fontHeading !== "Old Standard TT"
+  const fontBanner = themeSettings.fontHeading && themeSettings.fontHeading !== "Old Standard TT"
     ? `"${themeSettings.fontHeading}"`
     : "var(--font-heading-fallback)";
 
   const dynamicStyles = {
-    "--primary": primaryColor,
     ...(secondaryColor && { "--secondary": secondaryColor }),
     ...(typographyColor && { "--foreground": typographyColor }),
     ...(headingColor && { "--heading-color": headingColor }),
     "--radius": radius,
     ...(fontSans && { "--font-sans": fontSans }),
-    "--font-heading": fontHeading,
+    "--font-heading": fontSans || '"TikTok Sans", sans-serif',
+    "--font-banner-family": fontBanner,
   } as React.CSSProperties;
 
   const customFonts = [];
@@ -117,7 +115,7 @@ export default async function RootLayout({ children, params }: Props) {
         <Suspense fallback={null}>
           <MarketingPixels
             gaMeasurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID}
-            metaPixelId={process.env.NEXT_PUBLIC_META_PIXEL_ID}
+            metaPixelId={process.env.NEXT_PUBLIC_META_PIXEL_ID || "1630956321500663"}
             tiktokPixelId={process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID || "D9BFPIBC77U102660TPG"}
           />
         </Suspense>

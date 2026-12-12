@@ -6,6 +6,8 @@ import { authenticateOpenApi } from "@/lib/openapi-auth";
 import { getStoreSettings } from "@/lib/store-settings";
 import { Prisma } from "@/generated/prisma/client";
 import { sendNewOrderNotification } from "@/lib/order-notification";
+import { dispatchNewOrderChatNotifications } from "@/lib/order-notification-channels";
+import { dispatchOrderWebhooksAfterResponse, enqueueOrderWebhooks } from "@/lib/order-webhooks";
 
 const orderStatuses = ["PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"] as const;
 const paymentStatuses = ["PENDING", "PAID", "REFUNDED"] as const;
@@ -70,7 +72,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const order = await prisma.$transaction(async (tx) => {
+    const { order, webhookEventIds } = await prisma.$transaction(async (tx) => {
       const resolvedItems = [];
 
       for (const item of input.items) {
@@ -139,9 +141,12 @@ export async function POST(request: Request) {
         }
       }
 
-      return createdOrder;
+      const webhookEventIds = await enqueueOrderWebhooks(tx, createdOrder, { currency: storeSettings.currency });
+      return { order: createdOrder, webhookEventIds };
     }, { isolationLevel: "Serializable" });
 
+    dispatchOrderWebhooksAfterResponse(webhookEventIds);
+    dispatchNewOrderChatNotifications(order, storeSettings.currency);
     await sendNewOrderNotification(order.id, storeSettings.currency);
 
     return NextResponse.json({

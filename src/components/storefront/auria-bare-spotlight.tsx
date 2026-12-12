@@ -24,7 +24,7 @@ export async function AuriaBareSpotlight({ locale }: { locale: string }) {
       <div className="min-w-0 self-center px-6 py-9 sm:px-8 md:px-[clamp(2rem,6vw,7rem)] md:py-12">
         <h2
           id="auria-bare-title"
-          className="m-0 text-pretty text-3xl leading-[1.12] text-[#472132] md:text-[2.5rem]"
+          className="m-0 font-banner text-pretty text-3xl leading-[1.12] text-[#472132] md:text-[2.5rem]"
         >
           {t("title")}
         </h2>

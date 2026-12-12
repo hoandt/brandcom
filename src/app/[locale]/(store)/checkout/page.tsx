@@ -5,16 +5,15 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCartStore } from "@/stores/cart-store";
 import Image from "next/image";
 import Link from "next/link";
 import {
   Trash2,
   Banknote,
-  Check,
   ChevronRight,
   QrCode,
   Ticket,
@@ -22,20 +21,36 @@ import {
   Package,
   Tag,
   Truck,
-  ShieldCheck,
-  Sparkles,
-  ArrowLeft,
-  Lock,
-  RefreshCcw,
-  BadgeCheck,
-  List,
+  Maximize2,
+  Minus,
+  Pencil,
+  Plus,
+  Zap,
+  Check,
+  LoaderCircle,
 } from "lucide-react";
 import { formatPrice, cn } from "@/lib/utils";
 import { AddressBook } from "@/components/checkout/address-book";
+import {
+  CheckoutSection as Section,
+  CheckoutSectionHeader as SectionHeader,
+  checkoutSectionIcon as sectionIcon,
+  checkoutLayout,
+  checkoutGrid,
+} from "@/components/checkout/checkout-layout";
+import { CheckoutVietQrOrder } from "@/components/checkout/checkout-vietqr-order";
+import type { Address, QuickAddressEdit } from "@/components/checkout/address-book-modal";
+import { LocationMap } from "@/components/checkout/location-map";
 import { VoucherPickerDialog } from "@/components/checkout/voucher-picker-dialog";
 import { ZaloLoginDialog } from "@/components/auth/zalo-login-dialog";
 import { productActivityQueryOptions } from "@/components/storefront/product-urgency";
 import { getAuriaRepricedProductSlug } from "@/lib/auria-product-offers";
+import { getCheckoutCarriers, shippingCarriersQueryOptions } from "@/lib/shipping/storefront-carriers";
+import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
+import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
+import { getBestBogoDiscount, getBogoReward } from "@/lib/voucher/bogo";
+import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
+import { bankCheckoutCookie, bankCheckoutReceiptSchema, checkoutPaymentPath, vietQrCheckoutKeyStorage } from "@/lib/vietqr-checkout-navigation";
 
 const checkoutSchema = z.object({
   customerName: z.string().min(1, "Name is required"),
@@ -54,42 +69,147 @@ const checkoutSchema = z.object({
 });
 
 type CheckoutFormValues = z.infer<typeof checkoutSchema>;
+type PlacedOrder = { orderId: string; orderNumber: string };
 
-type ShippingCarrier = {
-  id: string;
-  name: string;
-  serviceType: number;
-};
+const quantityButton = "grid size-9 place-items-center rounded-full text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
 
-function Section({ children, className }: { children: React.ReactNode; className?: string }) {
+function CheckoutOption({ icon: Icon, selected, disabled = false, onClick, children, detail }: {
+  icon: React.ElementType;
+  selected: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  detail?: React.ReactNode;
+}) {
   return (
-    <div className={cn("bg-white dark:bg-neutral-900 rounded-2xl shadow-[0_2px_16px_rgba(0,0,0,0.06)] overflow-hidden", className)}>
-      {children}
-    </div>
+    <button
+      type="button"
+      disabled={disabled}
+      aria-pressed={selected}
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:gap-3 sm:px-3.5",
+        disabled
+          ? "cursor-not-allowed border-border/60 bg-muted/45 opacity-70"
+          : selected
+            ? "border-primary/35 bg-accent/70"
+            : "border-border/80 bg-card hover:bg-muted/65"
+      )}
+    >
+      <span aria-hidden="true" className={cn(
+        "grid size-4 shrink-0 place-items-center rounded-full border bg-card",
+        disabled ? "border-muted-foreground/35" : selected ? "border-primary" : "border-muted-foreground/55"
+      )}>
+        {selected && !disabled && <span className="size-2 rounded-full bg-primary" />}
+      </span>
+      <span className={sectionIcon}><Icon className="size-4" aria-hidden="true" /></span>
+      <span className="min-w-0 flex-1">{children}</span>
+      {detail}
+    </button>
   );
 }
 
-function SectionHeader({ icon: Icon, label, action }: { icon: React.ElementType; label: string; action?: React.ReactNode }) {
+function CheckoutSkeleton({ label }: { label: string }) {
   return (
-    <div className="flex items-center justify-between px-4 pt-4 pb-3">
-      <div className="flex items-center gap-2.5">
-        <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-          <Icon className="w-3 h-3 text-primary" />
+    <div role="status" aria-label={label} className="min-h-screen bg-muted/65">
+      <div className={checkoutLayout}>
+        <div aria-hidden="true" className={checkoutGrid}>
+          <div className="grid gap-4">
+            {[136, 120, 166, 166].map((height, index) => (
+              <Section key={index}>
+                <div className="space-y-4 p-4 motion-safe:animate-pulse sm:p-5" style={{ minHeight: height }}>
+                  <div className="h-5 w-40 rounded-full bg-muted" />
+                  <div className="h-9 w-full rounded-[10px] bg-muted/70" />
+                </div>
+              </Section>
+            ))}
+          </div>
+          <Section>
+            <div className="space-y-5 p-5 motion-safe:animate-pulse">
+              <div className="h-5 w-36 rounded-full bg-muted" />
+              <div className="h-14 rounded-[10px] bg-muted/70" />
+              <div className="h-12 rounded-[10px] bg-accent" />
+            </div>
+          </Section>
         </div>
-        <span className="text-[11px] font-black uppercase tracking-[0.12em] text-foreground/70">{label}</span>
       </div>
-      {action}
     </div>
   );
 }
 
 export default function CheckoutPage() {
   const t = useTranslations("Checkout");
+  return <Suspense fallback={<CheckoutSkeleton label={t("loading")} />}><CheckoutEntry /></Suspense>;
+}
+
+function CheckoutEntry() {
+  const locale = useLocale();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+  const requestedOrder = searchParams.get("paymentOrder");
+  const paymentOrder = requestedOrder && /^[A-Za-z0-9_-]{1,128}$/.test(requestedOrder) ? requestedOrder : null;
+  // Recover orders from older checkout tabs that submitted a bank handoff.
+  useEffect(() => {
+    function recoverBankCheckout() {
+      if (document.visibilityState !== "visible") return;
+      const cookie = document.cookie.split("; ").find((entry) => entry.startsWith(`${bankCheckoutCookie}=`));
+      if (!cookie) return;
+
+      try {
+        const receipt = bankCheckoutReceiptSchema.safeParse(JSON.parse(decodeURIComponent(cookie.slice(bankCheckoutCookie.length + 1))));
+        if (!receipt.success) return;
+        const { checkoutKey, orderId } = receipt.data;
+        let currentKey: string | null = null;
+        try {
+          currentKey = sessionStorage.getItem(vietQrCheckoutKeyStorage);
+        } catch {
+          // Match the pending submission or saved order when storage is disabled.
+        }
+        if (paymentOrder ? orderId !== paymentOrder : checkoutKey !== currentKey) return;
+        document.cookie = `${bankCheckoutCookie}=; Max-Age=0; Path=/${locale}/checkout`;
+        if (currentKey === checkoutKey) {
+          try {
+            sessionStorage.removeItem(vietQrCheckoutKeyStorage);
+          } catch {
+            // The payment page can still load the saved order.
+          }
+        }
+        useCartStore.getState().clearCart();
+        void queryClient.invalidateQueries({ queryKey: ["orders"], refetchType: "none" });
+
+        if (!paymentOrder) router.replace(checkoutPaymentPath(locale, orderId));
+      } catch {
+        // The saved order is still available when the browser blocks storage.
+      }
+    }
+
+    recoverBankCheckout();
+    window.addEventListener("pageshow", recoverBankCheckout);
+    document.addEventListener("visibilitychange", recoverBankCheckout);
+    return () => {
+      window.removeEventListener("pageshow", recoverBankCheckout);
+      document.removeEventListener("visibilitychange", recoverBankCheckout);
+    };
+  }, [locale, paymentOrder, queryClient, router]);
+
+  if (paymentOrder) {
+    return <CheckoutVietQrOrder key={paymentOrder} id={paymentOrder} />;
+  }
+
+  return <CheckoutForm bankCheckoutError={searchParams.get("bankCheckoutError")} />;
+}
+
+function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null }) {
+  const t = useTranslations("Checkout");
+  const cartT = useTranslations("ProductOffer");
+  const dealsT = useTranslations("Promotions");
   const zaloT = useTranslations("ZaloLogin");
   const locale = useLocale();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isMounted, setIsMounted] = useState(false);
+  const [vietQrCheckoutKey, setVietQrCheckoutKey] = useState("");
   const [appliedCoupons, setAppliedCoupons] = useState<
     {
       code: string;
@@ -100,13 +220,18 @@ export default function CheckoutPage() {
       canCombine: boolean;
     }[]
   >([]);
-  const [selectedCarrier, setSelectedCarrier] = useState<string>("");
+  const [carrierChoice, setCarrierChoice] = useState<{ id: string; provinceKey: string }>();
   const [isVoucherDialogOpen, setIsVoucherDialogOpen] = useState(false);
   const [isAddressBookOpen, setIsAddressBookOpen] = useState(false);
+  const [quickAddressEdit, setQuickAddressEdit] = useState<QuickAddressEdit | null>(null);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [isZaloLoginOpen, setIsZaloLoginOpen] = useState(false);
   const [hasPromptedZaloLogin, setHasPromptedZaloLogin] = useState(false);
   const [bundlePricesUpdated, setBundlePricesUpdated] = useState(false);
+  const [showSlowOrderMessage, setShowSlowOrderMessage] = useState(false);
+  const checkoutSubmitted = useRef(false);
+  const orderCartCleared = useRef(false);
+  const orderNavigationStarted = useRef(false);
 
   const {
     data: savedAddresses = [],
@@ -114,7 +239,7 @@ export default function CheckoutPage() {
     isError: isAddressQueryError,
     error: addressQueryError,
     refetch: refetchAddresses,
-  } = useQuery<unknown[]>({
+  } = useQuery<Address[]>({
     queryKey: ["user-addresses"],
     queryFn: async () => {
       const res = await fetch("/api/user/addresses");
@@ -135,9 +260,6 @@ export default function CheckoutPage() {
       storeName: string;
       currency: string;
       fallbackShippingFee: number;
-      nonCodDiscountEnabled?: boolean;
-      nonCodDiscountType?: "percentage" | "fixed_amount";
-      nonCodDiscountValue?: number;
     };
   }>({
     queryKey: ["checkout-store-settings"],
@@ -157,30 +279,8 @@ export default function CheckoutPage() {
     data: shippingCarriers = [],
     isLoading: isLoadingCarriers,
     isError: isCarrierError,
-  } = useQuery<ShippingCarrier[]>({
-    queryKey: ["shipping-carriers"],
-    queryFn: async () => {
-      const response = await fetch("/api/shipping/carriers");
-      if (!response.ok) throw new Error("Failed to load shipping carriers");
-      const data = await response.json();
-      return Array.isArray(data.carriers) ? data.carriers : [];
-    },
-    staleTime: 5 * 60_000,
-    refetchOnWindowFocus: false,
-  });
-
-  useEffect(() => {
-    if (shippingCarriers.length === 0) {
-      setSelectedCarrier("");
-      return;
-    }
-
-    if (!shippingCarriers.some((carrier) => carrier.id === selectedCarrier)) {
-      setSelectedCarrier(shippingCarriers[0].id);
-    }
-  }, [selectedCarrier, shippingCarriers]);
-
-  const selectedCarrierSettings = shippingCarriers.find((carrier) => carrier.id === selectedCarrier);
+    refetch: refetchCarriers,
+  } = useQuery(shippingCarriersQueryOptions);
 
   const cartItems = useCartStore((s) => s.items);
   const clearCart = useCartStore((s) => s.clearCart);
@@ -210,7 +310,19 @@ export default function CheckoutPage() {
     setBundlePricesUpdated(true);
   }, [bundlePrices, hasStaleBundlePrice, isMounted, syncPrices]);
 
-  useEffect(() => { setIsMounted(true); }, []);
+  useEffect(() => {
+    setIsMounted(true);
+    const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+    let checkoutKey = Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    try {
+      const savedKey = sessionStorage.getItem(vietQrCheckoutKeyStorage);
+      if (savedKey && /^[a-f0-9]{32}$/.test(savedKey)) checkoutKey = savedKey;
+      sessionStorage.setItem(vietQrCheckoutKeyStorage, checkoutKey);
+    } catch {
+      // Checkout remains usable when the browser blocks session storage.
+    }
+    setVietQrCheckoutKey(checkoutKey);
+  }, []);
 
   useEffect(() => {
     if (
@@ -240,6 +352,12 @@ export default function CheckoutPage() {
   const addressWatch = watch("address");
   const customerNameWatch = watch("customerName");
   const customerPhoneWatch = watch("customerPhone");
+  const provinceKey = locationWatch?.province?.location_id || locationWatch?.province?.name || "";
+  const checkoutCarriers = getCheckoutCarriers(shippingCarriers, locationWatch?.province);
+  const availableCheckoutCarriers = checkoutCarriers.filter((carrier) => carrier.isAvailableNow !== false);
+  const preferredCarrierId = carrierChoice && carrierChoice.provinceKey === provinceKey ? carrierChoice.id : undefined;
+  const selectedCarrierSettings = availableCheckoutCarriers.find(({ id }) => id === preferredCarrierId) ?? availableCheckoutCarriers[0];
+  const selectedCarrier = selectedCarrierSettings?.id ?? "";
   const canCalculateShipping = Boolean(
     locationWatch?.province && locationWatch?.ward &&
     cartItems.length > 0 && selectedCarrier
@@ -249,20 +367,20 @@ export default function CheckoutPage() {
   const isCod = currentPaymentMethod === "Cash on Delivery" || currentPaymentMethod === "COD";
   const subtotal = cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
 
-  const provinceKey = locationWatch?.province?.location_id || locationWatch?.province?.name || "";
   const districtKey = locationWatch?.district?.location_id || locationWatch?.district?.name || "";
   const wardKey = locationWatch?.ward?.location_id || locationWatch?.ward?.name || "";
   const totalCartQuantity = cartItems.reduce((acc, item) => acc + item.quantity, 0);
 
   const { data: shippingQueryResult, isLoading: isCalculatingShipping } = useQuery({
     queryKey: ["shipping-fee", selectedCarrier, provinceKey, districtKey, wardKey, totalCartQuantity, isCod, subtotal],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!canCalculateShipping) {
-        return { fee: 0, carrier: selectedCarrier };
+        return { fee: 0 };
       }
 
       const res = await fetch("/api/shipping/calculate", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           location: {
@@ -286,27 +404,36 @@ export default function CheckoutPage() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        return { fee: err.fallbackFee || fallbackShippingFee, carrier: err.carrier || selectedCarrier };
+        return { fee: err.fallbackFee ?? selectedCarrierSettings?.baseFee ?? fallbackShippingFee };
       }
       const data = await res.json();
       return {
-        fee: data.fee || fallbackShippingFee,
-        carrier: data.carrier || selectedCarrier,
+        fee: data.fee ?? selectedCarrierSettings?.baseFee ?? fallbackShippingFee,
         serviceType: data.serviceType,
         parcel: data.parcel,
       };
     },
     enabled: canCalculateShipping,
     staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
   });
 
   const cartItemCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
 
   const dynamicShippingFee = shippingQueryResult?.fee;
-  const baseShippingFee = dynamicShippingFee !== undefined ? dynamicShippingFee : fallbackShippingFee;
+  const baseShippingFee = dynamicShippingFee ?? selectedCarrierSettings?.baseFee ?? fallbackShippingFee;
+
+  const cartOffersOptions = cartVouchersQueryOptions(cartItems.map(({ variantId }) => variantId));
+  const paymentOffersQuery = useQuery({
+    ...cartOffersOptions,
+    enabled: isMounted && cartItems.length > 0,
+  });
+
+  const paymentOffers = paymentOffersQuery.isError ? [] : paymentOffersQuery.data ?? [];
+  const { discount: bogoDiscount, offer: appliedBogo } = getBestBogoDiscount(paymentOffers, cartItems, subtotal);
 
   let currentShippingFee = baseShippingFee;
-  let cartDiscount = 0;
+  let cartDiscount = bogoDiscount;
 
   const appliedCouponsWithDetails = appliedCoupons.map((coupon) => {
     let effectiveDiscount = 0;
@@ -331,62 +458,10 @@ export default function CheckoutPage() {
   const shippingFee = currentShippingFee;
   const discount = cartDiscount;
 
-  const { data: activeVouchersData } = useQuery({
-    queryKey: ["active-vouchers"],
-    queryFn: async () => {
-      const res = await fetch("/api/vouchers/active");
-      if (!res.ok) return { vouchers: [] };
-      return res.json();
-    },
-    staleTime: 60_000,
-  });
-
-  const rawActiveVouchers = Array.isArray(activeVouchersData)
-    ? activeVouchersData
-    : Array.isArray((activeVouchersData as any)?.vouchers)
-      ? (activeVouchersData as any).vouchers
-      : [];
-
-  const activePaymentVouchers = rawActiveVouchers.filter(
-    (v: any) => v.benefit?.scope === "payment"
-  );
-
-  const currentPaymentVoucher = activePaymentVouchers.find((v: any) => {
-    const b = v.benefit;
-    if (!b) return false;
-    if (v.minimumCartSubtotal && subtotal < v.minimumCartSubtotal) return false;
-    const target = b.paymentMethod || "all_online";
-    if (target === "all_online") return !isCod;
-    if (target === "cod") return isCod;
-    if (target === "vnpay") return currentPaymentMethod === "VNPAY" || !isCod;
-    return true;
-  });
-
-  let paymentMethodDiscount = 0;
-  let paymentDiscountName = "";
-  if (currentPaymentVoucher) {
-    const b = currentPaymentVoucher.benefit;
-    const isPct = b.type === "percentage";
-    paymentDiscountName = isPct ? `${currentPaymentVoucher.name} (-${b.value}%)` : currentPaymentVoucher.name;
-    if (b.type === "percentage") {
-      paymentMethodDiscount = Math.round((subtotal * (b.value || 0)) / 100);
-      if (b.maxDiscountAmount) paymentMethodDiscount = Math.min(paymentMethodDiscount, b.maxDiscountAmount);
-    } else if (b.type === "fixed_amount") {
-      paymentMethodDiscount = Math.min(subtotal, b.value || 0);
-    }
-  } else if (!isCod && storeSettingsData?.settings?.nonCodDiscountEnabled) {
-    const nonCodType = storeSettingsData?.settings?.nonCodDiscountType ?? "percentage";
-    const nonCodValue = storeSettingsData?.settings?.nonCodDiscountValue ?? 5;
-    if (nonCodValue > 0) {
-      const baseName = locale === "vi" ? "QR" : "QR";
-      paymentDiscountName = nonCodType === "percentage" ? `${baseName} (-${nonCodValue}%)` : baseName;
-      if (nonCodType === "percentage") {
-        paymentMethodDiscount = Math.round((subtotal * nonCodValue) / 100);
-      } else {
-        paymentMethodDiscount = Math.min(subtotal, nonCodValue);
-      }
-    }
-  }
+  const remainingSubtotal = subtotal - discount;
+  const vietQrDiscount = getAutomaticPaymentDiscount(paymentOffers, { method: "online", subtotal, remainingSubtotal });
+  const codDiscount = getAutomaticPaymentDiscount(paymentOffers, { method: "cod", subtotal, remainingSubtotal });
+  const paymentMethodDiscount = isCod ? codDiscount : vietQrDiscount;
 
   const totalDiscount = discount + paymentMethodDiscount;
   let totalAmount = subtotal + shippingFee - totalDiscount;
@@ -400,12 +475,7 @@ export default function CheckoutPage() {
 
 
   const handleSelectAddress = useCallback(
-    (address: {
-      id: string; name: string; phone: string; address: string;
-      provinceId: string; provinceName: string;
-      districtId: string; districtName: string;
-      wardId: string; wardName: string;
-    } | null) => {
+    (address: Address | null) => {
       if (!address) {
         setSelectedAddressId(null);
         setValue("customerName", "", { shouldValidate: true });
@@ -427,42 +497,37 @@ export default function CheckoutPage() {
     [setValue]
   );
 
-  const mutation = useMutation({
-    mutationFn: async (data: CheckoutFormValues) => {
-      const shippingCarrier = selectedCarrier || shippingQueryResult?.carrier;
-      const shippingParams = {
-        carrier: shippingCarrier,
-        serviceType: shippingQueryResult?.serviceType || 1,
-        parcel: shippingQueryResult?.parcel || {
-          weight: 200,
-          length: 10,
-          width: 10,
-          height: 10,
-        },
+  function checkoutPayload(data: CheckoutFormValues) {
+    return {
+      ...data,
+      subtotal,
+      shippingFee: baseShippingFee,
+      totalAmount,
+      vietQrCheckoutKey: data.paymentMethod === "VNPAY" ? vietQrCheckoutKey || undefined : undefined,
+      items: cartItems,
+      couponCodes: appliedCoupons.map((coupon) => coupon.code),
+      expectedBogoDiscount: bogoDiscount,
+      shippingCarrier: selectedCarrier,
+      shippingParams: {
+        carrier: selectedCarrier,
+        serviceType: shippingQueryResult?.serviceType ?? selectedCarrierSettings?.serviceType ?? 1,
+        parcel: shippingQueryResult?.parcel || { weight: 200, length: 10, width: 10, height: 10 },
         location: data.location,
-        recipient: {
-          name: data.customerName,
-          phone: data.customerPhone,
-        },
+        recipient: { name: data.customerName, phone: data.customerPhone },
         address: data.address,
         paymentMethod: data.paymentMethod,
         isCod: data.paymentMethod === "Cash on Delivery",
         codAmount: totalAmount,
-      };
+      },
+    };
+  }
 
+  const mutation = useMutation({
+    mutationFn: async (data: CheckoutFormValues): Promise<PlacedOrder> => {
       const response = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...data,
-          subtotal,
-          shippingFee: baseShippingFee,
-          totalAmount,
-          items: cartItems,
-          couponCodes: appliedCoupons.map((c) => c.code),
-          shippingCarrier,
-          shippingParams,
-        }),
+        body: JSON.stringify(checkoutPayload(data)),
       });
       if (!response.ok) {
         const failure = await response.json().catch(() => null);
@@ -483,77 +548,128 @@ export default function CheckoutPage() {
           void refreshBundlePrices();
           throw new Error(t("bundlePricesUpdated"));
         }
-        throw new Error("Failed to place order");
+        if (failure?.code === "BOGO_OFFER_CHANGED") {
+          await queryClient.invalidateQueries({ queryKey: cartOffersOptions.queryKey, exact: true });
+          throw new Error(dealsT("offerChanged"));
+        }
+        if (failure?.code === "SHIPPING_CARRIER_UNAVAILABLE" || failure?.code === "SHIPPING_RATE_CHANGED") {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: shippingCarriersQueryOptions.queryKey }),
+            queryClient.invalidateQueries({ queryKey: ["shipping-fee", selectedCarrier] }),
+          ]);
+          throw new Error(t(failure.code === "SHIPPING_RATE_CHANGED" ? "shippingRateChanged" : "shippingCarrierUnavailable"));
+        }
+        throw new Error(t("errorOrder"));
       }
       return response.json();
     },
-    onSuccess: (data) => {
-      clearCart();
-      router.push(`/${locale}/account/orders/${data.orderId}`);
+    onError: () => {
+      checkoutSubmitted.current = false;
     },
   });
 
+  const { data: placedOrder } = mutation;
+  const isPlacingOrder = mutation.isPending;
+  const orderHref = placedOrder && (mutation.variables?.paymentMethod === "VNPAY"
+    ? checkoutPaymentPath(locale, placedOrder.orderId)
+    : `/${locale}/account/orders/${encodeURIComponent(placedOrder.orderId)}`);
+
+  useEffect(() => {
+    if (!isPlacingOrder) return;
+    const timer = window.setTimeout(() => setShowSlowOrderMessage(true), 2500);
+    return () => window.clearTimeout(timer);
+  }, [isPlacingOrder]);
+
+  useEffect(() => {
+    if (!placedOrder || orderCartCleared.current) return;
+    orderCartCleared.current = true;
+    try {
+      sessionStorage.removeItem(vietQrCheckoutKeyStorage);
+    } catch {
+      // Storage access is optional.
+    }
+    clearCart();
+    void queryClient.invalidateQueries({ queryKey: ["orders"], refetchType: "none" });
+  }, [clearCart, placedOrder, queryClient]);
+
+  useEffect(() => {
+    if (!orderHref || orderNavigationStarted.current) return;
+    orderNavigationStarted.current = true;
+    router.replace(orderHref);
+  }, [orderHref, router]);
+
   const paymentOptions = [
     {
-      id: "vnpay", value: "VNPAY",
-      label: locale === "vi" ? "Thanh toán QR" : "QR Code Payment",
-      icon: QrCode,
-      subtitle: locale === "vi" ? "VietQR / VNPAY-QR · 40+ ứng dụng ngân hàng" : "VietQR / VNPAY-QR · 40+ banking apps",
-      accent: "from-primary/[0.06] to-primary/[0.02]",
-      iconColor: "text-primary",
-      iconBg: "bg-primary/10",
+      id: "cod", value: "Cash on Delivery",
+      label: t("cod"),
+      discount: codDiscount,
+      icon: Banknote,
+      subtitle: t("codDescription"),
     },
     {
-      id: "cod", value: "Cash on Delivery",
-      label: locale === "vi" ? "Thanh toán khi nhận hàng" : "Cash on Delivery",
-      icon: Banknote,
-      subtitle: locale === "vi" ? "Thanh toán tiền mặt khi nhận sản phẩm" : "Pay with cash when you receive your order",
-      accent: "from-primary/[0.06] to-primary/[0.02]",
-      iconColor: "text-primary",
-      iconBg: "bg-primary/10",
+      id: "vnpay", value: "VNPAY",
+      label: "VietQR",
+      discount: vietQrDiscount,
+      icon: QrCode,
     },
   ];
 
   const onSubmit = (data: CheckoutFormValues) => {
-    if (cartItems.length === 0 || isCheckingBundlePrices) return;
+    if (checkoutSubmitted.current || cartItems.length === 0 || isCheckingBundlePrices || !selectedCarrier ||
+      isCalculatingShipping || paymentOffersQuery.isPending || (data.paymentMethod === "VNPAY" && !vietQrCheckoutKey)) return;
+    checkoutSubmitted.current = true;
+    setShowSlowOrderMessage(false);
     mutation.mutate(data);
   };
 
   if (!isMounted) {
+    return <CheckoutSkeleton label={t("loading")} />;
+  }
+
+  if (placedOrder && orderHref) {
     return (
-      <div className="min-h-screen bg-[#faf9f7] dark:bg-neutral-950 flex items-center justify-center">
-        <div className="flex gap-1.5">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="w-2 h-2 rounded-full bg-primary/40 animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
-          ))}
-        </div>
+      <div className="grid min-h-[65vh] place-items-center bg-muted/65 p-4">
+        <Section className="w-full max-w-sm rounded-2xl p-6 text-center">
+          <div role="status">
+            <div className="mx-auto mb-3 grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary">
+              <Check className="size-5" aria-hidden="true" />
+            </div>
+            <h1 className="m-0 font-sans text-xl font-semibold tracking-normal">{t("orderPlaced")}</h1>
+            <p className="mt-1 break-words text-sm text-muted-foreground">
+              {t("orderConfirmationNumber", { number: placedOrder.orderNumber })}
+            </p>
+          </div>
+          <Button className="mt-5 w-full rounded-lg" render={<Link href={orderHref} prefetch={false} />}>
+            {t("viewPlacedOrder")}
+          </Button>
+        </Section>
       </div>
     );
   }
 
-
-
   if (cartItems.length === 0) {
     return (
-      <div className="min-h-screen bg-[#faf9f7] dark:bg-neutral-950 flex items-center justify-center p-4">
-        <div className="bg-white dark:bg-neutral-900 rounded-3xl p-8 shadow-2xl text-center max-w-sm w-full">
-          <Package className="w-12 h-12 text-muted-foreground/20 mx-auto mb-5" />
-          <h1 className="text-xl font-heading uppercase tracking-widest mb-2">{t("emptyBag")}</h1>
-          <p className="text-sm text-muted-foreground font-light mb-8">
+      <div className="grid min-h-[65vh] place-items-center bg-muted/65 p-4">
+        <Section className="w-full max-w-sm p-6 text-center">
+          <div className={cn(sectionIcon, "mx-auto mb-4 size-11")}><Package className="size-5" aria-hidden="true" /></div>
+          <h1 className="m-0 font-sans text-xl font-semibold tracking-normal">{t("emptyBag")}</h1>
+          <p className="mt-2 mb-5 text-sm text-muted-foreground">
             {locale === "vi" ? "Vui lòng thêm sản phẩm vào giỏ hàng để thanh toán." : "Please add some products to your cart to checkout."}
           </p>
           <Button
-            className="w-full h-12 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 uppercase tracking-widest text-xs hover:bg-primary/90 transition-all"
+            className="w-full rounded-[10px] font-semibold tracking-normal shadow-none hover:shadow-none"
             onClick={() => router.push(`/${locale}`)}
           >
             {t("returnToStore")}
           </Button>
-        </div>
+        </Section>
       </div>
     );
   }
 
   const hasAddress = Boolean(watch("customerName") && watch("customerPhone") && watch("address"));
+  const selectedAddress = savedAddresses.find(({ id }) => id === selectedAddressId);
+  const hasSelectedAddressPin = selectedAddress?.latitude != null && selectedAddress.longitude != null;
   const addressError = errors.customerName || errors.customerPhone || errors.address || errors.location;
   const needsDeliveryAddress =
     !isLoadingAddresses &&
@@ -578,7 +694,12 @@ export default function CheckoutPage() {
     setIsAddressBookOpen(true);
   };
 
-  const handleCheckoutAction = () => {
+  const handleQuickAddressEdit = (address: Address, startExpanded = false) => {
+    setQuickAddressEdit({ address, startExpanded });
+    setIsAddressBookOpen(true);
+  };
+
+  const startCheckout = () => {
     if (isAddressUnauthorized) {
       handleAuthenticationRequired();
       return;
@@ -589,10 +710,12 @@ export default function CheckoutPage() {
       return;
     }
 
-    handleSubmit(onSubmit)();
+    void handleSubmit(onSubmit)();
   };
 
-  const checkoutActionLabel = isLoadingAddresses
+  const checkoutActionLabel = isPlacingOrder
+    ? t("processing")
+    : isLoadingAddresses
     ? locale === "vi"
       ? "Đang tải địa chỉ…"
       : "Loading addresses…"
@@ -604,44 +727,58 @@ export default function CheckoutPage() {
         ? locale === "vi"
           ? "Chọn địa chỉ giao hàng"
           : "Choose delivery address"
-        : mutation.isPending
-          ? t("processing")
-          : t("completePurchase");
+        : t("placeOrder");
 
   const isCheckoutActionDisabled =
-    mutation.isPending ||
+    isPlacingOrder ||
     isCheckingBundlePrices ||
     isLoadingAddresses ||
     isLoadingCarriers ||
     isCarrierError ||
-    shippingCarriers.length === 0 ||
-    (!isAddressUnauthorized && !needsDeliveryAddress && !isValid);
+    (!isAddressUnauthorized && !needsDeliveryAddress && (
+      !isValid || !selectedCarrier || isCalculatingShipping || paymentOffersQuery.isPending || (!isCod && !vietQrCheckoutKey)
+    ));
 
-  // ── Trust badges data ─────────────────────────────────────────
-  const trustBadges = [
-    { icon: Lock, label: locale === "vi" ? "Thanh toán\nan toàn" : "Secure\npayments" },
-    { icon: BadgeCheck, label: locale === "vi" ? "Bảo vệ\ndữ liệu" : "Data\nprivacy" },
-    { icon: RefreshCcw, label: locale === "vi" ? "Hoàn tiền\ndễ dàng" : "30-day\nrefund" },
-    { icon: ShieldCheck, label: locale === "vi" ? "Đảm bảo\nchính hãng" : "Authentic\nguarantee" },
-  ];
-
-  // ── Reusable CTA button ───────────────────────────────────────
-  const CtaButton = () => (
+  const checkoutAction = (
     <Button
       type="button"
-      onClick={handleCheckoutAction}
-      className="w-full h-14 text-sm font-black tracking-[0.12em] uppercase bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl shadow-xl shadow-primary/25 disabled:opacity-50 transition-all"
+      onClick={startCheckout}
+      className={cn(
+        "min-h-12 w-full gap-2 rounded-[10px] px-4 font-semibold tracking-normal shadow-none hover:shadow-none",
+        isPlacingOrder && "disabled:opacity-90",
+      )}
       disabled={isCheckoutActionDisabled}
+      aria-busy={isPlacingOrder}
     >
+      {isPlacingOrder && <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />}
       {checkoutActionLabel}
     </Button>
   );
 
+  const bankCheckoutErrors = {
+    BUNDLE_PRICE_CHANGED: t("bundlePricesUpdated"),
+    BOGO_OFFER_CHANGED: dealsT("offerChanged"),
+    SHIPPING_RATE_CHANGED: t("shippingRateChanged"),
+    SHIPPING_CARRIER_UNAVAILABLE: t("shippingCarrierUnavailable"),
+  };
+  const orderError = mutation.error?.message ?? (bankCheckoutError && (
+    Object.hasOwn(bankCheckoutErrors, bankCheckoutError)
+      ? bankCheckoutErrors[bankCheckoutError as keyof typeof bankCheckoutErrors]
+      : t("errorOrder")
+  ));
+  const checkoutFeedback = isPlacingOrder ? (
+    <p role="status" className="min-h-4 text-center text-xs leading-4 text-muted-foreground">
+      {showSlowOrderMessage ? t("orderTakingLonger") : <span className="sr-only">{t("processing")}</span>}
+    </p>
+  ) : orderError ? (
+    <p role="alert" className="text-center text-xs text-destructive">{orderError}</p>
+  ) : null;
+
   return (
-    <div className="min-h-screen bg-[#faf9f7] dark:bg-neutral-950 pb-32 lg:pb-12">
-
-
-
+    <div className={cn(
+      "min-h-screen bg-muted/65 pb-[calc(9rem+env(safe-area-inset-bottom))] lg:pb-8",
+      checkoutFeedback && "pb-[calc(11rem+env(safe-area-inset-bottom))]",
+    )}>
       <form onSubmit={handleSubmit(onSubmit)}>
         {bundleSlugs.length > 0 && (isError || bundlePricesUpdated) && (
           <div role="status" className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 text-sm text-primary">
@@ -664,409 +801,441 @@ export default function CheckoutPage() {
             onSelectAddress={handleSelectAddress}
             selectedAddressId={selectedAddressId}
             open={isAddressBookOpen}
-            onOpenChange={setIsAddressBookOpen}
+            onOpenChange={(open) => {
+              setIsAddressBookOpen(open);
+              if (!open) setQuickAddressEdit(null);
+            }}
+            quickEdit={quickAddressEdit}
             hasSelection={hasAddress}
             hideTrigger={true}
           />
         )}
 
-        {/* ── Two-column grid (desktop) / single col (mobile) ── */}
-        <div className="container max-w-5xl mx-auto px-3 pt-5 pb-5">
-          <div className="flex flex-col lg:grid lg:grid-cols-[1fr_380px] gap-4">
-
-            {/* ══ LEFT COLUMN (Amazon-style Sequential Steps) ════ */}
-            <div className="flex flex-col gap-3">
+        <div className={checkoutLayout}>
+          <div className={checkoutGrid}>
+            <div className="grid min-w-0 gap-4">
 
               {/* Step 1: Address */}
               {isLoadingAddresses ? (
-                <Section className="order-1">
-                  <div className="p-4 space-y-2 animate-pulse">
+                <Section>
+                  <div className="space-y-2 p-4 motion-safe:animate-pulse sm:p-5">
                     <div className="h-3.5 w-32 bg-muted/60 rounded-full" />
                     <div className="h-3 w-52 bg-muted/40 rounded-full" />
                   </div>
                 </Section>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleAddressAction}
-                  className={cn(
-                    "order-1 w-full bg-white dark:bg-neutral-900 rounded-2xl shadow-[0_2px_16px_rgba(0,0,0,0.06)] p-4 flex items-start gap-3 text-left transition-all hover:shadow-[0_4px_24px_rgba(0,0,0,0.1)] active:scale-[0.99]",
-                    addressError && !hasAddress && "ring-2 ring-destructive/40"
-                  )}
-                >
-                  <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5", hasAddress ? "bg-primary/10" : "bg-muted/50")}>
-                    <MapPin className={cn("w-3.5 h-3.5", hasAddress ? "text-primary" : "text-muted-foreground/50")} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[11px] font-black uppercase tracking-[0.1em] text-muted-foreground/60 mb-1">
-                      {locale === "vi" ? "1. Địa chỉ giao hàng" : "1. Shipping address"}
-                    </p>
-                    {hasAddress ? (
-                      <>
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className="font-bold text-sm text-foreground">{watch("customerName")}</span>
-                          <span className="text-[11px] text-muted-foreground font-medium bg-muted/50 px-2 py-0.5 rounded-full">
-                            {watch("customerPhone")?.startsWith("0") ? `(+84) ${watch("customerPhone").slice(1)}` : watch("customerPhone")}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                          {watch("address")}, {watch("location")?.ward?.name},{" "}
-                          {watch("location")?.district?.name},{" "}
-                          {watch("location")?.province?.name}
+                <Section>
+                  <button
+                    type="button"
+                    onClick={handleAddressAction}
+                    className={cn(
+                      "flex w-full items-start gap-2.5 px-4 pt-3.5 pb-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-5 sm:pt-4",
+                      !hasAddress && "pb-4",
+                      addressError && !hasAddress && "ring-1 ring-inset ring-destructive/40"
+                    )}
+                  >
+                    <span className={sectionIcon}><MapPin className="size-4" aria-hidden="true" /></span>
+                    <div className="flex-1 min-w-0">
+                      <p className="mb-0.5 text-[15px] leading-snug font-semibold text-foreground">
+                        {locale === "vi" ? "Địa chỉ giao hàng" : "Shipping address"}
+                      </p>
+                      {hasAddress ? (
+                        <>
+                          <div className="mb-0.5 flex flex-wrap items-baseline gap-x-2">
+                            <span className="text-sm font-medium text-foreground">{watch("customerName")}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {watch("customerPhone")?.startsWith("0") ? `(+84) ${watch("customerPhone").slice(1)}` : watch("customerPhone")}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                            {Array.from(
+                              new Set(
+                                [
+                                  watch("address"),
+                                  watch("location")?.ward?.name,
+                                  watch("location")?.district?.name,
+                                  watch("location")?.province?.name,
+                                ]
+                                  .map((part) => part?.trim())
+                                  .filter(Boolean)
+                              )
+                            ).join(", ")}
+                          </p>
+                        </>
+                      ) : isAddressUnauthorized ? (
+                        <p className="text-sm font-semibold text-primary">
+                          {zaloT("addressPrompt")}
                         </p>
-                      </>
-                    ) : isAddressUnauthorized ? (
-                      <p className="text-sm font-semibold text-primary">
-                        {zaloT("addressPrompt")}
-                      </p>
+                      ) : (
+                        <p className={cn("text-sm font-semibold", addressError ? "text-destructive" : "text-muted-foreground")}>
+                          {locale === "vi" ? "Thêm địa chỉ giao hàng" : "Add an address"}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0 mt-0.5">
+                      {hasAddress && (
+                        <span className="text-xs font-medium text-primary">
+                          {locale === "vi" ? "Thay đổi" : "Change"}
+                        </span>
+                      )}
+                      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+                    </div>
+                  </button>
+                  {hasAddress && selectedAddress && (
+                    hasSelectedAddressPin ? (
+                      <div className="px-4 pb-3.5 sm:px-5 sm:pb-4">
+                        <div
+                          role="region"
+                          aria-label={t("deliveryPin")}
+                          className="relative overflow-hidden rounded-[12px] border border-border/80"
+                        >
+                          <LocationMap
+                            key={selectedAddress.id}
+                            initialLat={selectedAddress.latitude ?? undefined}
+                            initialLng={selectedAddress.longitude ?? undefined}
+                            readOnly
+                            className="relative h-32 w-full overflow-hidden rounded-none sm:h-36"
+                          />
+                          <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAddressEdit(selectedAddress)}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-white px-3 text-xs font-semibold text-primary shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                              {t("quickEditAddress")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAddressEdit(selectedAddress, true)}
+                              aria-label={t("expandMap")}
+                              className="inline-flex size-8 items-center justify-center rounded-full border border-border bg-white text-foreground shadow-sm transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:hidden"
+                            >
+                              <Maximize2 className="size-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     ) : (
-                      <p className={cn("text-sm font-semibold", addressError ? "text-destructive" : "text-muted-foreground")}>
-                        {locale === "vi" ? "Thêm địa chỉ giao hàng" : "Add an address"}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0 mt-1">
-                    {hasAddress && (
-                      <span className="text-[11px] font-semibold text-primary">
-                        {locale === "vi" ? "Thay đổi" : "Change"}
-                      </span>
-                    )}
-                    <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-                  </div>
-                </button>
+                      <div className="px-4 pb-3 sm:px-5">
+                        <button
+                          type="button"
+                          onClick={() => handleQuickAddressEdit(selectedAddress)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/[0.06] px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
+                        >
+                          <Pencil className="size-3.5" aria-hidden="true" />
+                          {t("quickEditAddress")}
+                        </button>
+                      </div>
+                    )
+                  )}
+                </Section>
               )}
 
-              {/* Step 4: Payment Method */}
-              <Section className="order-4">
-                <SectionHeader icon={QrCode} label={locale === "vi" ? "4. Phương thức thanh toán" : "4. Payment method"} />
-                <div className="px-3 pb-3 space-y-2">
-                  {paymentOptions.map((opt) => {
-                    const Icon = opt.icon;
-                    const isActive = currentPaymentMethod === opt.value;
-                    const isOptionCod = opt.value === "Cash on Delivery" || opt.value === "COD";
-                    return (
-                      <button key={opt.id} type="button"
-                        onClick={() => setValue("paymentMethod", opt.value, { shouldValidate: true, shouldDirty: true })}
-                        className={cn(
-                          "w-full flex items-center gap-3 p-3.5 rounded-xl border-2 text-left transition-all",
-                          isActive ? "border-primary bg-gradient-to-r " + opt.accent : "border-transparent bg-muted/40 hover:bg-muted/70"
-                        )}>
-                        <div className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all", isActive ? "border-primary bg-primary" : "border-muted-foreground/30")}>
-                          {isActive && <div className="w-2 h-2 rounded-full bg-white" />}
-                        </div>
-                        <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center shrink-0", opt.iconBg)}>
-                          <Icon className={cn("w-4 h-4", opt.iconColor)} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className={cn("text-sm font-bold leading-tight", isActive ? "text-foreground" : "text-foreground/80")}>{opt.label}</p>
-                            {paymentMethodDiscount > 0 && ((!isOptionCod && (!currentPaymentVoucher || currentPaymentVoucher.benefit?.paymentMethod !== "cod")) || (isOptionCod && currentPaymentVoucher?.benefit?.paymentMethod === "cod")) && (
-                              <span className="text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded-none border border-primary/20">
-                                🎉 {locale === "vi" ? `Giảm ${paymentDiscountName ? paymentDiscountName : "ưu đãi"}` : "Discount applied"}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{opt.subtitle}</p>
-                          {isOptionCod && !paymentMethodDiscount && (
-                            <p className="text-[10px] text-muted-foreground/70 font-medium mt-0.5">
-                              {locale === "vi" ? "Thanh toán tiền mặt (Không áp dụng ưu đãi giảm giá)" : "Cash payment (Ineligible for online discount)"}
-                            </p>
-                          )}
-                        </div>
-                        {isActive && <div className="shrink-0 w-5 h-5 rounded-full bg-primary flex items-center justify-center"><Check className="w-3 h-3 text-white" strokeWidth={3} /></div>}
-                      </button>
-                    );
-                  })}
-                </div>
-                <input type="hidden" value={currentPaymentMethod} {...register("paymentMethod")} />
-              </Section>
-
-              {/* Step 3: Shipping Carrier Selection */}
-              <Section className="order-3">
-                <SectionHeader
-                  icon={Truck}
-                  label={locale === "vi" ? "3. Đơn vị vận chuyển" : "3. Shipping carrier"}
-                />
-                <div className="px-3 pb-3 space-y-2">
-                  {isLoadingCarriers ? (
-                    <div className="h-[72px] animate-pulse rounded-xl bg-muted/40" />
-                  ) : isCarrierError ? (
-                    <p className="rounded-xl bg-destructive/5 p-3 text-xs font-medium text-destructive">
-                      {locale === "vi" ? "Không thể tải đơn vị vận chuyển." : "Unable to load shipping carriers."}
-                    </p>
-                  ) : shippingCarriers.length === 0 ? (
-                    <p className="rounded-xl bg-muted/40 p-3 text-xs font-medium text-muted-foreground">
-                      {locale === "vi" ? "Hiện chưa có đơn vị vận chuyển nào được bật." : "No shipping carriers are currently enabled."}
-                    </p>
-                  ) : shippingCarriers.map((carrier) => {
-                    const isActive = selectedCarrier === carrier.id;
-                    return (
-                      <button
-                        key={carrier.id}
-                        type="button"
-                        onClick={() => setSelectedCarrier(carrier.id)}
-                        className={cn(
-                          "w-full flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-all",
-                          isActive
-                            ? "border-primary bg-gradient-to-r from-primary/[0.06] to-primary/[0.02]"
-                            : "border-transparent bg-muted/40 hover:bg-muted/70"
-                        )}
-                      >
-                        <div
-                          className={cn(
-                            "w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all",
-                            isActive ? "border-primary bg-primary" : "border-muted-foreground/30"
-                          )}
-                        >
-                          {isActive && <div className="w-2 h-2 rounded-full bg-white" />}
-                        </div>
-                        <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-primary/10">
-                          <Truck className="w-4 h-4 text-primary" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className={cn("text-xs font-bold leading-tight", isActive ? "text-foreground" : "text-foreground/80")}>
-                            {carrier.name}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                            {locale === "vi" ? `Dịch vụ vận chuyển loại ${carrier.serviceType}` : `Shipping service type ${carrier.serviceType}`}
-                          </p>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          {isCalculatingShipping ? (
-                            <span className="w-3 h-3 border-2 border-primary border-r-transparent rounded-full animate-spin inline-block" />
-                          ) : baseShippingFee === 0 && dynamicShippingFee !== undefined ? (
-                            <span className="text-[11px] font-bold text-primary uppercase">{t("free")}</span>
-                          ) : dynamicShippingFee === undefined ? (
-                            <span className="text-[11px] text-muted-foreground font-medium">{locale === "vi" ? "Chưa tính" : "Not calculated"}</span>
-                          ) : (
-                            <span className="text-xs font-bold text-foreground">{formatPrice(baseShippingFee, locale, currency)}</span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </Section>
-
-              {/* Step 2: Items */}
-              <Section className="order-2">
+              <Section>
                 <SectionHeader
                   icon={Package}
-                  label={locale === "vi" ? "2. Xem lại sản phẩm" : `2. Review items (${storeName})`}
+                  label={locale === "vi" ? "Xem lại sản phẩm" : `Review items (${storeName})`}
                   action={
-                    <span className="text-[10px] text-muted-foreground font-medium bg-muted/50 px-2 py-0.5 rounded-full">
+                    <span className="shrink-0 text-xs text-muted-foreground">
                       {cartItemCount} {locale === "vi" ? "sp" : cartItemCount === 1 ? "item" : "items"}
                     </span>
                   }
                 />
-                <div className="divide-y divide-border/30">
+                <ul className="mx-4 divide-y divide-border/60 sm:mx-5">
                   {cartItems.map((item) => (
-                    <div key={item.variantId} className="flex items-start gap-3 px-4 py-3">
+                    <li key={item.variantId} className="flex items-start gap-3 py-3.5">
                       <Link href={item.productSlug ? `/${locale}/products/${item.productSlug}` : "#"} className="shrink-0">
-                        <div className="relative w-16 h-16 bg-muted/40 rounded-xl overflow-hidden ring-1 ring-black/5">
-                          {item.image && <Image src={item.image} alt={item.productName} fill className="object-cover" />}
+                        <div className="relative size-14 overflow-hidden rounded-[8px] border border-border/60 bg-muted/60 sm:size-16">
+                          {item.image && <Image src={item.image} alt={item.productName} fill sizes="64px" className="object-cover" />}
                         </div>
                       </Link>
-
-                      <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-[13px] text-foreground leading-snug line-clamp-2">
-                          {item.productName}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">{item.variantName}</p>
-                        <div className="flex items-baseline gap-2 mt-1.5">
-                          <span className="font-bold text-sm text-foreground">
-                            {formatPrice(item.price * item.quantity, locale, currency)}
-                          </span>
-                          {item.quantity > 1 && (
-                            <span className="text-[10px] text-muted-foreground">
-                              × {item.quantity} @ {formatPrice(item.price, locale, currency)}
-                            </span>
-                          )}
+                      <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+                        <div className="min-w-0">
+                          <p className="line-clamp-2 text-sm leading-snug font-semibold text-foreground">{item.productName}</p>
+                          <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere] empty:hidden">
+                            {[item.variantName, item.sku?.trim() && `SKU ${item.sku}`].filter(Boolean).join(" · ")}
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+                            <span className="text-sm font-semibold text-foreground">{formatPrice(item.price * item.quantity, locale, currency)}</span>
+                            {item.quantity > 1 && (
+                              <span className="text-xs text-muted-foreground">
+                                {item.quantity} × {formatPrice(item.price, locale, currency)}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-
-                      {/* Stepper */}
-                      <div className="flex flex-col items-end gap-2 shrink-0">
-                        <div className="flex items-center bg-foreground text-background rounded-xl h-8 overflow-hidden">
-                          <button type="button" onClick={() => handleDecrement(item.variantId, item.quantity)}
-                            className="w-8 h-full flex items-center justify-center hover:bg-white/10 transition-colors text-lg font-light">−</button>
-                          <span className="text-xs font-bold min-w-[22px] text-center">{item.quantity}</span>
-                          <button type="button" onClick={() => handleIncrement(item.variantId, item.quantity)}
-                            className="w-8 h-full flex items-center justify-center hover:bg-white/10 transition-colors text-base font-light">+</button>
-                        </div>
-                        <button type="button" onClick={() => removeItem(item.variantId)}
-                          className="p-1 text-muted-foreground/30 hover:text-destructive transition-colors rounded-full hover:bg-destructive/5"
-                          aria-label="Remove item">
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </Section>
-
-            </div>{/* end left col */}
-
-            {/* ══ RIGHT COLUMN (Amazon-style Sticky Summary Sidebar) ══ */}
-            <div className="lg:sticky lg:top-28 xs:self-start space-y-3">
-
-              {/* Order Summary Card */}
-              <Section>
-                <div className="p-4 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-[11px] font-black uppercase tracking-[0.12em] text-foreground/70">
-                      {locale === "vi" ? "Tóm tắt đơn hàng" : "Order summary"}
-                    </h2>
-                    <span className="text-[10px] text-muted-foreground font-medium bg-muted/50 px-2 py-0.5 rounded-full">
-                      {cartItemCount} {locale === "vi" ? "sp" : cartItemCount === 1 ? "item" : "items"}
-                    </span>
-                  </div>
-
-                  <div className="border-t border-border/40 pt-4 space-y-3 text-[13px]">
-                    <div className="flex justify-between items-center">
-                      <span className="text-muted-foreground">{locale === "vi" ? "Tổng tiền hàng" : "Item subtotal"}</span>
-                      <span className="font-medium">{formatPrice(subtotal, locale, currency)}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-muted-foreground">
-                        {locale === "vi"
-                          ? `Phí vận chuyển (${selectedCarrierSettings?.name ?? "—"})`
-                          : `Shipping (${selectedCarrierSettings?.name ?? "—"})`}
-                      </span>
-                      {isCalculatingShipping ? (
-                        <span className="w-3 h-3 border-2 border-primary border-r-transparent rounded-full animate-spin" />
-                      ) : baseShippingFee === 0 && dynamicShippingFee !== undefined ? (
-                        <span className="font-bold text-primary text-[11px] uppercase tracking-widest">{t("free")}</span>
-                      ) : dynamicShippingFee === undefined ? (
-                        <span className="font-medium text-[11px] text-muted-foreground">{locale === "vi" ? "Chưa tính" : "Not calculated"}</span>
-                      ) : (
-                        <span className="font-medium">{formatPrice(baseShippingFee, locale, currency)}</span>
-                      )}
-                    </div>
-                    {appliedCouponsWithDetails.map((coupon) => (
-                      <div key={coupon.code} className="flex justify-between items-center">
-                        <span className="text-muted-foreground flex items-center gap-1.5">
-                          <span>{locale === "vi" ? `Giảm giá voucher (${coupon.code})` : `Voucher discount (${coupon.code})`}</span>
+                        <div className="flex items-center justify-between gap-1 sm:flex-col sm:items-end sm:justify-start">
+                          <div role="group" aria-label={cartT("quantity")} className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border bg-card">
+                            <button
+                              type="button"
+                              onClick={() => handleDecrement(item.variantId, item.quantity)}
+                              aria-label={cartT("decreaseQuantity")}
+                              className={quantityButton}
+                            >
+                              <Minus className="size-3.5" aria-hidden="true" />
+                            </button>
+                            <span className="min-w-5 text-center text-xs font-semibold tabular-nums">{item.quantity}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleIncrement(item.variantId, item.quantity)}
+                              aria-label={cartT("increaseQuantity")}
+                              className={quantityButton}
+                            >
+                              <Plus className="size-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => removeCoupon(coupon.code)}
-                            className="text-xs text-muted-foreground/50 hover:text-destructive transition-colors"
-                            title={locale === "vi" ? "Bỏ áp dụng" : "Remove coupon"}
+                            onClick={() => removeItem(item.variantId)}
+                            aria-label={cartT("removeCartItem", { item: item.productName })}
+                            className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/5 hover:text-destructive focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:size-8"
                           >
-                            ×
+                            <Trash2 className="size-4" aria-hidden="true" />
                           </button>
-                        </span>
-                        <span className="font-bold text-primary">−{formatPrice(coupon.effectiveDiscount, locale, currency)}</span>
-                      </div>
-                    ))}
-                    {paymentMethodDiscount > 0 && (
-                      <div className="flex justify-between items-center">
-                        <span className="text-muted-foreground">
-                          {locale === "vi" ? `Ưu đãi thanh toán ${paymentDiscountName}` : `Payment discount ${paymentDiscountName}`}
-                        </span>
-                        <span className="font-bold text-primary">−{formatPrice(paymentMethodDiscount, locale, currency)}</span>
-                      </div>
-                    )}
-                    {/* Voucher & Deals trigger row */}
-                    <button
-                      type="button"
-                      onClick={() => setIsVoucherDialogOpen(true)}
-                      className="w-full flex items-center justify-between p-3 rounded-xl border border-border/60 bg-muted/20 hover:bg-muted/40 transition-all text-left"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                          <Ticket className="w-3.5 h-3.5 text-primary" />
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-black uppercase tracking-[0.1em] text-muted-foreground">
-                            {locale === "vi" ? "Voucher & Ưu đãi" : "Deals & Vouchers"}
-                          </p>
-                          {appliedCoupons.length > 0 ? (
-                            <div className="flex flex-wrap gap-1 mt-0.5">
-                              {appliedCoupons.map((c) => (
-                                <span key={c.code} className="inline-flex items-center gap-1 bg-primary/10 text-primary text-[10px] font-bold px-2 py-0.5 rounded-full">
-                                  <Tag className="w-2.5 h-2.5" />
-                                  {c.code}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="text-xs text-muted-foreground font-medium">
-                              {locale === "vi" ? "Chưa có voucher nào" : "No available deals"}
-                            </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+
+              <Section>
+                <SectionHeader icon={Truck} label={t("shippingCarrier")} />
+                <div role="group" aria-label={t("shippingCarrier")} className="space-y-2 px-4 pb-4 sm:px-5">
+                  {isLoadingCarriers ? (
+                    <div className="h-16 rounded-[10px] bg-muted/70 motion-safe:animate-pulse" />
+                  ) : isCarrierError ? (
+                    <p role="status" className="rounded-[10px] bg-destructive/5 p-3 text-xs font-medium text-destructive">
+                      {t("shippingCarriersError")}{" "}
+                      <button type="button" onClick={() => void refetchCarriers()} className="underline underline-offset-2">{t("retryBundlePrices")}</button>
+                    </p>
+                  ) : checkoutCarriers.length === 0 ? (
+                    <p role="status" className="rounded-[10px] bg-muted/65 p-3 text-sm text-muted-foreground">
+                      {t(provinceKey ? "shippingCarriersEmpty" : "shippingChooseProvince")}
+                    </p>
+                  ) : checkoutCarriers.map((carrier) => {
+                    const isUnavailable = carrier.isAvailableNow === false;
+                    const isActive = !isUnavailable && selectedCarrier === carrier.id;
+                    const isInstant = carrier.serviceType === 2;
+                    const service = t(isInstant ? "shippingInstant" : carrier.serviceType === 3 ? "shippingEconomy" : "shippingStandard");
+                    const estimate = carrier.estimatedDelivery === "1-3 business days" ? t("shippingStandardEstimate") : carrier.estimatedDelivery;
+                    const fee = isActive ? baseShippingFee : carrier.baseFee;
+                    const nextOpenLabel = isUnavailable && carrier.nextOpenTime
+                      ? carrier.nextOpenIsToday
+                        ? t("shippingOpensToday", { time: carrier.nextOpenTime })
+                        : carrier.nextOpenIsTomorrow
+                          ? t("shippingOpensTomorrow", { time: carrier.nextOpenTime })
+                          : t("shippingOpensDay", {
+                              day: t(`shippingDayShort.${carrier.nextOpenDay ?? 1}`),
+                              time: carrier.nextOpenTime,
+                            })
+                      : null;
+
+                    return (
+                      <CheckoutOption
+                        key={carrier.id}
+                        icon={isInstant ? Zap : Truck}
+                        selected={isActive}
+                        disabled={isUnavailable}
+                        onClick={() => {
+                          if (!isUnavailable) setCarrierChoice({ id: carrier.id, provinceKey });
+                        }}
+                        detail={
+                          <span className="shrink-0 text-right text-xs font-semibold whitespace-nowrap tabular-nums sm:text-sm">
+                            {isUnavailable ? (
+                              <span className="text-muted-foreground">—</span>
+                            ) : isActive && isCalculatingShipping ? (
+                              <span role="status" aria-label={t("shippingCalculating")} className="inline-block size-3 animate-spin rounded-full border-2 border-primary border-r-transparent" />
+                            ) : fee === 0 ? (
+                              <span className="text-primary">{t("free")}</span>
+                            ) : (
+                              formatPrice(fee, locale, currency)
+                            )}
+                          </span>
+                        }
+                      >
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className={cn("text-sm font-semibold", isUnavailable ? "text-muted-foreground" : "text-foreground")}>{carrier.name}</span>
+                          {isUnavailable ? (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] leading-tight font-medium text-muted-foreground">{t("shippingOutsideHours")}</span>
+                          ) : carrier.id === GRAB_CARRIER && (
+                            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] leading-tight font-medium text-primary">{t("shippingRecommended")}</span>
                           )}
-                        </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 ml-2" />
-                    </button>
-
-                    <div className="border-t border-border/50 pt-3 flex justify-between items-end">
-                      <span className="font-black text-sm text-foreground">
-                        {locale === "vi" ? `Tổng (${cartItemCount} sp)` : `Total (${cartItemCount} ${cartItemCount === 1 ? "item" : "items"})`}
-                      </span>
-                      <span className="font-black text-xl text-primary">{formatPrice(totalAmount, locale, currency)}</span>
-                    </div>
-
-                    {totalSavings > 0 && (
-                      <p className="text-[11px] text-primary/70 font-semibold text-right">
-                        {locale === "vi" ? `Tiết kiệm ${formatPrice(totalSavings, locale, currency)}` : `Saved ${formatPrice(totalSavings, locale, currency)}`}
-                      </p>
-                    )}
-
-                    <div className="hidden lg:block border-t border-border/50 pt-4 space-y-2">
-                      <CtaButton />
-                      {mutation.isError && <p className="text-destructive text-xs text-center">{t("errorOrder")}</p>}
-                      <p className="text-[10px] text-muted-foreground/70 text-center font-medium leading-tight">
-                        {locale === "vi" ? "Bằng việc đặt hàng, bạn đồng ý với Điều khoản mua hàng của store" : "By placing your order, you agree to store terms"}
-                      </p>
-                    </div>
-                  </div>
+                        </span>
+                        <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                          {isUnavailable
+                            ? [carrier.operatingHoursLabel, nextOpenLabel].filter(Boolean).join(" · ") || t("shippingOutsideHours")
+                            : [service, estimate, carrier.operatingHoursLabel].filter(Boolean).join(" · ")}
+                        </span>
+                      </CheckoutOption>
+                    );
+                  })}
                 </div>
               </Section>
 
+              <Section aria-label={t("paymentMethod")}>
+                <SectionHeader icon={QrCode} label={t("paymentMethod")} />
+                <div role="group" aria-label={t("paymentMethod")} className="space-y-2 px-4 pb-4 sm:px-5">
+                  {paymentOptions.map((option) => (
+                    <div key={option.id}>
+                      <CheckoutOption
+                        icon={option.icon}
+                        selected={currentPaymentMethod === option.value}
+                        onClick={() => setValue("paymentMethod", option.value, { shouldValidate: true, shouldDirty: true })}
+                      >
+                        <span className="block text-sm leading-snug font-semibold text-foreground">
+                          {option.label}
+                          {option.discount > 0 && (
+                            <>{" · "}<span className="font-medium text-primary">{t("paymentOptionSavings", { amount: formatPrice(option.discount, locale, currency) })}</span></>
+                          )}
+                        </span>
+                        {option.subtitle && <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{option.subtitle}</span>}
+                      </CheckoutOption>
+                    </div>
+                  ))}
+                  {paymentOffersQuery.isLoading && <p role="status" className="m-0 px-1 text-xs text-muted-foreground">{t("loadingPaymentOffers")}</p>}
+                  {paymentOffersQuery.isError && (
+                    <p role="status" className="m-0 px-1 text-xs text-muted-foreground">
+                      {t("paymentOffersUnavailable")}{" "}
+                      <button type="button" onClick={() => void paymentOffersQuery.refetch()} className="font-medium text-primary underline underline-offset-2">{t("retryBundlePrices")}</button>
+                    </p>
+                  )}
+                </div>
+                <input type="hidden" value={currentPaymentMethod} {...register("paymentMethod")} />
+              </Section>
+            </div>
 
+            <Section className="min-w-0 lg:sticky lg:top-24">
+              <div className="grid gap-4 p-4 sm:p-5">
+                <h2 className="m-0 font-sans text-base leading-snug font-semibold tracking-normal text-foreground">
+                  {locale === "vi" ? "Tóm tắt đơn hàng" : "Order summary"}
+                </h2>
 
-            </div>{/* end right col */}
+                <dl className="space-y-2.5 border-t border-border/65 pt-4 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">{t("itemsTotal")}</dt>
+                    <dd className="shrink-0 font-medium tabular-nums">{formatPrice(subtotal, locale, currency)}</dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">
+                      {locale === "vi" ? "Phí vận chuyển" : "Shipping"}
+                      {selectedCarrierSettings && ` (${selectedCarrierSettings.name})`}
+                    </dt>
+                    <dd className="shrink-0 font-medium tabular-nums">
+                      {isCalculatingShipping ? (
+                        <span role="status" aria-label={t("shippingCalculating")} className="inline-block size-3 animate-spin rounded-full border-2 border-primary border-r-transparent" />
+                      ) : baseShippingFee === 0 && selectedCarrierSettings ? (
+                        <span className="text-primary">{t("free")}</span>
+                      ) : !selectedCarrierSettings ? (
+                        <span className="text-xs text-muted-foreground">{locale === "vi" ? "Chưa tính" : "Not calculated"}</span>
+                      ) : (
+                        formatPrice(baseShippingFee, locale, currency)
+                      )}
+                    </dd>
+                  </div>
+                  {bogoDiscount > 0 && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-muted-foreground">{getBogoReward(appliedBogo?.benefit) ? dealsT("rewardDiscount") : dealsT("bogo")}</dt>
+                      <dd className="shrink-0 font-medium text-primary tabular-nums">−{formatPrice(bogoDiscount, locale, currency)}</dd>
+                    </div>
+                  )}
+                  {appliedCouponsWithDetails.map((coupon) => (
+                    <div key={coupon.code} className="flex items-baseline justify-between gap-3">
+                      <dt className="flex items-center gap-1.5 text-muted-foreground">
+                        <span>{locale === "vi" ? `Giảm giá voucher (${coupon.code})` : `Voucher discount (${coupon.code})`}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeCoupon(coupon.code)}
+                          className="grid size-6 shrink-0 place-items-center rounded-full transition-colors hover:bg-destructive/5 hover:text-destructive"
+                          aria-label={`${t("remove")} ${coupon.code}`}
+                        >
+                          ×
+                        </button>
+                      </dt>
+                      <dd className="shrink-0 font-medium text-primary tabular-nums">−{formatPrice(coupon.effectiveDiscount, locale, currency)}</dd>
+                    </div>
+                  ))}
+                  {paymentMethodDiscount > 0 && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-muted-foreground">{t(isCod ? "codDiscount" : "vietQrDiscount")}</dt>
+                      <dd className="shrink-0 font-medium text-primary tabular-nums">−{formatPrice(paymentMethodDiscount, locale, currency)}</dd>
+                    </div>
+                  )}
+                </dl>
 
-          </div>{/* end grid */}
+                <button
+                  type="button"
+                  onClick={() => setIsVoucherDialogOpen(true)}
+                  className="flex w-full items-center gap-2.5 rounded-[10px] border border-border/75 bg-muted/45 p-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <span className={sectionIcon}><Ticket className="size-4" aria-hidden="true" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground">
+                      {locale === "vi" ? "Voucher & Ưu đãi" : "Deals & Vouchers"}
+                    </span>
+                    {appliedCoupons.length > 0 && (
+                      <span className="mt-1 flex flex-wrap gap-1">
+                        {appliedCoupons.map((coupon) => (
+                          <span key={coupon.code} className="inline-flex max-w-full items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                            <Tag className="size-3 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{coupon.code}</span>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
 
+                <div className="flex items-baseline justify-between gap-2 border-t border-border/65 pt-4">
+                  <span className="text-sm font-semibold text-foreground">{t("grandTotal")}</span>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <p aria-live="polite" aria-atomic="true" className="text-[23px] leading-tight font-semibold text-primary">
+                      {formatPrice(totalAmount, locale, currency)}
+                    </p>
+                    {totalSavings > 0 && (
+                      <p className="mt-1 text-xs font-medium text-primary">
+                        {locale === "vi" ? "Tiết kiệm" : "Saved"} {formatPrice(totalSavings, locale, currency)}
+                      </p>
+                    )}
+                  </div>
+                </div>
 
-
+                <div className="hidden space-y-2.5 lg:block">
+                  {checkoutAction}
+                  {checkoutFeedback}
+                  <p className="mx-auto max-w-64 text-center text-xs leading-snug text-muted-foreground">
+                    {locale === "vi" ? "Bằng việc đặt hàng, bạn đồng ý với điều khoản mua hàng." : "By placing your order, you agree to the store terms."}
+                  </p>
+                </div>
+              </div>
+            </Section>
+          </div>
         </div>
       </form>
 
-      {/* ── Mobile Sticky CTA ── */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50">
-        <div className="bg-white/90 dark:bg-neutral-900/90 backdrop-blur-xl border-t border-black/[0.06] dark:border-white/[0.06] px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          <div className="flex items-center justify-between mb-2.5 px-1">
-            <span className="text-[11px] text-muted-foreground font-medium">
-              {locale === "vi" ? `Tổng · ${cartItemCount} sp` : `Total · ${cartItemCount} items`}
-            </span>
-            <div className="text-right">
-              <span className="font-black text-lg text-primary leading-none">{formatPrice(totalAmount, locale, currency)}</span>
-              {totalSavings > 0 && (
-                <p className="text-[10px] text-primary/60 font-semibold">
-                  {locale === "vi" ? "Tiết kiệm" : "Saved"} {formatPrice(totalSavings, locale, currency)}
-                </p>
-              )}
-            </div>
+      <div className="fixed inset-x-0 bottom-0 z-50 border-t border-border/80 bg-card/95 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-6 lg:hidden">
+        <div className="mb-2.5 flex items-baseline justify-between gap-2">
+          <span className="text-xs font-medium text-muted-foreground">{t("grandTotal")}</span>
+          <div className="text-right tabular-nums">
+            <p className="text-lg leading-tight font-semibold text-primary">{formatPrice(totalAmount, locale, currency)}</p>
+            {totalSavings > 0 && (
+              <p className="mt-0.5 text-xs text-primary">
+                {locale === "vi" ? "Tiết kiệm" : "Saved"} {formatPrice(totalSavings, locale, currency)}
+              </p>
+            )}
           </div>
-          <Button
-            type="button"
-            onClick={handleCheckoutAction}
-            className="w-full h-13 text-sm font-black tracking-[0.1em] uppercase bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl shadow-lg shadow-primary/25 disabled:opacity-50 transition-all"
-            disabled={isCheckoutActionDisabled}
-          >
-            {checkoutActionLabel}
-          </Button>
-          {mutation.isError && <p className="text-destructive text-xs text-center mt-2">{t("errorOrder")}</p>}
         </div>
+        {checkoutAction}
+        {checkoutFeedback && <div className="mt-2">{checkoutFeedback}</div>}
       </div>
 
       <VoucherPickerDialog
         open={isVoucherDialogOpen}
         onClose={() => setIsVoucherDialogOpen(false)}
         subtotal={subtotal}
+        cartVariantIds={cartItems.map(({ variantId }) => variantId)}
         appliedCoupons={appliedCoupons}
         onApply={(coupon) =>
           setAppliedCoupons((prev) => {

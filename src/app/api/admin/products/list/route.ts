@@ -17,6 +17,11 @@ export async function GET() {
         name: true,
         slug: true,
         status: true,
+        variants: {
+          where: { isActive: true },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true, sku: true },
+        },
         images: {
           orderBy: { position: "asc" },
           take: 1,

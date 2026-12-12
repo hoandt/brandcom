@@ -2,8 +2,11 @@ import { prisma } from "@/lib/prisma"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
 import { PagesClient } from "./pages-client"
+import { requireAdminPage } from "@/lib/admin-authorization"
 
-export default async function AdminPagesPage() {
+export default async function AdminPagesPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params
+  await requireAdminPage(locale)
   const pages = await prisma.page.findMany({
     orderBy: { createdAt: "desc" },
   })

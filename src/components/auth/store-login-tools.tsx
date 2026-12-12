@@ -24,7 +24,7 @@ export function ZaloLoginButton({
       <Button
         type="button"
         variant="outline"
-        className="h-12 w-full rounded-none text-xs uppercase tracking-wider"
+        className="h-12 w-full rounded-lg text-xs font-semibold uppercase tracking-wider"
         onClick={() => setOpen(true)}
       >
         {t("continueWithZalo")}

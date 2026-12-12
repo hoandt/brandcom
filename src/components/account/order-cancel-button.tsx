@@ -1,54 +1,37 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 
-
-type OrderCancelButtonProps = {
-  orderId: string;
-  cancelText: string;
-  confirmText: string;
-};
-
-export function OrderCancelButton({ orderId, cancelText, confirmText }: OrderCancelButtonProps) {
-  const [isLoading, setIsLoading] = useState(false);
-  const router = useRouter();
-
-  const handleCancel = async () => {
-    if (!window.confirm(confirmText)) {
-      return;
-    }
-
-    setIsLoading(true);
-    try {
+export function OrderCancelButton({ orderId }: { orderId: string }) {
+  const t = useTranslations("Account");
+  const queryClient = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: async () => {
       const res = await fetch(`/api/orders/${orderId}/cancel`, {
         method: "POST",
       });
-
       const data = await res.json();
-      if (data.success) {
-        // Refresh the current page to show updated status
-        router.refresh();
-      } else {
-        alert(data.message || "Failed to cancel order");
-      }
-    } catch (error) {
-      console.error(error);
-      alert("An error occurred");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      if (!res.ok || !data.success) throw new Error("Failed to cancel order");
+    },
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["order", orderId] }),
+      queryClient.invalidateQueries({ queryKey: ["orders"] }),
+    ]),
+    onError: () => window.alert(t("orderCancelError")),
+  });
 
   return (
     <Button
       variant="ghost"
-      onClick={handleCancel}
-      disabled={isLoading}
-      className="h-8 px-3 text-xs font-medium rounded-none text-muted-foreground hover:bg-destructive/5  text-destructive"
+      onClick={() => {
+        if (window.confirm(t("confirmCancelOrder"))) cancel.mutate();
+      }}
+      disabled={cancel.isPending}
+      className="h-9 rounded-lg px-3 text-sm font-medium text-destructive hover:bg-destructive/5 hover:text-destructive"
     >
-      {isLoading ? "..." : cancelText}
+      {cancel.isPending ? t("orderCancelling") : t("cancelOrder")}
     </Button>
   );
 }

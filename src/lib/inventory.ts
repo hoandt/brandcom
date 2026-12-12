@@ -1,4 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@/generated/prisma/client";
 
 export type InventoryAllocation = { warehouseId: string; quantity: number };
 
@@ -124,22 +125,68 @@ export async function allocateInventory(
   return allocations;
 }
 
-export async function restoreInventory(
+export async function restoreOrderInventory(
   tx: Prisma.TransactionClient,
-  variantId: string,
-  allocations: InventoryAllocation[]
+  items: { id: string; variantId: string; quantity: number; allocations: InventoryAllocation[] }[],
 ) {
-  const quantity = allocations.reduce((sum, allocation) => sum + allocation.quantity, 0);
-  for (const allocation of allocations) {
-    await tx.warehouseInventory.upsert({
-      where: {
-        warehouseId_variantId: { warehouseId: allocation.warehouseId, variantId },
-      },
-      update: { quantity: { increment: allocation.quantity } },
-      create: { warehouseId: allocation.warehouseId, variantId, quantity: allocation.quantity },
+  if (!items.length) return;
+  const variantIds = [...new Set(items.map(({ variantId }) => variantId))];
+  // Historical items keep their variant ID after catalog deletion. Lock surviving
+  // variants against deletion while restoring their warehouse inventory.
+  const variants = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "ProductVariant" WHERE "id" IN (${Prisma.join(variantIds)})
+    ORDER BY "id" FOR KEY SHARE
+  `;
+  const survivingIds = new Set(variants.map(({ id }) => id));
+  const restockableItems = items.filter(({ variantId }) => survivingIds.has(variantId));
+  if (!restockableItems.length) return;
+
+  const legacy = restockableItems.filter(({ allocations }) => allocations.length === 0);
+  const fallbackWarehouse = legacy.length ? await tx.warehouse.findFirst({
+    where: { isActive: true, isPickup: true },
+    orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    select: { id: true },
+  }) : null;
+  if (legacy.length && !fallbackWarehouse) throw new Error("No active pickup warehouse is available to restore inventory.");
+
+  if (fallbackWarehouse) {
+    await tx.orderItemInventoryAllocation.createMany({
+      data: legacy.map((item) => ({ orderItemId: item.id, warehouseId: fallbackWarehouse.id, quantity: item.quantity })),
     });
   }
-  await tx.productVariant.update({ where: { id: variantId }, data: { stock: { increment: quantity } } });
+
+  const byVariant = new Map<string, Map<string, number>>();
+  for (const item of restockableItems) {
+    const totals = byVariant.get(item.variantId) ?? new Map<string, number>();
+    byVariant.set(item.variantId, totals);
+    const allocations = item.allocations.length ? item.allocations : [{ warehouseId: fallbackWarehouse!.id, quantity: item.quantity }];
+    for (const { warehouseId, quantity } of allocations) {
+      totals.set(warehouseId, (totals.get(warehouseId) ?? 0) + quantity);
+    }
+  }
+  const rows = [...byVariant].flatMap(([variantId, warehouses]) =>
+    [...warehouses].map(([warehouseId, quantity]) =>
+      Prisma.sql`(${randomUUID()}, ${warehouseId}, ${variantId}, ${quantity}::integer)`));
+  const now = new Date();
+  await tx.$executeRaw`
+    WITH restocks ("id", "warehouseId", "variantId", "quantity") AS (
+      VALUES ${Prisma.join(rows)}
+    ), applied AS (
+      INSERT INTO "WarehouseInventory" ("id", "warehouseId", "variantId", "quantity", "createdAt", "updatedAt")
+      SELECT "id", "warehouseId", "variantId", "quantity", ${now}, ${now}
+      FROM restocks ORDER BY "variantId", "warehouseId"
+      ON CONFLICT ("warehouseId", "variantId") DO UPDATE
+      SET "quantity" = "WarehouseInventory"."quantity" + EXCLUDED."quantity", "updatedAt" = EXCLUDED."updatedAt"
+      RETURNING "variantId"
+    ), totals AS (
+      SELECT "variantId", SUM("quantity")::integer AS "quantity" FROM restocks GROUP BY "variantId"
+    )
+    UPDATE "ProductVariant" AS variant
+    SET "stock" = variant."stock" + totals."quantity"
+    FROM totals
+    WHERE variant."id" = totals."variantId"
+      AND EXISTS (SELECT 1 FROM applied WHERE applied."variantId" = totals."variantId")
+  `;
 }
 
 export async function deductRecordedInventory(

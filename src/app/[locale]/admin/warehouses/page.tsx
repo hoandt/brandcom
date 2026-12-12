@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Building2, Loader2, MapPin, Pencil, Plus, Search, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { AddressCascader, type Location } from "@/components/checkout/address-cascader";
-import { OsmMap } from "@/components/checkout/osm-map";
+import { LocationMap } from "@/components/checkout/location-map";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -297,7 +297,7 @@ export default function WarehousesPage() {
                 <div className="order-1 grid content-start gap-4 lg:order-2">
                   <Field label="Exact location for instant delivery" error={fieldErrors.coordinates}>
                     <div className="relative">
-                      <OsmMap
+                      <LocationMap
                         squareControls
                         key={`${editingId || "new"}-${open}`}
                         initialLat={form.latitude ?? undefined}

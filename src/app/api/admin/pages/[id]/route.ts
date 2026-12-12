@@ -1,11 +1,14 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { requireAdminApi } from "@/lib/admin-authorization";
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const denial = await requireAdminApi();
+    if (denial) return denial;
     const { id } = await params;
     const page = await prisma.page.findUnique({
       where: { id },
@@ -27,6 +30,8 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const denial = await requireAdminApi();
+    if (denial) return denial;
     const { id } = await params;
     const { slug, title, content, isActive } = await req.json();
 
@@ -70,6 +75,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const denial = await requireAdminApi();
+    if (denial) return denial;
     const { id } = await params;
     await prisma.page.delete({
       where: { id },

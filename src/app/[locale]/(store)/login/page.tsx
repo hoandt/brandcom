@@ -75,7 +75,7 @@ export default async function LoginPage(props: {
                 <Button
                   type="submit"
                   variant="outline"
-                  className="h-12 w-full text-xs uppercase tracking-wider"
+                  className="h-12 w-full rounded-lg text-xs font-semibold uppercase tracking-wider"
                 >
                   {t("continueWithGoogle")}
                 </Button>
@@ -92,7 +92,7 @@ export default async function LoginPage(props: {
                 <Button
                   type="submit"
                   variant="outline"
-                  className="h-12 w-full text-xs uppercase tracking-wider"
+                  className="h-12 w-full rounded-lg text-xs font-semibold uppercase tracking-wider"
                 >
                   {t("continueWithApple")}
                 </Button>
@@ -100,7 +100,7 @@ export default async function LoginPage(props: {
             )}
 
             {!hasSocialProvider && (
-              <p className="border border-border p-3 text-center text-xs text-muted-foreground">
+              <p className="rounded-lg border border-border/75 p-3.5 text-center text-xs text-muted-foreground">
                 {t("socialUnavailable")}
               </p>
             )}

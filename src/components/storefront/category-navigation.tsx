@@ -77,7 +77,12 @@ function CategoryTabs({ roots, selectedId, onSelect }: { roots: NavigationTree[]
   );
 }
 
-export function DesktopCategoryMenu({ transparent, active, isOpen, onOpenChange }: { transparent: boolean; active: boolean; isOpen?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function DesktopCategoryMenu({ active, isOpen, onOpenChange, extraLinks }: {
+  active: boolean;
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  extraLinks?: { href: string; label: string }[];
+}) {
   const locale = useLocale();
   const t = useTranslations("Navbar");
   const query = useCategoryNavigation();
@@ -91,8 +96,6 @@ export function DesktopCategoryMenu({ transparent, active, isOpen, onOpenChange 
   const roots = useMemo(() => buildCategoryTree(query.data?.categories ?? []), [query.data]);
   const images = useMemo(() => resolvedImages(roots), [roots]);
   const items = useMemo(() => visibleItems(roots, selectedId), [roots, selectedId]);
-  const linkColor = transparent ? "text-white/90 hover:text-white" : "text-muted-foreground hover:text-foreground";
-  const activeBorder = active ? (transparent ? "border-white text-white" : "border-primary text-foreground") : "border-transparent";
 
   useEffect(() => {
     if (!open) return;
@@ -109,7 +112,7 @@ export function DesktopCategoryMenu({ transparent, active, isOpen, onOpenChange 
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
   // Using a timeout to prevent flickering when mouse moves between button and portal
   const leaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -130,8 +133,8 @@ export function DesktopCategoryMenu({ transparent, active, isOpen, onOpenChange 
 
   return (
     <div
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      onMouseEnter={extraLinks ? undefined : handleMouseEnter}
+      onMouseLeave={extraLinks ? undefined : handleMouseLeave}
       className="flex h-full items-center"
     >
       <button
@@ -139,9 +142,10 @@ export function DesktopCategoryMenu({ transparent, active, isOpen, onOpenChange 
         aria-expanded={open}
         aria-controls="desktop-catalogue-menu"
         onClick={() => setOpen(!open)}
-        className={`inline-flex items-center gap-1.5 border-b-2 py-3 font-sans text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${activeBorder} ${linkColor}`}
+        className={`inline-flex min-h-11 items-center gap-1.5 font-sans text-sm transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 ${active ? "font-semibold text-foreground" : "font-medium text-muted-foreground"}`}
       >
-        {t("shop")}<ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+        <span className={active ? "underline decoration-1 decoration-foreground/60 underline-offset-[6px]" : undefined}>{t("shop")}</span>
+        <ChevronDown className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} strokeWidth={1.65} aria-hidden="true" />
       </button>
       {open && (
         <div
@@ -154,8 +158,8 @@ export function DesktopCategoryMenu({ transparent, active, isOpen, onOpenChange 
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            onMouseEnter={handleMouseEnter}
-            onMouseLeave={handleMouseLeave}
+            onMouseEnter={extraLinks ? undefined : handleMouseEnter}
+            onMouseLeave={extraLinks ? undefined : handleMouseLeave}
             className="flex max-h-[min(72dvh,44rem)] w-full flex-col overflow-hidden border-b bg-background shadow-[0_18px_45px_rgba(39,31,29,0.16)] animate-in slide-in-from-top-2 duration-200"
           >
             <header className="shrink-0 border-b bg-background">
@@ -166,7 +170,13 @@ export function DesktopCategoryMenu({ transparent, active, isOpen, onOpenChange 
               </div>
             </header>
             <main className="storefront-container min-h-0 overflow-y-auto py-6">
-              <div className="mb-5 flex items-end justify-between border-b pb-3">
+              <div className="mb-5 flex flex-wrap items-center gap-x-5 border-b pb-3">
+                {extraLinks?.map(({ href, label }, index) => (
+                  <Link key={index} href={href} onClick={() => setOpen(false)}
+                    className="inline-flex min-h-9 items-center text-sm font-medium hover:text-primary hover:underline focus-visible:outline-2">
+                    {label}
+                  </Link>
+                ))}
               </div>
               {query.isLoading ? <CategoryLoadingGrid /> : query.isError ? <p className="border border-destructive/30 bg-destructive/5 p-5 text-sm text-destructive">{t("categoryLoadError")}</p> : items.length ? <div className="grid grid-cols-3 gap-x-4 gap-y-6 lg:grid-cols-5 xl:grid-cols-6">{items.map((item) => <CategoryCard key={item.id} item={item} imageUrl={images.get(item.id) ?? null} locale={locale} onNavigate={() => setOpen(false)} />)}</div> : <p className="py-16 text-center text-sm text-muted-foreground">{t("noCategories")}</p>}
             </main>
@@ -254,7 +264,7 @@ export function CollectionCategoryNavigation() {
               {imageUrl ? (
                 <Image src={imageUrl} alt="" fill sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 17vw" className="object-cover transition-transform duration-500 ease-out group-hover:scale-105" />
               ) : (
-                <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_top_right,hsl(var(--primary)/0.18),transparent_55%)]">
+                <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_top_right,color-mix(in_srgb,var(--primary)_18%,transparent),transparent_55%)]">
                   <span className="font-heading text-6xl text-foreground/10">{root.name.charAt(0)}</span>
                 </div>
               )}

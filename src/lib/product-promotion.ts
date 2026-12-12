@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { AURIA_THERMAL_PRODUCT_SLUG } from "@/lib/auria-product-offers";
 
 export const PRODUCT_PROMOTION_CODE = "product-promotion";
 export const PRODUCT_PROMOTION_NAME = "Product Page Promotions";
@@ -8,6 +7,7 @@ const text = (max: number) => z.string().trim().max(max);
 const line = (max: number) => text(max).min(1);
 const settingsSchema = z.object({
   enabled: z.boolean().optional(),
+  offerSpotlight: z.boolean().optional(),
   stickyBar: z.boolean().optional(),
   cartDrawer: z.boolean().optional(),
   bundleUpgrade: z.boolean().optional(),
@@ -30,6 +30,10 @@ const settingsSchema = z.object({
   trustLabels: z.array(text(80)).transform((lines) => lines.filter(Boolean)).pipe(z.array(z.string()).max(3)).optional(),
   returnPolicy: text(1000).optional(),
   threePairIncludedGift: text(120).optional(),
+  buyXGetY: z.object({
+    buyPairs: z.number().int().min(1).max(998),
+    giftPairs: z.number().int().min(1).max(998),
+  }).strict().refine(({ buyPairs, giftPairs }) => buyPairs + giftPairs <= 999).nullable().optional(),
   comparison: z.object({
     title: line(150),
     rows: z.array(z.object({
@@ -66,48 +70,6 @@ export type ProductPromotion = PromotionSettings & {
   cartDrawer: boolean;
   bundleUpgrade: boolean;
   defaultVariant: "first" | "best-value";
-};
-
-const sevenDayReturnPolicy = "Hỗ trợ đổi trả trong 7 ngày với sản phẩm lỗi, giao sai hoặc thiếu hàng. Sản phẩm cần còn nguyên vẹn và chưa qua sử dụng.";
-
-export const defaultProductPromotion: ProductPromotionConfig = {
-  defaults: {
-    enabled: true,
-    stickyBar: true,
-    cartDrawer: true,
-    bundleUpgrade: true,
-    defaultVariant: "first",
-  },
-  products: [{
-    slug: "mieng-dan-nhu-hoa-tron",
-    settings: {
-      defaultVariant: "first",
-      galleryLeadImage: 1,
-      intro: "Mỏng nhẹ dưới áo ôm, bám chắc khi vận động và êm dịu trên da.",
-      returnPolicy: `${sevenDayReturnPolicy}\nVui lòng quay video mở hàng có mã vận đơn để Auria hỗ trợ nhanh nhất.`,
-      comparison: {
-        title: "Chọn miếng dán phù hợp với trang phục của bạn",
-        rows: [
-          { label: "Phần viền", auria: "Mép viền siêu mỏng, hạn chế hằn dưới áo ôm", alternative: "Kiểm tra độ dày của viền nếu bạn hay mặc vải mỏng." },
-          { label: "Chất liệu", auria: "100% silicone, keo sinh học", alternative: "Xem thông tin chất liệu và loại keo trước khi mua." },
-          { label: "Độ bám", auria: "Kháng nước và mồ hôi", alternative: "Kiểm tra khả năng kháng nước và mồ hôi của từng mẫu." },
-          { label: "Dùng lại", auria: "Có thể tái sử dụng khi vệ sinh đúng cách", alternative: "Xem hướng dẫn vệ sinh và tái sử dụng của từng mẫu." },
-        ],
-      },
-    },
-  }, {
-    slug: "mieng-dan-nhu-hoa-thong-hoi-loc-xoay",
-    settings: {
-      galleryLeadImage: 5,
-      intro: "Silicone siêu mỏng với lỗ thoáng khí.",
-      returnPolicy: sevenDayReturnPolicy,
-    },
-  }, {
-    slug: AURIA_THERMAL_PRODUCT_SLUG,
-    settings: {
-      returnPolicy: sevenDayReturnPolicy,
-    },
-  }],
 };
 
 export function resolveProductPromotion(config: ProductPromotionConfig, slug: string): ProductPromotion {

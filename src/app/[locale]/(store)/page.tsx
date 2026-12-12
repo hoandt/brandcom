@@ -1,14 +1,17 @@
 import type { Metadata, ResolvingMetadata } from "next"
 import { getLocale, getTranslations } from "next-intl/server"
 import { StaticHero } from "@/components/storefront/static-hero"
+import { HomepageSectionNav } from "@/components/storefront/homepage-section-nav"
 import { AuriaBareSpotlight } from "@/components/storefront/auria-bare-spotlight"
-import { HomepageMedia } from "@/components/storefront/homepage-media"
+import { HomepageRetailers } from "@/components/storefront/homepage-media"
+import { DeferredHomepageVideos } from "@/components/storefront/deferred-homepage-videos"
 import { CollectionExplorer } from "@/components/storefront/collection-explorer"
 import { Suspense } from "react"
 import { FeaturedProducts, FeaturedProductsSkeleton } from "@/components/storefront/featured-products"
 import { homepageHeroImage } from "@/lib/homepage-hero-image"
 import { getStoreSettings } from "@/lib/store-settings"
 import { storefrontAlternates, storefrontSiteUrl } from "@/lib/storefront-seo"
+import styles from "./homepage-sections.module.css"
 
 export async function generateMetadata(
   { params }: { params: Promise<{ locale: string }> },
@@ -50,16 +53,31 @@ export default async function StorefrontPage() {
   const locale = await getLocale()
 
   return (
-    <div className="bg-[#fbf8f3]">
-      <StaticHero />
-      <Suspense fallback={null}>
-        <HomepageMedia locale={locale} />
-      </Suspense>
-      <CollectionExplorer locale={locale} />
-      <Suspense fallback={<FeaturedProductsSkeleton />}>
-        <FeaturedProducts locale={locale} />
-      </Suspense>
-      <AuriaBareSpotlight locale={locale} />
+    <div data-storefront-homepage className={`${styles.page} bg-[#fbf8f3]`}>
+      <DeferredHomepageVideos locale={locale} />
+      <div
+        id="home-hero"
+        data-homepage-section="hero"
+        tabIndex={-1}
+        className={`${styles.firstScreen} outline-none`}
+      >
+        <StaticHero />
+        <Suspense fallback={null}>
+          <HomepageRetailers locale={locale} />
+        </Suspense>
+      </div>
+      <div id="home-shopping" data-homepage-section>
+        <Suspense fallback={<FeaturedProductsSkeleton />}>
+          <FeaturedProducts locale={locale} />
+        </Suspense>
+      </div>
+      <div id="home-collections" data-homepage-section tabIndex={-1} className="outline-none">
+        <CollectionExplorer locale={locale} />
+      </div>
+      <div id="home-spotlight" data-homepage-section tabIndex={-1} className="outline-none">
+        <AuriaBareSpotlight locale={locale} />
+      </div>
+      <HomepageSectionNav />
     </div>
   )
 }

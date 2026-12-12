@@ -1,55 +1,72 @@
 "use client";
 
-import { useLocale } from "next-intl";
-import { usePathname, useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Globe } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { usePathname, useRouter } from "next/navigation";
+import { cn } from "@/lib/utils";
 
-export function LanguageSwitcher({ isTransparent }: { isTransparent?: boolean }) {
+export const storefrontLanguages = [
+  { code: "vi", name: "Tiếng Việt" },
+  { code: "en", name: "English" },
+  { code: "th", name: "ไทย" },
+] as const;
+
+type StorefrontLanguage = (typeof storefrontLanguages)[number]["code"];
+
+export function useStorefrontLanguage() {
   const locale = useLocale();
   const pathname = usePathname();
   const router = useRouter();
 
-  const switchLanguage = (newLocale: string) => {
-    if (newLocale === locale) return;
+  function switchLanguage(language: StorefrontLanguage) {
+    if (language === locale) return;
+    const path = pathname.replace(/^\/(?:vi|en|th)(?=\/|$)/, "");
+    router.push(`/${language}${path}${window.location.search}${window.location.hash}`);
+  }
 
-    // Replace the current locale prefix with the new one
-    // We match /en, /vi, or /th at the start of the pathname
-    const newPathname = pathname.replace(/^\/(en|vi|th)/, `/${newLocale}`);
-    router.push(newPathname);
-    router.refresh(); // Refresh to ensure server components update properly
-  };
+  return { locale, switchLanguage };
+}
 
-  const languages = [
-    { code: "vi", name: "Tiếng Việt" },
-    { code: "en", name: "English" },
-    { code: "th", name: "ไทย" },
-  ];
+export function LanguageSwitcher({ compact, className, onNavigate }: {
+  compact?: boolean;
+  className?: string;
+  onNavigate?: () => void;
+}) {
+  const t = useTranslations("Navbar");
+  const { locale, switchLanguage } = useStorefrontLanguage();
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon" aria-label="Switch language" className={`h-10 w-10 sm:h-12 sm:w-12 ${isTransparent ? "text-white hover:bg-white/10 hover:text-white lg:hover:bg-white/20" : ""}`} />}
-      >
-        <Globe className="size-[22px]" strokeWidth={1.65} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {languages.map((lang) => (
-          <DropdownMenuItem
-            key={lang.code}
-            onClick={() => switchLanguage(lang.code)}
-            className={locale === lang.code ? "bg-accent text-accent-foreground" : ""}
-          >
-            {lang.name}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div
+      role="group"
+      aria-label={t("languageAction")}
+      className={cn(
+        "inline-flex flex-wrap items-center justify-center gap-1 rounded-full border border-border/75 bg-background p-1",
+        className,
+      )}
+    >
+      <Globe className="ml-2 mr-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      {storefrontLanguages.map(({ code, name }) => (
+        <button
+          key={code}
+          type="button"
+          lang={code}
+          aria-label={name}
+          aria-pressed={locale === code}
+          onClick={() => {
+            if (code === locale) return;
+            switchLanguage(code);
+            onNavigate?.();
+          }}
+          className={cn(
+            "min-h-8 rounded-full px-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+            locale === code
+              ? "bg-primary/[0.08] font-semibold text-primary"
+              : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+          )}
+        >
+          {compact ? code.toUpperCase() : name}
+        </button>
+      ))}
+    </div>
   );
 }

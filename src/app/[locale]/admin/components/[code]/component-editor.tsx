@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/popover"
 import { HomepageMediaEditor } from "./homepage-media-editor"
 import { ProductPromotionEditor } from "./product-promotion-editor"
-import { PRODUCT_PROMOTION_CODE, PRODUCT_PROMOTION_NAME, defaultProductPromotion, validateProductPromotion } from "@/lib/product-promotion"
+import { PRODUCT_PROMOTION_CODE, PRODUCT_PROMOTION_NAME, validateProductPromotion } from "@/lib/product-promotion"
 
 type ComponentType = {
   id?: string
@@ -329,7 +329,7 @@ function TopbarBuilder({ value, onChange }: { value: any, onChange: (val: any) =
 // THEME BUILDER
 // ----------------------------------------------------
 function ThemeBuilder({ value, onChange }: { value: any, onChange: (val: any) => void }) {
-  const theme = value || { primaryColor: "#881337", secondaryColor: "#f4f4f5", typographyColor: "#18181b", headingColor: "#18181b", fontSans: "TikTok Sans", fontHeading: "Old Standard TT", radius: "1rem", logoUrl: "" }
+  const theme = value || { primaryColor: "#881337", secondaryColor: "#f4f4f5", typographyColor: "#18181b", headingColor: "#18181b", fontSans: "TikTok Sans", fontHeading: "Old Standard TT", radius: "0.75rem", logoUrl: "" }
 
   const updateTheme = (key: string, val: string) => {
     onChange({ ...theme, [key]: val })
@@ -455,14 +455,14 @@ function ThemeBuilder({ value, onChange }: { value: any, onChange: (val: any) =>
         <div className="space-y-2">
           <Label className="text-xs font-bold uppercase text-muted-foreground">Border Radius</Label>
           <select 
-            value={theme.radius || "1rem"}
+            value={theme.radius || "0.75rem"}
             onChange={(e) => updateTheme("radius", e.target.value)}
             className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <option value="0rem">Sharp (0px)</option>
             <option value="0.3rem">Slightly Rounded (~5px)</option>
-            <option value="0.5rem">Rounded (~8px)</option>
-            <option value="1rem">Very Rounded (16px - Default)</option>
+            <option value="0.5rem">Compact Rounded (8px)</option>
+            <option value="0.75rem">Soft Rounded (12px - Default)</option>
+            <option value="1rem">Very Rounded (16px)</option>
             <option value="2rem">Pill (32px)</option>
           </select>
         </div>
@@ -574,7 +574,12 @@ export function ComponentEditorScreen({ code, preset }: { code: string; preset?:
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }): Promise<ComponentType> => {
       const response = await fetch(`/api/admin/components/${encodeURIComponent(code)}`, { signal })
-      if (response.status === 404) throw new Error("Component not found.")
+      if (response.status === 404) {
+        if (code === PRODUCT_PROMOTION_CODE) {
+          return { code, type: code, name: PRODUCT_PROMOTION_NAME, content: { defaults: {}, products: [] }, isActive: false }
+        }
+        throw new Error("Component not found.")
+      }
       if (!response.ok) throw new Error("Failed to load the component.")
       const data: ComponentType = await response.json()
       if (typeof data.content === "string") {
@@ -585,8 +590,9 @@ export function ComponentEditorScreen({ code, preset }: { code: string; preset?:
         }
       }
       if (code === PRODUCT_PROMOTION_CODE) {
-        const { content } = validateProductPromotion(data.content)
-        return { ...data, type: PRODUCT_PROMOTION_CODE, content: content ?? defaultProductPromotion }
+        const { content, error } = validateProductPromotion(data.content)
+        if (!content) throw new Error(`Invalid product promotion settings. ${error}`)
+        return { ...data, type: PRODUCT_PROMOTION_CODE, content }
       }
       return data
     },

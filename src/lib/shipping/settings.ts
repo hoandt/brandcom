@@ -43,6 +43,19 @@ export function getSPXCredentialStatus() {
   return { ...fields, configured: Object.values(fields).every(Boolean) };
 }
 
+export function getEnabledCarrier(carrier: string, tenantId = DEFAULT_TENANT_ID) {
+  return prisma.carrierSettings.findUnique({
+    where: { tenantId_carrier: { tenantId, carrier }, enabled: true },
+    select: {
+      carrier: true,
+      senderName: true,
+      defaultCodAmount: true,
+      serviceType: true,
+      operatingSchedule: true,
+    },
+  });
+}
+
 export async function getSPXSettings(tenantId = DEFAULT_TENANT_ID) {
   return prisma.carrierSettings.upsert({
     where: { tenantId_carrier: { tenantId, carrier: SPX_CARRIER } },

@@ -2,10 +2,21 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { auth } from "@/auth";
-import { allocateInventory } from "@/lib/inventory";
-import { getStoreSettings } from "@/lib/store-settings";
+import { allocateCheckoutInventory } from "@/lib/checkout-inventory";
+import { DEFAULT_TENANT_ID, getStoreSettings } from "@/lib/store-settings";
 import { sendNewOrderNotification } from "@/lib/order-notification";
+import { dispatchNewOrderChatNotifications } from "@/lib/order-notification-channels";
+import { dispatchPancakeAfterResponse, queuePancakeOrders } from "@/lib/pancake-orders";
+import { dispatchOrderWebhooksAfterResponse, enqueueOrderWebhooks } from "@/lib/order-webhooks";
 import { AURIA_REPRICED_PRODUCT_SLUGS } from "@/lib/auria-product-offers";
+import { getBogoDiscount, isBogoBenefit } from "@/lib/voucher/bogo";
+import { getBogoCartEligibility } from "@/lib/voucher/product-scope.server";
+import { getAutomaticPaymentBenefit, getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
+import { GRAB_CARRIER, isCarrierAvailableForProvince } from "@/lib/shipping/carrier-availability";
+import { isCarrierOpenNow } from "@/lib/shipping/carrier-schedule";
+import { getEnabledCarrier } from "@/lib/shipping/settings";
+import { getCheckoutVietQrReference } from "@/lib/checkout-vietqr-reference";
+import { getVietQrConfig, getVietQrTransferContent, isVietQrPaymentMethod } from "@/lib/vietqr";
 
 const checkoutSchema = z.object({
   customerName: z.string().min(1, "Name is required"),
@@ -22,11 +33,14 @@ const checkoutSchema = z.object({
   shippingCarrier: z.string().optional(),
   shippingParams: z.record(z.any()).optional(),
   paymentMethod: z.string().min(1, "Payment method is required"),
+  vietQrCheckoutKey: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  vietQrReportedAmount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   subtotal: z.number().min(0),
   shippingFee: z.number().min(0),
   discount: z.number().min(0).optional().default(0),
   totalAmount: z.number().min(0),
   couponCodes: z.array(z.string()).optional(),
+  expectedBogoDiscount: z.number().finite().nonnegative().optional(),
   items: z
     .array(
       z.object({
@@ -35,11 +49,13 @@ const checkoutSchema = z.object({
         productName: z.string(),
         variantName: z.string().optional(),
         price: z.number().min(0),
-        quantity: z.number().min(1),
+        quantity: z.number().int().min(1),
       })
     )
     .min(1, "At least one item is required"),
 });
+
+const repricedProductSlugs = new Set<string>(AURIA_REPRICED_PRODUCT_SLUGS);
 
 export async function POST(req: Request) {
   try {
@@ -47,13 +63,47 @@ export async function POST(req: Request) {
 
     // Validate the incoming request body
     const validatedData = checkoutSchema.parse(body);
-    const repricedBundles = await prisma.productVariant.findMany({
-      where: {
-        id: { in: validatedData.items.map((item) => item.variantId) },
-        product: { slug: { in: [...AURIA_REPRICED_PRODUCT_SLUGS] } },
-      },
-      select: { id: true, price: true },
-    });
+    const couponCodes = validatedData.couponCodes?.map((code) => code.trim().toUpperCase()) ?? [];
+    if (couponCodes.length > 3) {
+      return NextResponse.json({ success: false, message: "Maximum 3 coupons allowed" }, { status: 400 });
+    }
+    if (new Set(couponCodes).size !== couponCodes.length) {
+      return NextResponse.json({ success: false, message: "The same voucher cannot be applied more than once" }, { status: 400 });
+    }
+
+    const cartVariantIds = [...new Set(validatedData.items.map(({ variantId }) => variantId))];
+    const now = new Date();
+    const activeVoucherFilter = { status: "active", startsAt: { lte: now }, endsAt: { gt: now } };
+    const requestedGrab = validatedData.shippingCarrier?.trim().toLowerCase() === GRAB_CARRIER;
+    const [cartVariants, user, storeSettings, vouchers, grabSettings] = await Promise.all([
+      prisma.productVariant.findMany({
+        where: { id: { in: cartVariantIds } },
+        select: {
+          id: true, name: true, price: true, productId: true, isActive: true,
+          product: { select: { slug: true, status: true } },
+        },
+      }),
+      auth().then((session) => session?.user?.email
+        ? prisma.user.findUnique({ where: { email: session.user.email }, select: { id: true } })
+        : null),
+      getStoreSettings(),
+      prisma.voucher.findMany({
+        where: {
+          tenantId: DEFAULT_TENANT_ID,
+          ...(couponCodes.length ? { OR: [activeVoucherFilter, { code: { in: couponCodes } }] } : activeVoucherFilter),
+        },
+        select: {
+          id: true, code: true, name: true, status: true, startsAt: true, endsAt: true, benefit: true,
+          minimumCartSubtotal: true, productIds: true, consumedQuantity: true, totalUsageLimit: true,
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      }),
+      requestedGrab && isCarrierAvailableForProvince(GRAB_CARRIER, validatedData.location?.province)
+        ? getEnabledCarrier(GRAB_CARRIER)
+        : null,
+    ]);
+
+    const repricedBundles = cartVariants.filter(({ product }) => repricedProductSlugs.has(product.slug));
     if (repricedBundles.length) {
       const prices = Object.fromEntries(repricedBundles.map((variant) => [variant.id, Number(variant.price)]));
       const priceChanged = validatedData.items.some((item) =>
@@ -64,22 +114,32 @@ export async function POST(req: Request) {
       }
     }
 
-    // Get session to attach userId if logged in
-    const session = await auth();
-    let userId: string | null = null;
-    if (session?.user?.email) {
-      const user = await prisma.user.findUnique({
-        where: { email: session.user.email },
-        select: { id: true }
-      });
-      if (user) userId = user.id;
+    const vietQr = isVietQrPaymentMethod(validatedData.paymentMethod) && storeSettings.currency === "VND"
+      ? getVietQrConfig() : null;
+    const vietQrReference = validatedData.vietQrCheckoutKey && vietQr?.configured
+      ? getCheckoutVietQrReference(validatedData.vietQrCheckoutKey)
+      : null;
+    const orderNumber = vietQrReference ?? `${storeSettings.orderPrefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const transferContent = getVietQrTransferContent(orderNumber);
+    const vietQrPayment = vietQr?.configured && transferContent ? { ...vietQr.config, transferContent } : undefined;
+
+    if (requestedGrab && (!grabSettings || !isCarrierOpenNow(grabSettings.operatingSchedule, now))) {
+      return NextResponse.json({ success: false, code: "SHIPPING_CARRIER_UNAVAILABLE" }, { status: 409 });
     }
-
-    // Generate a unique order number
-    const storeSettings = await getStoreSettings();
-    const orderNumber = `${storeSettings.orderPrefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-
-    const TENANT_ID = storeSettings.tenantId;
+    if (!requestedGrab && validatedData.shippingCarrier) {
+      const requestedCode = validatedData.shippingCarrier.trim().toLowerCase();
+      const carrierRow = await prisma.carrierSettings.findUnique({
+        where: { tenantId_carrier: { tenantId: DEFAULT_TENANT_ID, carrier: requestedCode } },
+        select: { enabled: true, operatingSchedule: true },
+      });
+      if (carrierRow && (!carrierRow.enabled || !isCarrierOpenNow(carrierRow.operatingSchedule, now))) {
+        return NextResponse.json({ success: false, code: "SHIPPING_CARRIER_UNAVAILABLE" }, { status: 409 });
+      }
+    }
+    if (grabSettings && grabSettings.defaultCodAmount !== validatedData.shippingFee) {
+      return NextResponse.json({ success: false, code: "SHIPPING_RATE_CHANGED" }, { status: 409 });
+    }
+    const orderCarrier = grabSettings?.carrier ?? (validatedData.shippingCarrier || "SPX Express");
     let finalDiscount = 0;
     let finalShippingFee = validatedData.shippingFee;
     let finalTotalAmount = validatedData.subtotal + finalShippingFee;
@@ -87,31 +147,39 @@ export async function POST(req: Request) {
     const voucherCombinationFlags: boolean[] = [];
     let appliedVoucherCode: string | null = null;
     let appliedVoucherName: string | null = null;
+    const cartProductIds = new Set(cartVariants.map(({ productId }) => productId));
+    const activeVouchers = vouchers.filter((voucher) => voucher.status === "active" && voucher.startsAt <= now && voucher.endsAt > now);
+
+    const bogoOffers = activeVouchers.filter(({ benefit, productIds, totalUsageLimit, consumedQuantity }) =>
+      isBogoBenefit(benefit) && productIds.length > 0 && (totalUsageLimit === null || consumedQuantity < totalUsageLimit)
+    );
+    let bogoDiscount = 0;
+    if (bogoOffers.length) {
+      const offers = bogoOffers.map((offer) => ({ ...offer, ...getBogoCartEligibility(offer.productIds, cartVariants, offer.benefit) }));
+      if (offers.some(({ eligibleVariantIds }) => eligibleVariantIds.length)) {
+        const prices = Object.fromEntries(cartVariants.map(({ id, price }) => [id, Number(price)]));
+        const items = validatedData.items.map((item) => ({ ...item, price: prices[item.variantId] }));
+        const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+        if (!Number.isFinite(subtotal) || Math.abs(subtotal - validatedData.subtotal) > 0.001 ||
+          items.some((item, index) => item.price !== validatedData.items[index].price)) {
+          return NextResponse.json({ success: false, code: "BUNDLE_PRICE_CHANGED", prices }, { status: 409 });
+        }
+        bogoDiscount = getBogoDiscount(offers, items, subtotal, now.getTime());
+      }
+    }
+    if (validatedData.expectedBogoDiscount !== undefined && validatedData.expectedBogoDiscount !== bogoDiscount) {
+      return NextResponse.json({ success: false, code: "BOGO_OFFER_CHANGED" }, { status: 409 });
+    }
+    finalDiscount = bogoDiscount;
 
     // Validate vouchers (created via /admin/discounts) if provided
-    if (validatedData.couponCodes && validatedData.couponCodes.length > 0) {
-      const MAX_COUPONS_PER_ORDER = 3;
-      const normalizedCouponCodes = validatedData.couponCodes.map((code) =>
-        code.trim().toUpperCase()
-      );
-      if (normalizedCouponCodes.length > MAX_COUPONS_PER_ORDER) {
-        return NextResponse.json({ success: false, message: `Maximum ${MAX_COUPONS_PER_ORDER} coupons allowed` }, { status: 400 });
-      }
-      if (new Set(normalizedCouponCodes).size !== normalizedCouponCodes.length) {
-        return NextResponse.json(
-          { success: false, message: "The same voucher cannot be applied more than once" },
-          { status: 400 }
-        );
-      }
-
-      for (const code of normalizedCouponCodes) {
-        const voucher = await prisma.voucher.findFirst({
-          where: { tenantId: TENANT_ID, code: code.toUpperCase() },
-        });
-
-        const now = new Date();
+    if (couponCodes.length > 0) {
+      const vouchersByCode = new Map(vouchers.map((voucher) => [voucher.code, voucher]));
+      for (const code of couponCodes) {
+        const voucher = vouchersByCode.get(code);
         if (
           !voucher ||
+          isBogoBenefit(voucher.benefit) ||
           voucher.status !== "active" ||
           now < voucher.startsAt ||
           now > voucher.endsAt ||
@@ -119,6 +187,13 @@ export async function POST(req: Request) {
           (voucher.minimumCartSubtotal !== null && validatedData.subtotal < voucher.minimumCartSubtotal)
         ) {
           return NextResponse.json({ success: false, message: `Invalid or expired coupon: ${code}` }, { status: 400 });
+        }
+
+        if (voucher.productIds.length && !voucher.productIds.some((id) => cartProductIds.has(id))) {
+          return NextResponse.json(
+            { success: false, message: `Coupon does not apply to items in your cart: ${code}` },
+            { status: 400 }
+          );
         }
 
         validVoucherIds.push(voucher.id);
@@ -152,7 +227,7 @@ export async function POST(req: Request) {
       }
 
       if (
-        normalizedCouponCodes.length > 1 &&
+        couponCodes.length > 1 &&
         voucherCombinationFlags.some((canCombine) => !canCombine)
       ) {
         return NextResponse.json(
@@ -170,71 +245,49 @@ export async function POST(req: Request) {
 
     // Apply automatic payment method discounts created via /admin/discounts (scope: "payment")
     const isCod = validatedData.paymentMethod === "Cash on Delivery" || validatedData.paymentMethod === "COD";
-    const now = new Date();
-
-    const activeVouchers = await prisma.voucher.findMany({
-      where: {
-        tenantId: TENANT_ID,
-        status: "active",
-        startsAt: { lte: now },
-        endsAt: { gte: now },
-      },
+    const paymentOffers = activeVouchers.filter((voucher) =>
+      (voucher.totalUsageLimit === null || voucher.consumedQuantity < voucher.totalUsageLimit)
+      && getAutomaticPaymentBenefit(voucher.benefit)
+    );
+    const eligiblePaymentOffers = paymentOffers.filter(({ productIds }) =>
+      !productIds.length || productIds.some((id) => cartProductIds.has(id))
+    );
+    finalDiscount += getAutomaticPaymentDiscount(eligiblePaymentOffers, {
+      method: isCod ? "cod" : "online",
+      subtotal: validatedData.subtotal,
+      remainingSubtotal: validatedData.subtotal - finalDiscount,
     });
-
-    const matchingPaymentVoucher = activeVouchers.find((v) => {
-      const b = v.benefit as any;
-      if (!b || b.scope !== "payment") return false;
-      if (b.isAutomatic === false) return false;
-      if (v.totalUsageLimit !== null && v.consumedQuantity >= v.totalUsageLimit) return false;
-      if (v.minimumCartSubtotal !== null && validatedData.subtotal < v.minimumCartSubtotal) return false;
-
-      const pm = b.paymentMethod || "all_online";
-      if (pm === "all_online") return !isCod;
-      if (pm === "cod") return isCod;
-      if (pm === "vnpay") return validatedData.paymentMethod === "VNPAY" || !isCod;
-      return true;
-    });
-
-    if (matchingPaymentVoucher) {
-      const b = matchingPaymentVoucher.benefit as any;
-      let pmDisc = 0;
-      if (b.type === "percentage") {
-        pmDisc = Math.round((validatedData.subtotal * (b.value || 0)) / 100);
-        if (b.maxDiscountAmount) pmDisc = Math.min(pmDisc, b.maxDiscountAmount);
-      } else if (b.type === "fixed_amount") {
-        pmDisc = Math.min(validatedData.subtotal, b.value || 0);
-      }
-      finalDiscount += pmDisc;
-    }
 
     if (finalDiscount > validatedData.subtotal) finalDiscount = validatedData.subtotal;
 
     finalTotalAmount = validatedData.subtotal + finalShippingFee - finalDiscount;
     if (finalTotalAmount < 0) finalTotalAmount = 0;
+    const reportTransfer = Boolean(user && vietQrReference && validatedData.vietQrReportedAmount === finalTotalAmount);
+
+    const variantNames = new Map(cartVariants.map(({ id, name }) => [id, name]));
+    for (const variantId of cartVariantIds) {
+      if (!variantNames.has(variantId)) throw new Error(`Variant not found: ${variantId}`);
+    }
 
     // Execute checkout inside a single atomic Prisma transaction
-    const order = await prisma.$transaction(async (tx) => {
-      // 1. Atomically allocate stock from active pickup warehouses.
-      const itemAllocations: { item: (typeof validatedData.items)[number]; allocations: { warehouseId: string; quantity: number }[] }[] = [];
-      for (const item of validatedData.items) {
-        const variant = await tx.productVariant.findUnique({
-          where: { id: item.variantId },
-          select: { id: true, name: true }
+    const { order, webhookEventIds, created } = await prisma.$transaction(async (tx) => {
+      if (vietQrReference) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${vietQrReference}, 0))`;
+        const existing = await tx.order.findUnique({
+          where: { orderNumber },
+          select: { id: true, orderNumber: true, userId: true, customerPhone: true },
         });
-
-        if (!variant) {
-          throw new Error(`Variant not found: ${item.variantId}`);
-        }
-
-        try {
-          const allocations = await allocateInventory(tx, item.variantId, item.quantity);
-          itemAllocations.push({ item, allocations });
-        } catch (error) {
-          throw new Error(`${item.productName} (${variant.name}): ${error instanceof Error ? error.message : "Insufficient inventory"}`);
+        if (existing) {
+          if (existing.userId !== (user?.id ?? null) || existing.customerPhone !== validatedData.customerPhone) {
+            throw new Error("Checkout is already linked to another order");
+          }
+          return { order: existing, webhookEventIds: [], created: false as const };
         }
       }
 
-      // 2. Extract shipping location and parameters, then create the order.
+      const itemAllocations = await allocateCheckoutInventory(tx, validatedData.items, variantNames);
+
+      // Extract shipping location and parameters, then create the order.
       const locationName = (val: unknown) =>
         typeof val === "string"
           ? val.trim()
@@ -248,7 +301,7 @@ export async function POST(req: Request) {
       const ward = locationName(validatedData.location?.ward);
 
       const defaultShippingParams = {
-        carrier: validatedData.shippingCarrier || "SPX Express",
+        carrier: orderCarrier,
         location: validatedData.location,
         address: validatedData.address,
         province,
@@ -262,11 +315,12 @@ export async function POST(req: Request) {
         isCod: validatedData.paymentMethod === "Cash on Delivery",
         codAmount: finalTotalAmount,
       };
+      const shippingParams = validatedData.shippingParams || defaultShippingParams;
 
       const newOrder = await tx.order.create({
         data: {
           orderNumber,
-          userId,
+          userId: user?.id,
           customerName: validatedData.customerName,
           customerPhone: validatedData.customerPhone,
           customerEmail: validatedData.customerEmail,
@@ -274,8 +328,10 @@ export async function POST(req: Request) {
           province,
           district,
           ward,
-          shippingCarrier: validatedData.shippingCarrier || "SPX Express",
-          shippingParams: (validatedData.shippingParams || defaultShippingParams) as any,
+          shippingCarrier: orderCarrier,
+          shippingParams: (grabSettings
+            ? { ...shippingParams, carrier: orderCarrier, serviceType: grabSettings.serviceType }
+            : shippingParams) as any,
           subtotal: validatedData.subtotal,
           shippingFee: finalShippingFee,
           discount: finalDiscount,
@@ -283,30 +339,32 @@ export async function POST(req: Request) {
           paymentMethod: validatedData.paymentMethod,
           paymentStatus: "PENDING",
           orderStatus: "PROCESSING",
+          vietQrPayment,
+          ...(reportTransfer && { vietQrTransferReport: { create: {} } }),
           voucherCode: appliedVoucherCode,
           voucherName: appliedVoucherName,
           cartDiscount: finalDiscount,
         },
       });
 
-      for (const { item, allocations } of itemAllocations) {
-        const orderItem = await tx.orderItem.create({
-          data: {
-            orderId: newOrder.id,
-            variantId: item.variantId,
-            sku: item.sku,
-            productName: item.productName,
-            variantName: item.variantName,
-            price: item.price,
-            quantity: item.quantity,
-          },
-        });
-        await tx.orderItemInventoryAllocation.createMany({
-          data: allocations.map((allocation) => ({ ...allocation, orderItemId: orderItem.id })),
-        });
-      }
+      // Assign line IDs up front so bulk allocations also work for repeated variants.
+      const itemData = validatedData.items.map((item, index) => ({
+        ...item,
+        orderId: newOrder.id,
+        id: `${newOrder.id}-${String(index + 1).padStart(6, "0")}`,
+      }));
+      const orderItems = await tx.orderItem.createManyAndReturn({
+        data: itemData,
+        select: { id: true, sku: true, quantity: true, price: true },
+      });
+      await tx.orderItemInventoryAllocation.createMany({
+        data: itemData.flatMap((item, index) => itemAllocations[index].map((allocation) => ({
+          ...allocation,
+          orderItemId: item.id,
+        }))),
+      });
 
-      // 3. Increment voucher consumedQuantity
+      // Increment voucher usage in the same transaction.
       if (validVoucherIds.length > 0) {
         await tx.voucher.updateMany({
           where: { id: { in: validVoucherIds } },
@@ -314,15 +372,26 @@ export async function POST(req: Request) {
         });
       }
 
-      return newOrder;
+      await queuePancakeOrders(tx, [newOrder.id], true);
+      const webhookEventIds = await enqueueOrderWebhooks(tx, newOrder, {
+        currency: storeSettings.currency,
+        items: orderItems.sort((a, b) => a.id.localeCompare(b.id)),
+      });
+      return { order: newOrder, webhookEventIds, created: true as const };
     });
 
-    // Send email notification asynchronously without blocking customer response
-    sendNewOrderNotification(order.id, storeSettings.currency).catch((err) =>
-      console.error("[ORDER_EMAIL] Async notification error:", err)
-    );
+    if (created) {
+      dispatchOrderWebhooksAfterResponse(webhookEventIds);
+      dispatchPancakeAfterResponse([order.id]);
+      dispatchNewOrderChatNotifications(order, storeSettings.currency);
 
-    return NextResponse.json({ success: true, orderId: order.id, orderNumber: order.orderNumber }, { status: 201 });
+      // Send email notification asynchronously without blocking customer response
+      sendNewOrderNotification(order.id, storeSettings.currency).catch((err) =>
+        console.error("[ORDER_EMAIL] Async notification error:", err)
+      );
+    }
+
+    return NextResponse.json({ success: true, orderId: order.id, orderNumber: order.orderNumber }, { status: created ? 201 : 200 });
   } catch (error: unknown) {
     console.error("Checkout Error:", error);
     if (error instanceof z.ZodError) {

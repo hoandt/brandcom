@@ -5,8 +5,13 @@ import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { invalidateDynamicComponentCache } from "@/lib/dynamic-components";
 import { revalidatePath } from "next/cache";
+import { RELATED_PRODUCTS_TYPE } from "@/lib/related-products";
+import { REEL_PREFIX, REEL_TYPE } from "@/lib/reels";
+import { PANCAKE_SETTINGS_CODE } from "@/lib/pancake-settings";
+import { ORDER_WEBHOOK_SETTINGS_CODE } from "@/lib/order-webhook-settings";
+import { isOrderNotificationChannelCode } from "@/lib/order-notification-channels";
+import { invalidateStorefrontProductQueries } from "@/lib/storefront-product-cache";
 import {
-  defaultProductPromotion,
   PRODUCT_PROMOTION_CODE,
   PRODUCT_PROMOTION_NAME,
   validateProductPromotion,
@@ -22,21 +27,12 @@ export async function GET(
 
   try {
     const { code } = await params;
+    if (code === ORDER_WEBHOOK_SETTINGS_CODE || code === PANCAKE_SETTINGS_CODE || isOrderNotificationChannelCode(code)) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const component = await prisma.dynamicComponent.findUnique({
       where: { code },
     });
 
-    if (!component && code === PRODUCT_PROMOTION_CODE) {
-      return NextResponse.json({
-        code,
-        type: code,
-        name: PRODUCT_PROMOTION_NAME,
-        content: defaultProductPromotion,
-        isActive: true,
-      });
-    }
-
-    if (!component) {
+    if (!component || code.startsWith(REEL_PREFIX)) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
@@ -62,6 +58,21 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid component payload" }, { status: 400 });
     }
     const { name, type, content, isActive } = body;
+    if (code === PANCAKE_SETTINGS_CODE || type === PANCAKE_SETTINGS_CODE) {
+      return NextResponse.json({ error: "Use Integrations settings." }, { status: 400 });
+    }
+    if (code === ORDER_WEBHOOK_SETTINGS_CODE || type === ORDER_WEBHOOK_SETTINGS_CODE) {
+      return NextResponse.json({ error: "Use Webhooks settings." }, { status: 400 });
+    }
+    if (isOrderNotificationChannelCode(code) || isOrderNotificationChannelCode(type)) {
+      return NextResponse.json({ error: "Use Notifications settings." }, { status: 400 });
+    }
+    if (code.startsWith(REEL_PREFIX) || type === REEL_TYPE) {
+      return NextResponse.json({ error: "Use the Reels editor." }, { status: 400 });
+    }
+    if (code.startsWith(`${RELATED_PRODUCTS_TYPE}:`) || type === RELATED_PRODUCTS_TYPE) {
+      return NextResponse.json({ error: "Use the related-products settings in the product editor." }, { status: 400 });
+    }
     if ((name !== undefined && (typeof name !== "string" || !name.trim())) ||
         (type !== undefined && (typeof type !== "string" || !type)) ||
         (isActive !== undefined && typeof isActive !== "boolean")) {
@@ -69,26 +80,31 @@ export async function PATCH(
     }
 
     if (code === PRODUCT_PROMOTION_CODE) {
-      const result = validateProductPromotion(content === undefined ? defaultProductPromotion : content);
-      if (!result.content || (type !== undefined && type !== code)) {
-        return NextResponse.json({ error: result.error ?? "Invalid promotion component type." }, { status: 400 });
+      if (type !== undefined && type !== code) {
+        return NextResponse.json({ error: "Invalid promotion component type." }, { status: 400 });
       }
-      const component = await prisma.dynamicComponent.upsert({
-        where: { code },
-        create: {
-          code,
-          type: code,
-          name: name ?? PRODUCT_PROMOTION_NAME,
-          content: result.content,
-          isActive: isActive ?? true,
-        },
-        update: {
-          type: code,
-          ...(content !== undefined && { content: result.content }),
-          ...(name !== undefined && { name }),
-          ...(isActive !== undefined && { isActive }),
-        },
-      });
+      const result = content === undefined ? undefined : validateProductPromotion(content);
+      if (result?.error) return NextResponse.json({ error: result.error }, { status: 400 });
+
+      const metadata = {
+        type: code,
+        ...(name !== undefined && { name }),
+        ...(isActive !== undefined && { isActive }),
+      };
+      const component = result?.content
+        ? await prisma.dynamicComponent.upsert({
+          where: { code },
+          create: {
+            code,
+            type: code,
+            name: name ?? PRODUCT_PROMOTION_NAME,
+            content: result.content,
+            isActive: isActive ?? false,
+          },
+          update: { ...metadata, content: result.content },
+        })
+        : await prisma.dynamicComponent.update({ where: { code }, data: metadata });
+      invalidateStorefrontProductQueries();
       revalidatePath("/[locale]/products/[slug]", "page");
       return NextResponse.json(component);
     }
@@ -139,6 +155,15 @@ export async function DELETE(
 
   try {
     const { code } = await params;
+    if (code === ORDER_WEBHOOK_SETTINGS_CODE) return NextResponse.json({ error: "Use Webhooks settings." }, { status: 405 });
+    if (code === PANCAKE_SETTINGS_CODE) return NextResponse.json({ error: "Use Integrations settings." }, { status: 405 });
+    if (isOrderNotificationChannelCode(code)) return NextResponse.json({ error: "Use Notifications settings." }, { status: 405 });
+    if (code.startsWith(REEL_PREFIX)) {
+      return NextResponse.json({ error: "Use the Reels editor." }, { status: 405 });
+    }
+    if (code.startsWith(`${RELATED_PRODUCTS_TYPE}:`)) {
+      return NextResponse.json({ error: "Use the related-products settings in the product editor." }, { status: 405 });
+    }
     if (code === PRODUCT_PROMOTION_CODE) {
       return NextResponse.json({ error: "Deactivate Product Page Promotions from its editor." }, { status: 405 });
     }

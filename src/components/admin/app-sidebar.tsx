@@ -10,9 +10,10 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarFooter,
+  useSidebar,
 } from "@/components/ui/sidebar"
-import { Package, LayoutDashboard, ShoppingCart, Users, Tag, Settings, FileText, LogOut, ChevronUp, Warehouse, FolderTree, MessageSquareText, Truck, Component, Palette, ExternalLink, Landmark } from "lucide-react"
-import { signOut } from "next-auth/react"
+import { Package, LayoutDashboard, ShoppingCart, Users, Tag, Settings, FileText, LogOut, ChevronUp, Warehouse, FolderTree, MessageSquareText, Truck, Component, Palette, ExternalLink, Film, Webhook, Link2, Landmark } from "lucide-react"
+import { signOutAndClearCart } from "@/lib/auth/client-sign-out"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
   DropdownMenu,
@@ -21,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { useLocale, useTranslations } from "next-intl"
 
@@ -56,6 +58,11 @@ const items = [
     icon: FileText,
   },
   {
+    title: "Reels",
+    url: "/admin/reels",
+    icon: Film,
+  },
+  {
     title: "Customers",
     url: "/admin/customers",
     icon: Users,
@@ -86,6 +93,16 @@ const items = [
     icon: Settings,
   },
   {
+    title: "Webhooks",
+    url: "/admin/webhooks",
+    icon: Webhook,
+  },
+  {
+    title: "Integrations",
+    url: "/admin/integrations",
+    icon: Link2,
+  },
+  {
     title: "Components",
     url: "/admin/components",
     icon: Component,
@@ -99,6 +116,8 @@ const items = [
 
 export function AppSidebar({ user }: { user?: { name?: string | null; email?: string | null; image?: string | null } }) {
   const locale = useLocale();
+  const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
   const categoryT = useTranslations("AdminCategories");
   const financeT = useTranslations("AdminFinance");
   const { data } = useQuery<{ settings: { storeName: string } }>({
@@ -112,39 +131,51 @@ export function AppSidebar({ user }: { user?: { name?: string | null; email?: st
     refetchOnWindowFocus: false,
   });
   const storeName = data?.settings.storeName || "Store";
+  const activeItem = items.findLast(({ url }) => {
+    const href = `/${locale}${url}`;
+    if (url === "/admin/integrations" && pathname === `/${locale}/admin/pancake-products`) return true;
+    return pathname === href || (url !== "/admin" && pathname.startsWith(`${href}/`));
+  });
 
   return (
-    <Sidebar className="border-r border-border rounded-none">
+    <Sidebar className="border-border">
       <SidebarContent>
         <SidebarGroup>
-          <div className="flex items-center justify-between px-2 mb-2">
-            <SidebarGroupLabel className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground px-0 mb-0">{storeName} Admin</SidebarGroupLabel>
-            <Link href={`/${locale}`} target="_blank" className="text-[9px] font-bold uppercase tracking-widest text-primary hover:underline flex items-center gap-1">
-              Storefront <ExternalLink className="w-2.5 h-2.5" />
+          <div className="mb-2 flex min-h-10 items-center justify-between gap-2 border-b px-2 pb-2">
+            <SidebarGroupLabel className="h-auto min-w-0 px-0 text-xs font-semibold text-foreground"><span className="truncate">{storeName} Admin</span></SidebarGroupLabel>
+            <Link href={`/${locale}`} target="_blank" rel="noopener noreferrer" className="flex shrink-0 items-center gap-1 text-xs text-primary hover:underline">
+              Storefront <ExternalLink className="size-3" aria-hidden="true" />
             </Link>
           </div>
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
-              {items.map((item) => (
-                <SidebarMenuItem key={item.url}>
-                  <SidebarMenuButton render={<Link href={`/${locale}${item.url}`} />} className="rounded-none h-8 text-xs hover:bg-muted/50 transition-colors">
-                    <item.icon className="w-3.5 h-3.5 mr-2" />
-                    <span className="font-medium">{item.url === "/admin/categories" ? categoryT("title") : item.url === "/admin/finance" ? financeT("title") : item.title}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              {items.map((item) => {
+                const active = activeItem === item;
+                return (
+                  <SidebarMenuItem key={item.url}>
+                    <SidebarMenuButton
+                      isActive={active}
+                      render={<Link href={`/${locale}${item.url}`} aria-current={active ? "page" : undefined} onClick={() => setOpenMobile(false)} />}
+                      className="h-9 gap-2.5 rounded-md px-2.5 text-[0.8125rem]"
+                    >
+                      <item.icon aria-hidden="true" />
+                      <span>{item.url === "/admin/categories" ? categoryT("title") : item.url === "/admin/finance" ? financeT("title") : item.title}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="p-2 border-t border-border bg-muted/20">
+      <SidebarFooter className="border-t border-border p-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
-              <SidebarMenuButton render={<DropdownMenuTrigger />} className="h-12 w-full justify-start gap-2 rounded-none px-2 hover:bg-muted/50 transition-colors cursor-pointer">
-                  <Avatar className="h-7 w-7 rounded-none border border-border">
+              <SidebarMenuButton render={<DropdownMenuTrigger />} className="h-11 w-full cursor-pointer justify-start gap-2 rounded-md px-2">
+                  <Avatar className="h-7 w-7 rounded-md border border-border">
                     <AvatarImage src={user?.image || ""} alt={user?.name || "Admin"} />
-                    <AvatarFallback className="rounded-none bg-primary text-primary-foreground text-[10px] font-bold uppercase">
+                    <AvatarFallback className="rounded-md bg-primary text-primary-foreground text-[10px] font-semibold uppercase">
                       {user?.name?.[0] || user?.email?.[0] || "A"}
                     </AvatarFallback>
                   </Avatar>
@@ -152,7 +183,7 @@ export function AppSidebar({ user }: { user?: { name?: string | null; email?: st
                     <span className="text-[11px] font-bold leading-none truncate w-full">
                       {user?.name || `${storeName} Admin`}
                     </span>
-                    <span className="text-[9px] text-muted-foreground truncate w-full mt-0.5 uppercase tracking-wide">
+                    <span className="mt-0.5 w-full truncate text-[11px] text-muted-foreground">
                       {user?.email || "admin@store.com"}
                     </span>
                   </div>
@@ -160,11 +191,12 @@ export function AppSidebar({ user }: { user?: { name?: string | null; email?: st
                 </SidebarMenuButton>
               <DropdownMenuContent
                 side="top"
-                className="w-[--radix-dropdown-menu-trigger-width] rounded-none border-border shadow-none"
+                className="w-(--anchor-width) rounded-md"
               >
                 <DropdownMenuItem
-                  onClick={() => signOut({ callbackUrl: `/${locale}` })}
-                  className="text-destructive focus:bg-destructive/10 focus:text-destructive rounded-none text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  onClick={() => void signOutAndClearCart({ callbackUrl: `/${locale}` })}
+                  variant="destructive"
+                  className="cursor-pointer text-xs"
                 >
                   <LogOut className="mr-2 h-3.5 w-3.5" />
                   <span>Log Out</span>

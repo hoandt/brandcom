@@ -1,8 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { requireAdminApi } from "@/lib/admin-authorization";
 
 export async function GET() {
   try {
+    const denial = await requireAdminApi();
+    if (denial) return denial;
     const pages = await prisma.page.findMany({
       orderBy: { createdAt: "desc" },
     });
@@ -15,6 +18,8 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const denial = await requireAdminApi();
+    if (denial) return denial;
     const { slug, title, content, isActive } = await req.json();
 
     if (!slug || !title || !content) {

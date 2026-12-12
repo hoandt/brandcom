@@ -1,6 +1,8 @@
+import { isBogoBenefit } from "@/lib/voucher/bogo";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_TENANT_ID } from "@/lib/store-settings";
+import { getCartProductIds } from "@/lib/voucher/product-scope.server";
 
 interface VoucherBenefit {
   scope: "cart" | "shipping" | "payment";
@@ -76,10 +78,10 @@ export async function POST(req: Request) {
 
     // Product-scoped validation
     if (voucher.productIds.length > 0) {
-      const cartProductIds: string[] = body.cartProductIds || [];
-      const hasQualifyingProduct = cartProductIds.some((pid: string) =>
-        voucher.productIds.includes(pid)
-      );
+      const cartProductIds = Array.isArray(body.cartVariantIds)
+        ? await getCartProductIds(body.cartVariantIds.filter((id: unknown): id is string => typeof id === "string"))
+        : new Set(Array.isArray(body.cartProductIds) ? body.cartProductIds : []);
+      const hasQualifyingProduct = voucher.productIds.some((id) => cartProductIds.has(id));
       if (!hasQualifyingProduct) {
         return NextResponse.json(
           { success: false, message: "This coupon is not applicable to items in your cart" },
@@ -88,6 +90,9 @@ export async function POST(req: Request) {
       }
     }
 
+    if (isBogoBenefit(voucher.benefit)) {
+      return NextResponse.json({ success: false, message: "Buy 1 Get 1 applies automatically." }, { status: 400 });
+    }
     const benefit = voucher.benefit as unknown as VoucherBenefit;
 
     if (appliedCoupons.length > 0) {

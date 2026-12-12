@@ -2,22 +2,28 @@
 
 import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { parseVoucherDateInput, voucherDateInput } from "@/lib/voucher/voucher-dates";
+import { RewardSkuPicker } from "@/components/admin/reward-sku-picker";
+import { BogoSkuPicker, type BogoProduct } from "@/components/admin/bogo-sku-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, Shuffle, X, Search, BarChart3 } from "lucide-react";
 import { toast } from "sonner";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 interface VoucherBenefit {
-  scope: "cart" | "shipping" | "payment";
-  type: "fixed_amount" | "percentage" | "free_shipping";
+  scope: "cart" | "shipping" | "payment" | "bogo";
+  type: "fixed_amount" | "percentage" | "free_shipping" | "cheapest_free" | "reward_percentage";
   paymentMethod?: string;
   isAutomatic?: boolean;
   value?: number;
   maxDiscountAmount?: number;
   canCombine?: boolean;
+  isFlashSale?: boolean;
+  variantIds?: string[];
+  rewardVariantIds?: string[];
 }
 
 interface Voucher {
@@ -38,14 +44,6 @@ interface Voucher {
   _count?: { usages: number };
 }
 
-interface ProductItem {
-  id: string;
-  name: string;
-  slug: string;
-  status: string;
-  images: { url: string }[];
-}
-
 function generateCode(length = 8): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
@@ -59,9 +57,10 @@ export default function AdminEditVoucherPage() {
   const router = useRouter();
   const params = useParams();
   const locale = useLocale();
+  const rewardT = useTranslations("AdminRewardOffers");
   const voucherId = params.voucherId as string;
 
-  const [loading, setLoading] = useState(false);
+  const queryClient = useQueryClient();
 
   // Form states
   const [name, setName] = useState("");
@@ -75,16 +74,20 @@ export default function AdminEditVoucherPage() {
   const [usagePerCustomer, setUsagePerCustomer] = useState("");
 
   // Benefit states
-  const [scope, setScope] = useState<"cart" | "shipping" | "payment">("cart");
-  const [type, setType] = useState<"fixed_amount" | "percentage" | "free_shipping">("fixed_amount");
+  const [scope, setScope] = useState<"cart" | "shipping" | "payment" | "bogo">("cart");
+  const [type, setType] = useState<"fixed_amount" | "percentage" | "free_shipping" | "cheapest_free" | "reward_percentage">("fixed_amount");
   const [paymentMethod, setPaymentMethod] = useState("all_online");
   const [isAutomatic, setIsAutomatic] = useState(true);
   const [benefitValue, setBenefitValue] = useState("");
   const [maxDiscountAmount, setMaxDiscountAmount] = useState("");
   const [canCombine, setCanCombine] = useState(false);
+  const [isFlashSale, setIsFlashSale] = useState(false);
 
   // Product targeting
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [selectedVariantIds, setSelectedVariantIds] = useState<string[]>();
+  const [rewardVariantIds, setRewardVariantIds] = useState<string[]>([]);
+  const usesRewards = scope === "bogo" && type === "reward_percentage";
   const [productSearch, setProductSearch] = useState("");
   const [showProductPicker, setShowProductPicker] = useState(false);
 
@@ -103,8 +106,10 @@ export default function AdminEditVoucherPage() {
     },
   });
 
-  const { data: productsData } = useQuery<{ products: ProductItem[] }>({
+  const { data: productsData, isPending: productsPending, isError: productsError, refetch: refetchProducts } = useQuery<{ products: BogoProduct[] }>({
     queryKey: ["admin-products-list"],
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       const res = await fetch("/api/admin/products/list");
       if (!res.ok) throw new Error("Failed to fetch products");
@@ -119,8 +124,8 @@ export default function AdminEditVoucherPage() {
       setDescription(v.description || "");
       setCode(v.code);
       setStatus(v.status);
-      setStartsAt(new Date(v.startsAt).toISOString().slice(0, 16));
-      setEndsAt(new Date(v.endsAt).toISOString().slice(0, 16));
+      setStartsAt(voucherDateInput(v.startsAt));
+      setEndsAt(voucherDateInput(v.endsAt));
       setMinimumCartSubtotal(v.minimumCartSubtotal ? String(v.minimumCartSubtotal) : "");
       setTotalUsageLimit(v.totalUsageLimit ? String(v.totalUsageLimit) : "");
       setUsagePerCustomer(v.usagePerCustomer ? String(v.usagePerCustomer) : "");
@@ -134,6 +139,9 @@ export default function AdminEditVoucherPage() {
       setBenefitValue(benefit.value ? String(benefit.value) : "");
       setMaxDiscountAmount(benefit.maxDiscountAmount ? String(benefit.maxDiscountAmount) : "");
       setCanCombine(benefit.canCombine === true);
+      setIsFlashSale(benefit.isFlashSale === true);
+      setSelectedVariantIds(benefit.variantIds);
+      setRewardVariantIds(benefit.rewardVariantIds ?? []);
 
       if (v.productIds && v.productIds.length > 0) {
         setShowProductPicker(true);
@@ -141,9 +149,10 @@ export default function AdminEditVoucherPage() {
     }
   }, [data]);
 
+  const search = productSearch.trim().toLowerCase();
   const filteredProducts = (productsData?.products || []).filter(
     (p) =>
-      p.name.toLowerCase().includes(productSearch.toLowerCase()) &&
+      (p.name.toLowerCase().includes(search) || (scope === "bogo" && p.variants.some(v => v.sku.toLowerCase().includes(search)))) &&
       !selectedProductIds.includes(p.id)
   );
 
@@ -152,9 +161,12 @@ export default function AdminEditVoucherPage() {
   );
 
   const handleScopeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const val = e.target.value as "cart" | "shipping" | "payment";
+    const val = e.target.value as "cart" | "shipping" | "payment" | "bogo";
     setScope(val);
-    if (val === "cart") {
+    if (val === "bogo") {
+      setType("cheapest_free");
+      setShowProductPicker(true);
+    } else if (val === "cart") {
       setType("fixed_amount");
     } else if (val === "payment") {
       setType("percentage");
@@ -163,26 +175,64 @@ export default function AdminEditVoucherPage() {
     }
   };
 
+  const { mutate: saveVoucher, isPending: loading } = useMutation({
+    mutationFn: async (payload: object) => {
+      const response = await fetch(`/api/admin/vouchers/${voucherId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to save the promotion.");
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-vouchers"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-voucher", voucherId] });
+      toast.success("Promotion saved");
+      router.push(`/${locale}/admin/discounts`);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLoading(true);
 
-    if (new Date(startsAt) > new Date(endsAt)) {
+    if (!(parseVoucherDateInput(startsAt) < parseVoucherDateInput(endsAt))) {
       toast.error("Start date must be before end date");
-      setLoading(false);
       return;
     }
 
-    const benefit: VoucherBenefit = { scope, type, canCombine };
+    if (scope === "bogo" && !selectedProductIds.length) {
+      toast.error("Select at least one eligible product.");
+      return;
+    }
+    const benefit: VoucherBenefit = { scope, type, canCombine: scope !== "bogo" && canCombine };
+    if (scope === "cart" || scope === "bogo") benefit.isFlashSale = isFlashSale;
+    if (scope === "bogo" && selectedVariantIds) {
+      if (selectedProducts.length !== selectedProductIds.length ||
+        selectedProducts.some(product => !product.variants.some(variant => selectedVariantIds.includes(variant.id)))) {
+        toast.error("Select at least one SKU for each eligible product.");
+        return;
+      }
+      benefit.variantIds = selectedProducts.flatMap(product =>
+        product.variants.filter(variant => selectedVariantIds.includes(variant.id)).map(variant => variant.id));
+    }
+    if (usesRewards) {
+      if (!benefit.variantIds?.length || !rewardVariantIds.length ||
+          rewardVariantIds.some(id => benefit.variantIds?.includes(id))) {
+        toast.error(rewardT("distinctSkus"));
+        return;
+      }
+      benefit.rewardVariantIds = rewardVariantIds;
+    }
     if (scope === "payment") {
       benefit.paymentMethod = paymentMethod;
       benefit.isAutomatic = isAutomatic;
     }
-    if (type !== "free_shipping") {
+    if (type !== "free_shipping" && type !== "cheapest_free") {
       const val = Number(benefitValue);
       if (isNaN(val) || val <= 0) {
         toast.error("Benefit value must be greater than 0");
-        setLoading(false);
         return;
       }
       benefit.value = val;
@@ -196,38 +246,16 @@ export default function AdminEditVoucherPage() {
       description: description || null,
       code,
       status,
-      startsAt: new Date(startsAt).toISOString(),
-      endsAt: new Date(endsAt).toISOString(),
+      startsAt: parseVoucherDateInput(startsAt).toISOString(),
+      endsAt: parseVoucherDateInput(endsAt).toISOString(),
       minimumCartSubtotal: minimumCartSubtotal ? Number(minimumCartSubtotal) : null,
       benefit,
       productIds: selectedProductIds,
-      totalUsageLimit: totalUsageLimit ? Number(totalUsageLimit) : null,
-      usagePerCustomer: usagePerCustomer ? Number(usagePerCustomer) : null,
+      totalUsageLimit: scope !== "bogo" && totalUsageLimit ? Number(totalUsageLimit) : null,
+      usagePerCustomer: scope !== "bogo" && usagePerCustomer ? Number(usagePerCustomer) : null,
     };
 
-    try {
-      const res = await fetch(`/api/admin/vouchers/${voucherId}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const resData = await res.json();
-      if (res.ok) {
-        toast.success("Voucher updated successfully");
-        router.push(`/${locale}/admin/discounts`);
-        router.refresh();
-      } else {
-        toast.error(resData.error || "Failed to update voucher");
-      }
-    } catch (error) {
-      console.error("Error updating voucher:", error);
-      toast.error("Something went wrong");
-    } finally {
-      setLoading(false);
-    }
+    saveVoucher(payload);
   };
 
   if (isLoading) {
@@ -355,30 +383,38 @@ export default function AdminEditVoucherPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="grid gap-1.5">
-              <Label className="text-xs font-bold uppercase">Discount Target (Scope)</Label>
+              <Label htmlFor="benefit-scope" className="text-xs font-bold uppercase">Discount Target</Label>
               <select
                 className="h-9 px-3 border border-border bg-background outline-none text-sm w-full rounded-none"
+                id="benefit-scope"
                 value={scope}
                 onChange={handleScopeChange}
               >
                 <option value="cart">Cart Subtotal</option>
                 <option value="shipping">Shipping Fee</option>
                 <option value="payment">Payment Method (Online/QR vs COD)</option>
+                <option value="bogo">{rewardT("offerScope")}</option>
               </select>
             </div>
 
             <div className="grid gap-1.5">
-              <Label className="text-xs font-bold uppercase">Benefit Type</Label>
+              <Label htmlFor="benefit-type" className="text-xs font-bold uppercase">Benefit Type</Label>
               <select
                 className="h-9 px-3 border border-border bg-background outline-none text-sm w-full rounded-none"
+                id="benefit-type"
                 value={type}
                 onChange={(e) =>
                   setType(
-                    e.target.value as "fixed_amount" | "percentage" | "free_shipping"
+                    e.target.value as "fixed_amount" | "percentage" | "free_shipping" | "cheapest_free" | "reward_percentage"
                   )
                 }
               >
-                {scope === "cart" ? (
+                {scope === "bogo" ? (
+                  <>
+                    <option value="cheapest_free">Lower-priced item free</option>
+                    <option value="reward_percentage">{rewardT("benefitType")}</option>
+                  </>
+                ) : scope === "cart" ? (
                   <>
                     <option value="fixed_amount">Fixed Amount Discount</option>
                     <option value="percentage">Percentage Discount</option>
@@ -398,6 +434,19 @@ export default function AdminEditVoucherPage() {
             </div>
           </div>
 
+          {scope === "bogo" && (
+            <p className="text-sm text-muted-foreground">
+              {usesRewards
+                ? rewardT("explanation")
+                : "For every two items from the selected products, the lower-priced item is free. The discount applies automatically in the cart."}
+            </p>
+          )}
+          {(scope === "bogo" || scope === "cart") && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="accent-primary" checked={isFlashSale} onChange={(event) => setIsFlashSale(event.target.checked)} />
+              Feature as a Flash Sale
+            </label>
+          )}
           {scope === "payment" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-border/40 pt-3">
               <div className="grid gap-1.5">
@@ -428,17 +477,19 @@ export default function AdminEditVoucherPage() {
             </div>
           )}
 
-          {type !== "free_shipping" && (
+          {type !== "free_shipping" && type !== "cheapest_free" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="grid gap-1.5">
                 <Label htmlFor="benefitValue" className="text-xs font-bold uppercase">
-                  {type === "percentage" ? "Percentage Value (%)" : "Discount Value (đ)"}
+                  {usesRewards ? rewardT("percentage") : type === "percentage" ? "Percentage Value (%)" : "Discount Value (đ)"}
                 </Label>
                 <Input
                   id="benefitValue"
                   type="number"
                   required
-                  placeholder={type === "percentage" ? "15" : "50000"}
+                  min={usesRewards ? 1 : undefined}
+                  max={usesRewards ? 100 : undefined}
+                  placeholder={usesRewards ? "50" : type === "percentage" ? "15" : "50000"}
                   className="h-9 rounded-none"
                   value={benefitValue}
                   onChange={(e) => setBenefitValue(e.target.value)}
@@ -461,7 +512,7 @@ export default function AdminEditVoucherPage() {
             </div>
           )}
 
-          <label className="flex cursor-pointer items-start gap-3 border border-border bg-background p-3">
+          {scope !== "bogo" && <label className="flex cursor-pointer items-start gap-3 border border-border bg-background p-3">
             <input
               type="checkbox"
               checked={canCombine}
@@ -474,7 +525,7 @@ export default function AdminEditVoucherPage() {
                 Allow this voucher to be combined with other vouchers that also enable this option.
               </span>
             </span>
-          </label>
+          </label>}
         </div>
 
         {/* Product Targeting */}
@@ -486,7 +537,8 @@ export default function AdminEditVoucherPage() {
               <input
                 type="radio"
                 name="productScope"
-                checked={selectedProductIds.length === 0 && !showProductPicker}
+                disabled={scope === "bogo"}
+                checked={scope !== "bogo" && selectedProductIds.length === 0 && !showProductPicker}
                 onChange={() => {
                   setSelectedProductIds([]);
                   setShowProductPicker(false);
@@ -534,14 +586,14 @@ export default function AdminEditVoucherPage() {
                   <Search className="w-3.5 h-3.5 ml-2.5 text-muted-foreground" />
                   <input
                     type="text"
-                    placeholder="Search products..."
+                    placeholder={scope === "bogo" ? "Search products or SKUs..." : "Search products..."}
                     className="h-8 px-2 outline-none text-xs w-full bg-transparent"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     onFocus={() => setShowProductPicker(true)}
                   />
                 </div>
-                {showProductPicker && filteredProducts.length > 0 && (
+                {showProductPicker && (scope !== "bogo" || search) && filteredProducts.length > 0 && (
                   <div className="absolute z-10 w-full mt-0.5 border border-border bg-card shadow-md max-h-[200px] overflow-y-auto">
                     {filteredProducts.slice(0, 20).map((p) => (
                       <button
@@ -563,6 +615,14 @@ export default function AdminEditVoucherPage() {
                   </div>
                 )}
               </div>
+              {scope === "bogo" && selectedProducts.length > 0 && (
+                <BogoSkuPicker products={selectedProducts} required={usesRewards}
+                  selected={usesRewards ? selectedVariantIds ?? [] : selectedVariantIds} onChange={setSelectedVariantIds} />
+              )}
+              {usesRewards && productsData && (
+                <RewardSkuPicker products={productsData.products} selected={rewardVariantIds}
+                  qualifying={selectedVariantIds ?? []} onChange={setRewardVariantIds} />
+              )}
             </div>
           )}
         </div>
@@ -585,6 +645,7 @@ export default function AdminEditVoucherPage() {
             <Label htmlFor="totalUsageLimit" className="text-xs font-bold uppercase">Total Usage Limit</Label>
             <Input
               id="totalUsageLimit"
+              disabled={scope === "bogo"}
               type="number"
               placeholder="e.g. 500"
               className="h-9 rounded-none"
@@ -597,6 +658,7 @@ export default function AdminEditVoucherPage() {
             <Label htmlFor="usagePerCustomer" className="text-xs font-bold uppercase">Usage Per Customer</Label>
             <Input
               id="usagePerCustomer"
+              disabled={scope === "bogo"}
               type="number"
               placeholder="e.g. 1"
               className="h-9 rounded-none"
@@ -609,9 +671,10 @@ export default function AdminEditVoucherPage() {
         {/* Date Ranges & Status */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="grid gap-1.5">
-            <Label className="text-xs font-bold uppercase">Status</Label>
+            <Label htmlFor="promotion-status" className="text-xs font-bold uppercase">Status</Label>
             <select
               className="h-9 px-3 border border-border bg-background outline-none text-sm w-full rounded-none"
+              id="promotion-status"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
             >
@@ -622,7 +685,7 @@ export default function AdminEditVoucherPage() {
           </div>
 
           <div className="grid gap-1.5">
-            <Label htmlFor="startsAt" className="text-xs font-bold uppercase">Starts At</Label>
+            <Label htmlFor="startsAt" className="text-xs font-bold uppercase">Starts At (UTC+7)</Label>
             <Input
               id="startsAt"
               type="datetime-local"
@@ -634,7 +697,7 @@ export default function AdminEditVoucherPage() {
           </div>
 
           <div className="grid gap-1.5">
-            <Label htmlFor="endsAt" className="text-xs font-bold uppercase">Ends At</Label>
+            <Label htmlFor="endsAt" className="text-xs font-bold uppercase">Ends At (UTC+7)</Label>
             <Input
               id="endsAt"
               type="datetime-local"

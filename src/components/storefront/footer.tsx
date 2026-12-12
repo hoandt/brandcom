@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Logo } from "@/components/ui/logo";
+import { PaymentSupportButton } from "@/components/checkout/payment-support-button";
+import { LanguageSwitcher } from "./language-switcher";
 
 interface FooterProps {
   locale: string;
@@ -14,6 +16,7 @@ interface FooterProps {
 
 export function Footer({ locale, dynamicFooter, logoUrl }: FooterProps) {
   const pathname = usePathname();
+  const isReels = pathname === `/${locale}/reels`;
   const t = useTranslations("Footer");
   const { data } = useQuery<{ settings: { storeName: string; tagline: string | null; legalName: string | null } }>({
     queryKey: ["store-settings"],
@@ -24,21 +27,21 @@ export function Footer({ locale, dynamicFooter, logoUrl }: FooterProps) {
     },
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
+    enabled: !isReels,
   });
   const storeName = data?.settings.storeName || "Store";
 
-  // Do not show footer on checkout or cart pages
-  if (pathname.includes("/checkout") || pathname.includes("/cart")) {
+  if (isReels || pathname.includes("/checkout") || pathname.includes("/cart")) {
     return null;
   }
 
   return (
     <footer className="border-t bg-muted/20">
-      <div className="storefront-container py-6">
+      <div className="storefront-content py-6">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           <div className="space-y-3">
-            <Link href={`/${locale}`} className="inline-block">
-              <Logo logoUrl={logoUrl} className="h-8 w-auto text-primary" />
+            <Link href={`/${locale}#home-reels`} className="inline-block">
+              <Logo logoUrl={logoUrl} className="h-12 w-auto max-w-full object-contain text-primary" />
             </Link>
             {data?.settings.tagline ? (
               <p className="text-sm text-muted-foreground">{data.settings.tagline}</p>
@@ -60,7 +63,7 @@ export function Footer({ locale, dynamicFooter, logoUrl }: FooterProps) {
                     rel="noopener noreferrer"
                     title="Facebook"
                     aria-label="Facebook"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-none bg-primary text-primary-foreground transition-opacity hover:opacity-85"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-85"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 23 23" fill="none">
                       <g clipPath="url(#clip0_footer_fb)">
@@ -84,7 +87,7 @@ export function Footer({ locale, dynamicFooter, logoUrl }: FooterProps) {
                     rel="noopener noreferrer"
                     title="TikTok"
                     aria-label="TikTok"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-none bg-primary text-primary-foreground transition-opacity hover:opacity-85"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-85"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 23 23" fill="none">
                       <g clipPath="url(#clip0_footer_tiktok)">
@@ -108,14 +111,36 @@ export function Footer({ locale, dynamicFooter, logoUrl }: FooterProps) {
                     rel="noopener noreferrer"
                     title="Shopee"
                     aria-label="Shopee"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-none bg-primary text-primary-foreground transition-opacity hover:opacity-85"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-85"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M19.5 6.5h-3.05a4.45 4.45 0 0 0-8.9 0H4.5a1 1 0 0 0-1 1.07l1.12 12.5A2 2 0 0 0 6.61 22h10.78a2 2 0 0 0 1.99-1.93l1.12-12.5a1 1 0 0 0-1-1.07ZM12 3.8a2.7 2.7 0 0 1 2.68 2.7H9.32A2.7 2.7 0 0 1 12 3.8Zm.06 14.45c-1.85 0-3.28-.85-3.62-2.22l1.55-.42c.24.83 1.02 1.28 2.09 1.28.98 0 1.62-.42 1.62-1.06 0-.62-.5-.92-1.86-1.26-1.76-.43-2.97-1.02-2.97-2.55 0-1.46 1.25-2.47 3.07-2.47 1.63 0 2.86.73 3.28 2.01l-1.52.47c-.24-.7-.85-1.12-1.78-1.12-.88 0-1.44.4-1.44.98 0 .56.48.86 1.79 1.18 1.83.45 3.04 1.05 3.04 2.63 0 1.54-1.28 2.55-3.25 2.55Z" />
                     </svg>
                   </a>
                 </li>
+                <li>
+                  <a
+                    href="https://www.watsons.vn/vi/all-brands/list/21178/auria"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Watsons"
+                    aria-label="Watsons"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-85"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+                      <path
+                        fillRule="evenodd"
+                        clipRule="evenodd"
+                        d="M10.4 2.5H23.5v8.8c0 3.75-2.3 6.75-5.75 7.35H.5V12.4C.5 6.95 4.95 2.5 10.4 2.5ZM6.2 7.9a1.1 1.1 0 0 0-1.06 1.39l1.92 6.42a1.15 1.15 0 0 0 2.18.04L12 10.65l2.76 5.1a1.15 1.15 0 0 0 2.18-.04l1.92-6.42a1.1 1.1 0 1 0-2.1-.63l-1.14 4.02-2.61-4.88a1.15 1.15 0 0 0-2.02 0l-2.61 4.88-1.14-4.02A1.1 1.1 0 0 0 6.2 7.9Z"
+                      />
+                      <path d="M.5 19.85h16.95c-1.05.98-2.45 1.65-4.15 1.65H.5v-1.65Z" />
+                    </svg>
+                  </a>
+                </li>
               </ul>
+              <div className="pt-1">
+                <PaymentSupportButton />
+              </div>
             </div>
           </div>
           {dynamicFooter && Array.isArray(dynamicFooter) && dynamicFooter.length > 0 ? (
@@ -159,8 +184,9 @@ export function Footer({ locale, dynamicFooter, logoUrl }: FooterProps) {
             </>
           )}
         </div>
-        <div className="mt-8 pt-6 border-t text-center text-sm text-muted-foreground">
-          &copy; {new Date().getFullYear()} {data?.settings.legalName || storeName}. {t("allRightsReserved")}
+        <div className="mt-8 flex flex-col items-center gap-2 border-t pt-4 text-center text-sm text-muted-foreground sm:flex-row sm:justify-between sm:text-left">
+          <p className="m-0">&copy; {new Date().getFullYear()} {data?.settings.legalName || storeName}. {t("allRightsReserved")}</p>
+          <LanguageSwitcher className="shrink-0" />
         </div>
       </div>
     </footer>

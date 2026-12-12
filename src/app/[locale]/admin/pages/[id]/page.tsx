@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma"
 import { notFound } from "next/navigation"
 import { EditPageForm } from "./edit-page-form"
+import { requireAdminPage } from "@/lib/admin-authorization"
 
 interface PageParams {
   params: Promise<{
@@ -10,7 +11,8 @@ interface PageParams {
 }
 
 export default async function AdminEditPage({ params }: PageParams) {
-  const { id } = await params
+  const { id, locale } = await params
+  await requireAdminPage(locale)
 
   let pageData = null
 

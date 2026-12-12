@@ -1,28 +1,29 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { DELETED_ORDER_STATUS } from "@/lib/order-management";
+import { noStoreHeaders as headers } from "@/lib/storefront-cache";
+import { getVietQrPaymentDetails, isVietQrPaymentMethod } from "@/lib/vietqr";
+import { getVietQrTransferReports } from "@/lib/vietqr-transfer-reports";
 
 export async function GET(
-  req: Request,
+  _request: Request,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   try {
     const session = await auth();
     if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
     }
 
     const { orderId } = await params;
 
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email }
-    });
-
     const order = await prisma.order.findUnique({
       where: {
         id: orderId,
+        orderStatus: { not: DELETED_ORDER_STATUS },
         OR: [
-          { userId: user?.id },
+          { user: { is: { email: session.user.email } } },
           { customerEmail: session.user.email }
         ]
       },
@@ -32,11 +33,11 @@ export async function GET(
     });
 
     if (!order) {
-      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+      return NextResponse.json({ error: "Order not found" }, { status: 404, headers });
     }
 
     // Fetch variants to get product images and slug
-    const variantIds = Array.from(new Set(order.items.map((item: any) => item.variantId)));
+    const variantIds = Array.from(new Set(order.items.map(({ variantId }) => variantId)));
     const variants = await prisma.productVariant.findMany({
       where: { id: { in: variantIds } },
       include: {
@@ -50,10 +51,19 @@ export async function GET(
 
     // Map variants to an object
     const variantMap = Object.fromEntries(variants.map(v => [v.id, v]));
+    const { vietQrPayment, ...customerOrder } = order;
+    const isVietQr = isVietQrPaymentMethod(order.paymentMethod);
+    const vietQr =
+      isVietQr &&
+      order.paymentStatus === "PENDING" &&
+      order.orderStatus !== "CANCELLED"
+        ? getVietQrPaymentDetails({ ...customerOrder, vietQrPayment })
+        : null;
 
-    return NextResponse.json({ order, variantMap });
+    const transferReportedAt = isVietQr ? (await getVietQrTransferReports([order.id])).get(order.id) ?? null : null;
+    return NextResponse.json({ order: { ...customerOrder, transferReportedAt }, variantMap, vietQr }, { headers });
   } catch (error) {
     console.error("Error fetching order:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500, headers });
   }
 }

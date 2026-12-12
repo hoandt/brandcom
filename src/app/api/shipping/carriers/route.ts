@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_TENANT_ID } from "@/lib/store-settings";
+import {
+  getCarrierScheduleStatus,
+  parseCarrierOperatingSchedule,
+} from "@/lib/shipping/carrier-schedule";
+import { noStoreHeaders } from "@/lib/storefront-cache";
 
 export async function GET() {
   try {
@@ -15,10 +20,12 @@ export async function GET() {
         serviceType: true,
         defaultCodAmount: true,
         defaultDeliverInstruction: true,
+        operatingSchedule: true,
       },
       orderBy: { createdAt: "asc" },
     });
 
+    const now = new Date();
     const activeCarriers = settings.map((s) => {
       let sla = "1-3 business days";
       if (s.defaultDeliverInstruction) {
@@ -30,20 +37,34 @@ export async function GET() {
         }
       }
 
+      const schedule = parseCarrierOperatingSchedule(s.operatingSchedule);
+      const scheduleStatus = getCarrierScheduleStatus(schedule, now);
+
       return {
         id: s.carrier,
         name: s.senderName || s.carrier.toUpperCase(),
         serviceType: s.serviceType,
-        baseFee: s.defaultCodAmount || 25000,
+        baseFee: s.defaultCodAmount,
         estimatedDelivery: sla,
+        operatingSchedule: schedule,
+        isAvailableNow: scheduleStatus.isOpen,
+        operatingHoursLabel: scheduleStatus.windowsLabel || null,
+        nextOpenTime: scheduleStatus.nextOpenTime,
+        nextOpenDay: scheduleStatus.nextOpenDay,
+        nextOpenIsToday: scheduleStatus.nextOpenIsToday,
+        nextOpenIsTomorrow: scheduleStatus.nextOpenIsTomorrow,
       };
     });
 
-    return NextResponse.json({
-      carriers: activeCarriers,
-    });
+    return NextResponse.json(
+      { carriers: activeCarriers },
+      { headers: noStoreHeaders },
+    );
   } catch (error) {
     console.error("[SHIPPING_CARRIERS_GET]", error);
-    return NextResponse.json({ error: "Failed to load shipping carriers" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to load shipping carriers" },
+      { status: 500, headers: noStoreHeaders },
+    );
   }
 }

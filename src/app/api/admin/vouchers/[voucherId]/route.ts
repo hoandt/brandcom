@@ -1,3 +1,5 @@
+import { validateBogoSettings } from "@/lib/voucher/bogo-admin.server";
+import { invalidateStorefrontCache } from "@/lib/storefront-cache";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
@@ -67,6 +69,16 @@ export async function PATCH(
       return NextResponse.json({ error: "Voucher not found" }, { status: 404 });
     }
 
+    const bogoError = await validateBogoSettings({
+      benefit: benefit ?? existing.benefit,
+      productIds: productIds === undefined ? existing.productIds : productIds,
+      startsAt: startsAt ?? existing.startsAt,
+      endsAt: endsAt ?? existing.endsAt,
+      totalUsageLimit: totalUsageLimit === undefined ? existing.totalUsageLimit : totalUsageLimit,
+      usagePerCustomer: usagePerCustomer === undefined ? existing.usagePerCustomer : usagePerCustomer,
+    });
+    if (bogoError) return NextResponse.json({ error: bogoError }, { status: 400 });
+
     if (code) {
       const normalizedCode = code.trim().toUpperCase();
       if (normalizedCode !== existing.code) {
@@ -99,6 +111,7 @@ export async function PATCH(
       },
     });
 
+    invalidateStorefrontCache("active-vouchers:");
     return NextResponse.json({ success: true, voucher: updated });
   } catch (error) {
     console.error("Error updating admin voucher:", error);
@@ -138,6 +151,7 @@ export async function DELETE(
       where: { id: voucherId },
     });
 
+    invalidateStorefrontCache("active-vouchers:");
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Error deleting admin voucher:", error);

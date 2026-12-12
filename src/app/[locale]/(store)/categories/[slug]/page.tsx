@@ -93,14 +93,14 @@ export default async function CategoryPage({
           <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/15" />
           <div className="storefront-container relative z-10 pb-20 pt-24 md:pb-20">
             <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.22em] text-white/75">{tNavbar("shopByCategory")}</p>
-            <h1 className="max-w-3xl font-heading text-5xl tracking-tight md:text-6xl">{category.name}.</h1>
+            <h1 className="max-w-3xl font-banner text-5xl tracking-tight md:text-6xl">{category.name}.</h1>
             {category.description && <p className="mt-4 max-w-lg text-sm leading-6 text-white/85 md:text-base">{category.description}</p>}
           </div>
         </section>
       ) : (
         <section className="storefront-blush-gradient relative -mt-20 flex h-[52vh] min-h-[26rem] max-h-[34rem] items-end overflow-hidden pt-20 text-foreground">
           <div className="storefront-container relative z-10 flex flex-col gap-4 pb-20 pt-24 md:flex-row md:items-end md:justify-between">
-            <div><p className="mb-3 text-[10px] font-bold uppercase tracking-[0.22em] text-primary/75">{tNavbar("shopByCategory")}</p><h1 className="font-heading text-5xl tracking-tight md:text-6xl">{category.name}.</h1></div>
+            <div><p className="mb-3 text-[10px] font-bold uppercase tracking-[0.22em] text-primary/75">{tNavbar("shopByCategory")}</p><h1 className="font-banner text-5xl tracking-tight md:text-6xl">{category.name}.</h1></div>
             {category.description && <p className="max-w-md text-sm leading-6 text-foreground/75 md:text-base">{category.description}</p>}
           </div>
         </section>

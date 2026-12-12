@@ -43,7 +43,11 @@ export function LogoMarquee({ content, heading }: { content: LogoMarqueeContent;
   const animated = content.items.length > 1
 
   return (
-    <section aria-labelledby="storefront-retailer-heading" className="relative bg-[#fbf8f3]">
+    <section
+      aria-labelledby="storefront-retailer-heading"
+      data-homepage-retailers
+      className="relative bg-[#fbf8f3]"
+    >
       <svg aria-hidden="true" className="pointer-events-none absolute size-0">
         <defs>
           <filter id="storefront-retailer-ink" colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
@@ -69,7 +73,7 @@ export function LogoMarquee({ content, heading }: { content: LogoMarqueeContent;
               type="button"
               aria-controls="storefront-retailer-logos"
               aria-label={paused ? t("resumeLogos") : t("pauseLogos")}
-              className="absolute top-1/2 right-0 grid size-11 -translate-y-1/2 place-items-center rounded-full text-[#684e59] hover:bg-[#f2e8e8] focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:hidden"
+              className="absolute top-1/2 right-0 hidden size-11 -translate-y-1/2 place-items-center rounded-full text-[#684e59] hover:bg-[#f2e8e8] focus-visible:outline-2 focus-visible:outline-offset-2 sm:grid motion-reduce:hidden"
               onClick={() => setPaused((previous) => !previous)}
             >
               {paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}

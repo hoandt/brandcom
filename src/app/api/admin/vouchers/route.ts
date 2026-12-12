@@ -1,3 +1,5 @@
+import { validateBogoSettings } from "@/lib/voucher/bogo-admin.server";
+import { invalidateStorefrontCache } from "@/lib/storefront-cache";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
@@ -50,6 +52,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
+    const bogoError = await validateBogoSettings({ benefit, productIds, startsAt, endsAt, totalUsageLimit, usagePerCustomer });
+    if (bogoError) return NextResponse.json({ error: bogoError }, { status: 400 });
+
     const normalizedCode = code.trim().toUpperCase();
 
     // Check if code already exists for this tenant
@@ -81,6 +86,7 @@ export async function POST(req: Request) {
       },
     });
 
+    invalidateStorefrontCache("active-vouchers:");
     return NextResponse.json({ success: true, voucher });
   } catch (error) {
     console.error("Error creating admin voucher:", error);

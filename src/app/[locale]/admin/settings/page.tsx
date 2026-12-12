@@ -8,6 +8,7 @@ import { Banknote, BellRing, Building2, ChevronRight, Globe2, Loader2, PackageCh
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OrderNotificationChannels } from "./order-notification-channels";
 
 type Settings = {
   tenantId: string; storeName: string; legalName: string | null; tagline: string | null;
@@ -209,7 +210,7 @@ export default function AdminSettingsPage() {
         </Field>
       </SettingsSection>
 
-      <SettingsSection id="notifications" icon={BellRing} title="Admin notifications" description="Internal alerts for store administrators. Customer notifications will be handled separately through Zalo later.">
+      <SettingsSection id="notifications" icon={BellRing} title="Admin notifications" description="New-order alerts for store administrators.">
         <div className="flex min-h-12 items-center justify-between gap-4 border px-4 py-3">
           <div><p className="text-xs font-bold uppercase tracking-wider">New-order email</p><p className="mt-1 text-[10px] text-muted-foreground">Send an email only to the admin recipient after an order is created.</p></div>
           <input type="checkbox" checked={form.orderNotificationEnabled} onChange={(event) => setForm({ ...form, orderNotificationEnabled: event.target.checked })} aria-label="Enable new-order admin email" className="h-5 w-5 accent-primary" />
@@ -220,6 +221,7 @@ export default function AdminSettingsPage() {
           {form.orderNotificationEmails.map((email, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_44px] gap-2"><Input type="email" required={form.orderNotificationEnabled} disabled={!form.orderNotificationEnabled} value={email} onChange={(event) => setForm({ ...form, orderNotificationEmails: form.orderNotificationEmails.map((item, itemIndex) => itemIndex === index ? event.target.value : item) })} placeholder="orders@example.com" /><Button type="button" variant="outline" disabled={!form.orderNotificationEnabled} aria-label={`Remove recipient ${email || index + 1}`} onClick={() => setForm({ ...form, orderNotificationEmails: form.orderNotificationEmails.filter((_, itemIndex) => itemIndex !== index) })} className="h-12 rounded-none px-0 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></Button></div>)}
           <span className="text-[10px] text-muted-foreground">Every configured admin receives the same order alert. SMTP credentials remain server-side.</span>
         </div>
+        <OrderNotificationChannels />
       </SettingsSection>
 
       <SettingsSection id="marketplace" icon={Store} title="Marketplace" description="Connection identifiers used by marketplace migration and synchronization tools.">

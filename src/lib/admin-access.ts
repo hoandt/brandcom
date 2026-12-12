@@ -4,6 +4,10 @@ export function isAdminEmail(email?: string | null) {
   return configured.split(",").some((candidate) => candidate.trim().toLowerCase() === email.toLowerCase());
 }
 
+export function isAdminApiPath(pathname: string) {
+  return /^\/(?:(?:en|vi|th)\/)?api\/admin(?:\/|$)/.test(pathname);
+}
+
 export function getAdminApiDenial(user?: { email?: string | null } | null) {
   if (isAdminEmail(user?.email)) return null;
   return Response.json(

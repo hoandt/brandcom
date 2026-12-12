@@ -7,6 +7,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { invalidateStorefrontCache } from "@/lib/storefront-cache";
+import { invalidateStorefrontProductQueries } from "@/lib/storefront-product-cache";
 
 const categorySchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -84,6 +85,7 @@ export async function POST(req: Request) {
       include: { _count: { select: { products: true, children: true } } },
     });
     invalidateStorefrontCache();
+    invalidateStorefrontProductQueries();
     return NextResponse.json({ category }, { status: 201 });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

@@ -2,6 +2,8 @@ import { auth } from "@/auth";
 import { isAdminEmail } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { z } from "zod";
+import { Prisma } from "@/generated/prisma/client";
 import { uploadFileToR2 } from "@/lib/r2";
 import { slugify } from "@/lib/slugify";
 import { revalidatePath, revalidateTag } from "next/cache";
@@ -65,6 +67,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ product
             name: true,
             sku: true,
             price: true,
+            comparePrice: true,
             stock: true,
             imageUrl: true,
             inventories: { select: { warehouseId: true, quantity: true } },
@@ -99,6 +102,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ product
         name: variant.name,
         sku: variant.sku,
         price: Number(variant.price),
+        comparePrice: variant.comparePrice !== null ? Number(variant.comparePrice) : null,
         stock: variant.stock,
         inventories: variant.inventories.map((inventory) => ({ warehouseId: inventory.warehouseId, quantity: inventory.quantity })),
         imageUrl: variant.imageUrl || "",
@@ -403,9 +407,7 @@ export async function PUT(
     invalidateProductsListCache();
     invalidateStorefrontCache();
     revalidatePath("/", "layout");
-    if (process.env.NODE_ENV === "production") {
-      revalidateTag("products");
-    }
+    revalidateTag("products");
 
     const savedProduct = await prisma.product.findUnique({
       where: { id: productId },
@@ -421,5 +423,176 @@ export async function PUT(
   } catch (error) {
     console.error("[UPDATE_PRODUCT_API_ERROR]", error);
     return NextResponse.json({ error: "Failed to update product" }, { status: 500 });
+  }
+}
+
+const quickEditSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]).optional(),
+  overview: z.string().max(5000).optional(),
+  description: z.string().max(20000).optional(),
+  materials: z.string().max(5000).optional(),
+  care: z.string().max(5000).optional(),
+  variants: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().trim().min(1).max(160),
+        price: z.number().min(0).max(1_000_000_000),
+        comparePrice: z.number().min(0).max(1_000_000_000).nullable().optional(),
+        stock: z.number().int().min(0).max(1_000_000).optional(),
+        expectedStock: z.number().int().min(0).optional(),
+      }),
+    )
+    .optional(),
+});
+
+class QuickEditStockConflict extends Error {
+  constructor(readonly code: "stockChanged" | "allocatedStockMinimum" | "stockWarehouseRequired") {
+    super(code);
+  }
+}
+
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ productId: string }> },
+) {
+  if (!(await authorized())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  try {
+    const { productId } = await params;
+    const body = await req.json();
+    const parsed = quickEditSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid quick edit payload", issues: parsed.error.issues },
+        { status: 400 },
+      );
+    }
+
+    const data = parsed.data;
+    const saved = await prisma.$transaction(async (tx) => {
+      const existing = await tx.product.findUnique({
+        where: { id: productId },
+        select: {
+          variants: {
+            select: {
+              id: true,
+              name: true,
+              price: true,
+              comparePrice: true,
+              stock: true,
+              inventories: { select: { warehouseId: true, quantity: true } },
+            },
+          },
+        },
+      });
+      if (!existing) return null;
+
+      const existingVariantMap = new Map(existing.variants.map((v) => [v.id, v]));
+      const defaultWarehouse = data.variants?.some(({ stock }) => stock !== undefined)
+        ? await tx.warehouse.findFirst({
+            where: { isActive: true, isPickup: true },
+            orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+            select: { id: true },
+          })
+        : null;
+
+      const productUpdate: Record<string, unknown> = {};
+      if (data.name !== undefined) productUpdate.name = data.name;
+      if (data.status !== undefined) productUpdate.status = data.status;
+      if (data.overview !== undefined) productUpdate.overview = data.overview;
+      if (data.description !== undefined) productUpdate.description = data.description;
+      if (data.materials !== undefined) productUpdate.materials = data.materials;
+      if (data.care !== undefined) productUpdate.care = data.care;
+
+      if (Object.keys(productUpdate).length > 0) {
+        await tx.product.update({
+          where: { id: productId },
+          data: productUpdate,
+        });
+      }
+
+      if (data.variants?.length) {
+        for (const v of data.variants) {
+          const current = existingVariantMap.get(v.id);
+          if (!current) continue;
+
+          const nextStock = v.stock ?? current.stock;
+          const stockChanged = nextStock !== current.stock;
+          if (stockChanged && v.expectedStock !== undefined && v.expectedStock !== current.stock) {
+            throw new QuickEditStockConflict("stockChanged");
+          }
+
+          const nextComparePrice =
+            v.comparePrice && v.comparePrice > 0 ? v.comparePrice : null;
+
+          const changed =
+            current.name !== v.name ||
+            Number(current.price) !== v.price ||
+            (current.comparePrice !== null ? Number(current.comparePrice) : null) !== nextComparePrice ||
+            stockChanged;
+
+          if (!changed) continue;
+
+          await tx.productVariant.update({
+            where: { id: v.id },
+            data: {
+              name: v.name,
+              price: v.price,
+              comparePrice: nextComparePrice,
+              ...(stockChanged && { stock: nextStock }),
+            },
+          });
+
+          if (stockChanged && !defaultWarehouse && current.inventories.length > 0) {
+            throw new QuickEditStockConflict("stockWarehouseRequired");
+          }
+          if (stockChanged && defaultWarehouse) {
+            const otherWarehousesTotal = current.inventories
+              .filter((inv) => inv.warehouseId !== defaultWarehouse.id)
+              .reduce((sum, inv) => sum + inv.quantity, 0);
+            const nextDefaultQty = nextStock - otherWarehousesTotal;
+            if (nextDefaultQty < 0) throw new QuickEditStockConflict("allocatedStockMinimum");
+            await tx.warehouseInventory.upsert({
+              where: {
+                warehouseId_variantId: {
+                  warehouseId: defaultWarehouse.id,
+                  variantId: v.id,
+                },
+              },
+              update: { quantity: nextDefaultQty },
+              create: {
+                variantId: v.id,
+                warehouseId: defaultWarehouse.id,
+                quantity: nextDefaultQty,
+              },
+            });
+          }
+        }
+      }
+      return tx.product.findUnique({
+        where: { id: productId },
+        select: { id: true, name: true, slug: true, status: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (!saved) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+
+    invalidateAdminProductCache(productId);
+    invalidateProductsListCache();
+    invalidateStorefrontCache();
+    revalidatePath("/", "layout");
+    revalidateTag("products");
+
+    return NextResponse.json({ success: true, product: saved });
+  } catch (error) {
+    if (error instanceof QuickEditStockConflict) {
+      return NextResponse.json({ code: error.code }, { status: 409 });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      return NextResponse.json({ code: "stockChanged" }, { status: 409 });
+    }
+    console.error("[QUICK_EDIT_PRODUCT_API_ERROR]", error);
+    return NextResponse.json({ error: "Failed to quick-edit product" }, { status: 500 });
   }
 }

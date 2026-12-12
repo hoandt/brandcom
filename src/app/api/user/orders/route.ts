@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { DELETED_ORDER_STATUS } from "@/lib/order-management";
 
 export async function GET(req: Request) {
   try {
@@ -19,6 +20,7 @@ export async function GET(req: Request) {
 
     // Build the query
     const whereClause: any = {
+      NOT: { orderStatus: DELETED_ORDER_STATUS },
       OR: [
         { userId: user?.id },
         { customerEmail: session.user.email }
@@ -58,6 +60,7 @@ export async function GET(req: Request) {
 
     // Fetch counts for all statuses
     const baseWhereClause = {
+      NOT: { orderStatus: DELETED_ORDER_STATUS },
       OR: [
         { userId: user?.id },
         { customerEmail: session.user.email }

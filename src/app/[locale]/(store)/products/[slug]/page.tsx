@@ -1,7 +1,16 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import { cache } from "react";
+import { auth } from "@/auth";
+import { isAdminEmail } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
+import { AdminProductQuickEdit } from "@/components/admin/admin-product-quick-edit";
 import { ProductClient } from "./product-client";
+import { ProductSelectionCard } from "@/components/storefront/product-selection-card";
+import { RecentlyViewedProducts } from "@/components/storefront/recently-viewed-products";
+import { getProductSelectionCard } from "@/components/storefront/product-selection-data.server";
+import { getCachedRelatedProducts } from "@/lib/related-products.server";
+import { renderProductDetailCopy } from "./product-detail-copy";
 import { createReviewPreview } from "./review-preview.server";
 import type { Metadata } from "next";
 import { brandConfig } from "@/lib/brand-config";
@@ -9,14 +18,17 @@ import { marked } from "marked";
 import { getCategoryPath } from "@/lib/categories";
 import { getTranslations } from "next-intl/server";
 import { getStoreSettings } from "@/lib/store-settings";
-import { storefrontCache } from "@/lib/storefront-cache";
+import { storefrontProductCache } from "@/lib/storefront-product-cache";
+import { getBogoCardVariants } from "@/lib/voucher/public-offers.server";
 import { getProductPromotion } from "@/lib/product-promotion.server";
 import { hasLiveBundlePrices } from "@/lib/auria-product-offers";
+import { getProductGalleryVideos } from "@/lib/homepage-video-feed";
 import palette from "@/components/storefront/product-palette.module.css";
+import { cn, formatPrice, formatStorefrontProductName } from "@/lib/utils";
 
 type Props = {
   params: Promise<{ locale: string; slug: string }>;
-  searchParams: Promise<{ preview?: string | string[] }>;
+  searchParams: Promise<{ preview?: string | string[]; variant?: string | string[] }>;
 };
 
 async function markdownToPlainText(input?: string | null): Promise<string> {
@@ -43,15 +55,20 @@ const getProduct = cache(async (slug: string) => {
   const settings = await getStoreSettings();
   // Render the current repriced bundle prices in the initial HTML and product metadata.
   const cacheSeconds = hasLiveBundlePrices(slug) ? 0 : settings.productCacheSeconds;
-  return storefrontCache(`product:${slug}`, cacheSeconds, () =>
-    prisma.product.findUnique({
+  return storefrontProductCache(["detail", slug], cacheSeconds, async () => {
+    const product = await prisma.product.findUnique({
       where: { slug },
-      include: {
+      select: {
+        id: true, slug: true, name: true, status: true,
+        description: true, overview: true, materials: true, care: true,
+        cardHoverVideoUrl: true, cardHoverImageUrl: true,
         images: {
           orderBy: { position: "asc" },
+          select: { id: true, url: true, alt: true, position: true },
         },
         variants: {
           where: { isActive: true },
+          select: { id: true, sku: true, name: true, stock: true, price: true, comparePrice: true, imageUrl: true },
         },
         categories: { select: { id: true } },
         reviews: {
@@ -59,8 +76,17 @@ const getProduct = cache(async (slug: string) => {
           select: { rating: true },
         },
       },
-    })
-  );
+    });
+    if (!product) return null;
+    return {
+      ...product,
+      variants: product.variants.map((variant) => ({
+        ...variant,
+        price: variant.price.toString(),
+        comparePrice: variant.comparePrice?.toString() ?? null,
+      })),
+    };
+  });
 });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -118,24 +144,32 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProductPage({ params, searchParams }: Props) {
   const { locale, slug } = await params;
-  const reviewPreview = process.env.NODE_ENV === "development" && (await searchParams).preview !== "off"
+  const { preview, variant: variantId } = await searchParams;
+  const reviewPreview = process.env.NODE_ENV === "development" && preview !== "off"
     ? createReviewPreview() : undefined;
 
-  const product = await getProduct(slug);
+  const [product, session] = await Promise.all([getProduct(slug), auth()]);
+  const isAdmin = isAdminEmail(session?.user?.email);
 
-  if (!product || product.status !== "ACTIVE") {
+  if (!product || (product.status !== "ACTIVE" && !isAdmin)) {
     notFound();
   }
+  const initialVariantId = product.variants.find(variant => variant.id === variantId && variant.stock > 0)?.id;
 
-  const [settings, allCategories, tProduct, tNavbar, promotion] = await Promise.all([
-    getStoreSettings(),
-    prisma.category.findMany({
+  const categoryIds = product.categories.map(({ id }) => id);
+  const settings = await getStoreSettings();
+  const [allCategories, tProduct, tNavbar, promotion, videos, related, tSelection, bogoVariants] = await Promise.all([
+    storefrontProductCache(["breadcrumb-categories"], settings.categoryCacheSeconds, () => prisma.category.findMany({
       where: { isActive: true },
       select: { id: true, name: true, slug: true, parentId: true },
-    }),
+    })),
     getTranslations("Product"),
     getTranslations("Navbar"),
-    getProductPromotion(slug),
+    getProductPromotion(slug, settings.productCacheSeconds),
+    getProductGalleryVideos(locale, product, settings.productCacheSeconds),
+    getCachedRelatedProducts(product.id, categoryIds, settings.productCacheSeconds),
+    getTranslations("Homepage.productSelection"),
+    getBogoCardVariants(),
   ]);
   const categoryPath = product.categories
     .map((category) => getCategoryPath(allCategories, category.id))
@@ -150,10 +184,10 @@ export default async function ProductPage({ params, searchParams }: Props) {
   // Compile markdown fields on the server
   const [compiledDescription, compiledOverview, compiledMaterials, compiledCare, plainOverview, plainDescription] =
     await Promise.all([
-      product.description ? marked.parse(product.description) : Promise.resolve(""),
+      renderProductDetailCopy(product.description, "description"),
       product.overview ? marked.parse(product.overview) : Promise.resolve(""),
-      product.materials ? marked.parse(product.materials) : Promise.resolve(""),
-      product.care ? marked.parse(product.care) : Promise.resolve(""),
+      renderProductDetailCopy(product.materials, "materials"),
+      renderProductDetailCopy(product.care, "care"),
       markdownToPlainText(product.overview),
       markdownToPlainText(product.description),
     ]);
@@ -167,6 +201,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
   const variantPrices = product.variants.map((v) => Number(v.price)).filter((n) => Number.isFinite(n));
   const lowPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : 0;
   const highPrice = variantPrices.length > 0 ? Math.max(...variantPrices) : 0;
+  const reelPrice = variantPrices.length ? formatPrice(lowPrice, locale, currency) : tSelection("contact");
 
   const reviewCount = product.reviews?.length ?? 0;
   const averageRating =
@@ -242,44 +277,89 @@ export default async function ProductPage({ params, searchParams }: Props) {
     })),
   };
   return (
-    <div className={`${palette.theme} ${palette.quiet} min-h-screen bg-background selection:bg-border`}>
-      <div className={`${palette.productContainer} pt-3 lg:pt-7`}>
-        {/* Schema.org / JSON-LD for Search Engines & AI Bots */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify([jsonLd, breadcrumbJsonLd]) }}
-        />
+    <div className={`${palette.theme} ${palette.quiet} min-h-screen bg-background pb-32 selection:bg-border lg:pb-0`}>
+      {/* Schema.org / JSON-LD for Search Engines & AI Bots */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify([jsonLd, breadcrumbJsonLd]) }}
+      />
 
-        <ProductClient
-          key={product.id}
-          promotion={promotion}
-          reviewPreview={reviewPreview}
-          currency={currency}
-          ratingSummary={{ total: reviewCount, average: averageRating ?? 0 }}
-          product={{
-            id: product.id,
-            name: product.name,
+      <ProductClient
+        key={initialVariantId ?? product.id}
+        initialVariantId={initialVariantId}
+        promotion={promotion}
+        reviewPreview={reviewPreview}
+        currency={currency}
+        ratingSummary={{ total: reviewCount, average: averageRating ?? 0 }}
+        product={{
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          images: product.images,
+          videos,
+          reelProduct: {
             slug: product.slug,
-            images: product.images,
-            cardHoverImageUrl: product.cardHoverImageUrl,
-            variants: product.variants.map((v) => ({
-              id: v.id,
-              sku: v.sku,
-              name: v.name,
-              stock: v.stock,
-              price: Number(v.price),
-              comparePrice: v.comparePrice ? Number(v.comparePrice) : null,
-              imageUrl: v.imageUrl,
-            })),
-          }}
-          details={{
-            description: compiledDescription,
-            overview: compiledOverview,
-            materials: compiledMaterials,
-            care: compiledCare,
-          }}
+            href: `/${locale}/products/${product.slug}#top`,
+            title: formatStorefrontProductName(product.name, locale),
+            image: product.images[0]?.url,
+            price: lowPrice < highPrice ? tSelection("fromPrice", { price: reelPrice }) : reelPrice,
+          },
+          cardHoverImageUrl: product.cardHoverImageUrl,
+          variants: product.variants.map((v) => ({
+            id: v.id,
+            sku: v.sku,
+            name: v.name,
+            stock: v.stock,
+            price: Number(v.price),
+            comparePrice: v.comparePrice ? Number(v.comparePrice) : null,
+            imageUrl: v.imageUrl,
+          })),
+        }}
+        details={{
+          description: compiledDescription,
+          overview: compiledOverview,
+          materials: compiledMaterials,
+          care: compiledCare,
+        }}
+      />
+      {related.length > 0 && (
+        <section className="storefront-content border-t border-border py-6 sm:py-9" aria-labelledby="related-products-title">
+          <h2 id="related-products-title" className="mb-4 font-heading text-xl font-medium sm:text-2xl">
+            {tProduct("relatedProducts")}
+          </h2>
+          <ul className="m-0 grid grid-cols-2 gap-x-3 gap-y-5 p-0 sm:gap-5 lg:grid-cols-4">
+            {related.map(item => (
+              <ProductSelectionCard key={item.id} locale={locale}
+                product={getProductSelectionCard(item, tSelection, { locale, currency, bogoVariants })} />
+            ))}
+          </ul>
+        </section>
+      )}
+      <RecentlyViewedProducts currentProductId={product.id} />
+      <nav aria-label={tProduct("breadcrumbs")} className="storefront-content border-t border-border py-2 text-xs text-muted-foreground">
+        <ol className="m-0 flex min-w-0 items-center gap-2">
+          {breadcrumbs.map(({ label, href }, index) => (
+            <li key={href ?? label} className={cn(
+              "flex min-w-0 items-center gap-2",
+              index > 0 && index < breadcrumbs.length - 2 && "hidden sm:flex",
+              href && "shrink-0",
+            )} aria-current={href ? undefined : "page"}>
+              {index > 0 && <span aria-hidden="true" className="text-border">/</span>}
+              {href
+                ? <Link href={href} className="max-w-[42vw] truncate hover:text-foreground hover:underline">{label}</Link>
+                : <span className="truncate text-foreground">{label}</span>}
+            </li>
+          ))}
+        </ol>
+      </nav>
+      {isAdmin && (
+        <AdminProductQuickEdit
+          productId={product.id}
+          slug={product.slug}
+          locale={locale}
+          status={product.status}
         />
-      </div>
+      )}
     </div>
   );
 }

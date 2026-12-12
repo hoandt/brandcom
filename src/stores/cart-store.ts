@@ -16,6 +16,7 @@ export type CartItem = {
 type CartState = {
   items: CartItem[];
   addItem: (item: CartItem) => void;
+  addItems: (items: CartItem[]) => void;
   removeItem: (variantId: string) => void;
   updateQuantity: (variantId: string, quantity: number) => void;
   syncPrices: (prices: Record<string, number>) => void;
@@ -27,21 +28,16 @@ export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
       items: [],
-      addItem: (item) =>
+      addItem: (item) => get().addItems([item]),
+      addItems: (newItems) =>
         set((state) => {
-          const existingItem = state.items.find(
-            (i) => i.variantId === item.variantId
-          );
-          if (existingItem) {
-            return {
-              items: state.items.map((i) =>
-                i.variantId === item.variantId
-                  ? { ...i, price: item.price, quantity: i.quantity + item.quantity }
-                  : i
-              ),
-            };
-          }
-          return { items: [...state.items, item] };
+          const items = newItems.reduce((cart, item) => {
+            if (!cart.some((entry) => entry.variantId === item.variantId)) return [...cart, item];
+            return cart.map((entry) => entry.variantId === item.variantId
+              ? { ...entry, price: item.price, quantity: entry.quantity + item.quantity }
+              : entry);
+          }, state.items);
+          return { items };
         }),
       removeItem: (variantId) =>
         set((state) => ({

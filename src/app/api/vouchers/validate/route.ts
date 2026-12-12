@@ -1,3 +1,4 @@
+import { isBogoBenefit } from "@/lib/voucher/bogo";
 import { NextResponse } from "next/server";
 import { validateVoucher } from "@/lib/voucher/validator";
 import { calculateDiscount } from "@/lib/voucher/calculator";
@@ -35,6 +36,9 @@ export async function POST(req: Request) {
     const benefit = typeof voucher.benefit === "string"
       ? JSON.parse(voucher.benefit)
       : voucher.benefit;
+    if (isBogoBenefit(benefit)) {
+      return NextResponse.json({ valid: false, error: "Buy 1 Get 1 applies automatically." });
+    }
 
     const discountResult = calculateDiscount({
       benefit,

@@ -1,4 +1,5 @@
 export type AuriaEditVideo = {
+  openingQuestion?: boolean;
   slug: string;
   productSlug: string;
   relatedProduct?: boolean;
@@ -7,7 +8,7 @@ export type AuriaEditVideo = {
 export const auriaEditVideos: AuriaEditVideo[] = [
   { slug: "can-canh-mieng-dan-keo-giot-nuoc-thong-hoi", productSlug: "mieng-dan-keo-giot-nuoc-thong-hoi-loc-xoay" },
   { slug: "vong-lo-thong-hoi-mieng-dan-loc-xoay", productSlug: "mieng-dan-nhu-hoa-thong-hoi-loc-xoay" },
-  { slug: "phoi-mieng-dan-giot-nuoc-tron-voi-ao-om", productSlug: "mieng-dan-giot-nuoc-tron" },
+  { slug: "phoi-mieng-dan-giot-nuoc-tron-voi-ao-om", productSlug: "mieng-dan-giot-nuoc-tron", openingQuestion: true },
   { slug: "thu-mieng-dan-nhu-hoa-tron-auria", productSlug: "mieng-dan-nhu-hoa-tron" },
   { slug: "phoi-mieng-dan-tron-thong-hoi-voi-ao-trang", productSlug: "mieng-dan-nhu-hoa-thong-hoi-loc-xoay" },
   { slug: "mo-hop-mieng-dan-giot-nuoc-tron-auria", productSlug: "mieng-dan-giot-nuoc-tron" },

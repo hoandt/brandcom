@@ -1,0 +1,782 @@
+:global(html):has(.standalone),
+:global(body):has(.standalone) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+:global([data-storefront-layout]):has(.standalone) {
+  height: 100dvh;
+  min-height: 0;
+  overflow: clip;
+  background: radial-gradient(ellipse at 50% 0%, #38202d, #140f13 70%);
+}
+
+:global([data-storefront-layout]):has(.standalone) > :global(main) {
+  min-height: 0;
+}
+
+:global([data-storefront-layout]):has(.standalone) > :global(footer) {
+  display: none;
+}
+
+@media (width < 768px) {
+  :global([data-storefront-layout]):has(.standalone) > :global([data-storefront-navbar]) {
+    display: none;
+  }
+}
+
+.viewer {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 0%, #38202d, #140f13 70%);
+}
+
+.standalone {
+  height: 100dvh;
+  background: transparent;
+}
+
+.columns,
+.stageColumn {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fullscreenDialog {
+  inset: 0;
+  z-index: 80;
+  display: block;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  padding: 0;
+  border-radius: 0;
+  translate: none;
+  overflow: hidden;
+  animation: none;
+  background: #140f13;
+}
+
+.loadingExit {
+  position: absolute;
+  z-index: 30;
+  top: max(0.5rem, env(safe-area-inset-top));
+  left: max(0.625rem, env(safe-area-inset-left));
+  min-height: 2.75rem;
+  color: white;
+}
+
+.fullscreenDialog:has(.viewer:not([data-reels-loading]), [data-reels-loading-exit]) .loadingExit {
+  display: none;
+}
+
+.fullscreenDialog .skeletonExit {
+  visibility: hidden;
+}
+
+:global(body):has(.fullscreenDialog[data-open]) :global([data-slot="sheet-content"]),
+:global(body):has(.fullscreenDialog[data-open]) :global([data-slot="sheet-overlay"]) {
+  z-index: 85;
+}
+
+:global(body):has(.fullscreenDialog[data-open]) :global([data-slot="dialog-portal"]):not(:has(.fullscreenDialog)) {
+  position: relative;
+  z-index: 90;
+}
+
+.stage {
+  --top: max(0.5rem, env(safe-area-inset-top));
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --left: max(0.625rem, env(safe-area-inset-left));
+  --right: max(0.625rem, env(safe-area-inset-right));
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  background: #0e090d;
+  color: #fff;
+}
+
+.skeletonStage {
+  background: radial-gradient(ellipse at 50% 36%, #473140 0%, #2b1c27 50%, #170f16 100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeletonPulse {
+    animation: reel-skeleton-pulse 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes reel-skeleton-pulse {
+  50% { opacity: 0.68; }
+}
+
+.desktopNavigation,
+.desktopPlaylist,
+.desktopBuyBox {
+  display: none;
+}
+
+:global([data-storefront-layout]):has(.standalone) > :global([data-storefront-navbar]),
+.desktopPlaylist,
+.popup[data-kind="playlist"] {
+  color-scheme: dark;
+  --background: #21171d;
+  --foreground: #f9f1f4;
+  --heading-color: var(--foreground);
+  --muted: #34242e;
+  --muted-foreground: #d1bdc7;
+  --color-muted-foreground: var(--muted-foreground);
+  --border: #513b49;
+  --primary: #f6afc5;
+  --primary-foreground: #31101e;
+  --ring: var(--primary);
+  color: var(--foreground);
+}
+
+@media (min-width: 768px) {
+  :global([data-storefront-layout]):has(.standalone) > :global([data-storefront-navbar]) :global(form[role="search"]) > div:first-child {
+    background: var(--muted);
+  }
+
+  .viewer:not(.modalViewer) {
+    container-type: size;
+    padding-inline: clamp(0.75rem, 2vw, 1.75rem);
+    padding-block: 0.75rem;
+  }
+
+  .standalone {
+    height: 100%;
+  }
+
+  .viewer:not(.modalViewer) .columns {
+    --column-gap: clamp(0.75rem, 1.3vw, 1rem);
+    --dock-width: 44px;
+    --dock-gap: 0.75rem;
+    --side-min: clamp(11rem, 22cqw, 20rem);
+    --stage-width: min(
+      430px,
+      calc(100cqh * 9 / 16),
+      calc(min(100cqw, 86rem) - 2 * var(--side-min) - 2 * var(--column-gap) - var(--dock-width) - var(--dock-gap))
+    );
+    --stage-height: calc(var(--stage-width) * 16 / 9);
+    display: grid;
+    max-width: 86rem;
+    grid-template-columns: minmax(var(--side-min), 1fr) calc(var(--stage-width) + var(--dock-gap) + var(--dock-width)) minmax(var(--side-min), 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: center;
+    gap: var(--column-gap);
+  }
+
+  .viewer:not(.modalViewer) .stageColumn {
+    display: flex;
+    height: var(--stage-height);
+    align-items: center;
+    gap: var(--dock-gap);
+  }
+
+  .viewer:not(.modalViewer) .stage {
+    width: var(--stage-width);
+    flex: none;
+    aspect-ratio: 9 / 16;
+    border-radius: 1.375rem;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 16%), 0 16px 64px rgb(0 0 0 / 40%);
+  }
+
+  .viewer:not(.modalViewer) .desktopNavigation {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .viewer:not(.modalViewer) :is(.desktopPlaylist, .desktopBuyBox) {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+  }
+
+  .desktopPlaylist {
+    height: var(--stage-height);
+    background: rgb(34 24 30 / 92%);
+  }
+
+  .desktopBuyBox {
+    max-height: calc(var(--stage-height) * 0.82);
+    background: var(--background);
+    color: var(--foreground);
+  }
+
+  .viewer:not(.modalViewer) .mobileControl {
+    display: none;
+  }
+
+  @container (width < 245px) {
+    .desktopPlaylist .playlistGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}
+
+.video {
+  object-fit: cover;
+  transform-origin: top center;
+  transition: transform 280ms ease-out;
+}
+
+.stage[data-buying] .video {
+  transform: scale(0.4);
+}
+
+.swipeSurface {
+  touch-action: pan-x pinch-zoom;
+  user-select: none;
+}
+
+.hudButton[data-reel-playlist-handle] {
+  touch-action: none;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 56%), transparent 20%, transparent 58%, rgb(0 0 0 / 73%));
+}
+
+.hud,
+.openingQuestion,
+.toast {
+  position: absolute;
+  top: var(--top);
+  inset-inline: var(--left) var(--right);
+  z-index: 20;
+}
+
+.hud {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.hud:is(button) {
+  inset-inline-start: auto;
+}
+
+.hudGroup[inert] {
+  visibility: hidden;
+}
+
+.hudButton,
+.hudPill,
+.buyButton,
+.filterButton,
+.closeButton,
+.cardClose {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.hudButton,
+.hudPill {
+  border: 1px solid rgb(255 255 255 / 26%);
+  background: rgb(12 7 11 / 60%);
+  color: #fff;
+  backdrop-filter: blur(8px);
+}
+
+.hudButton {
+  width: 44px;
+  flex: none;
+  flex-direction: column;
+}
+
+.hudButton:disabled {
+  opacity: 0.45;
+}
+
+.hudPill {
+  min-width: 0;
+  padding-inline: 0.65rem;
+}
+
+.hudButton:focus-visible,
+.hudPill:focus-visible,
+.buyButton:focus-visible,
+.cardClose:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+
+.openingQuestion,
+.toast {
+  top: calc(var(--top) + 3.25rem);
+  inset-inline-end: auto;
+}
+
+.toast {
+  max-width: 75%;
+  margin: 0;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.5rem;
+  background: rgb(15 10 14 / 88%);
+  color: white;
+  font-size: 0.75rem;
+}
+
+.bottomHud {
+  position: absolute;
+  z-index: 20;
+  inset-inline: var(--left) var(--right);
+  bottom: calc(var(--bottom) + 44px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: end;
+  gap: 0.75rem;
+  pointer-events: none;
+}
+
+.scrubber {
+  position: absolute;
+  z-index: 20;
+  inset-inline: var(--left) var(--right);
+  bottom: calc(var(--bottom) - 5px);
+}
+
+.mediaRange {
+  appearance: none;
+  background: transparent;
+  touch-action: none;
+}
+
+.mediaRange::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(to right, #f5a8c0 var(--range-progress), rgb(255 255 255 / 45%) var(--range-progress));
+}
+
+.mediaRange::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 45%);
+}
+
+.mediaRange::-moz-range-progress {
+  height: 3px;
+  background: #f5a8c0;
+}
+
+.mediaRange::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.mediaRange::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.productCard,
+.productPill {
+  pointer-events: auto;
+  animation: card-in 250ms ease-out;
+}
+
+.productCard {
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 1rem;
+  background: rgb(0 0 0 / 56%);
+  backdrop-filter: blur(14px);
+  touch-action: pan-y;
+}
+
+.productPill {
+  max-width: 100%;
+  padding: 0.2rem 0.7rem 0.2rem 0.2rem;
+}
+
+@keyframes card-in {
+  from { transform: translateY(6px); opacity: 0; }
+}
+
+.cardClose,
+.closeButton {
+  width: 44px;
+  flex: none;
+}
+
+.buyButton {
+  padding-inline: 1rem;
+  background: #f6b4cb;
+  color: #31101e;
+}
+
+.productDots {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.productDots button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+}
+
+.productDots button span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 60%);
+}
+
+.productDots button[aria-pressed="true"] span {
+  width: 14px;
+  background: #f6b4cb;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgb(0 0 0 / 50%);
+  transition: opacity 280ms ease-out;
+}
+
+.backdrop[data-kind="purchase"] {
+  background: transparent;
+}
+
+.backdrop[data-starting-style],
+.backdrop[data-ending-style] {
+  opacity: 0;
+}
+
+.backdrop[data-closed],
+.popup[data-closed] {
+  pointer-events: none;
+}
+
+.popup {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+  outline: none;
+  transition: transform 280ms ease-out, opacity 280ms ease-out;
+}
+
+.popup:not([data-kind="settings"]) {
+  inset-inline: 0;
+  bottom: 0;
+  height: 70%;
+  padding-bottom: var(--bottom);
+  border-radius: 1.125rem 1.125rem 0 0;
+}
+
+.popup[data-kind="purchase"] {
+  height: 60%;
+}
+
+.popup:not([data-kind="settings"]):is([data-starting-style], [data-ending-style]) {
+  transform: translateY(100%);
+}
+
+.popup[data-kind="settings"] {
+  top: calc(var(--top) + 3rem);
+  right: var(--right);
+  z-index: 31;
+  width: min(19rem, calc(100% - var(--left) - var(--right)));
+  max-height: calc(100% - var(--top) - var(--bottom) - 3.5rem);
+  overflow-y: auto;
+  border-radius: 1rem;
+  transform-origin: top right;
+}
+
+.popup[data-kind="settings"]:is([data-starting-style], [data-ending-style]) {
+  transform: scale(0.96) translateY(-4px);
+  opacity: 0;
+}
+
+.surfaceHeader {
+  flex: none;
+  padding-inline: 0.75rem 0.35rem;
+  touch-action: none;
+}
+
+.handle {
+  display: block;
+  width: 2rem;
+  height: 0.25rem;
+  margin: 0.55rem auto 0;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.desktopPlaylist,
+.popup[data-kind="playlist"] {
+  container: reel-playlist / inline-size;
+}
+
+/* Only the grid scrolls so the handle and controls stay available. */
+.playlistHeader {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  background: color-mix(in srgb, var(--background) 92%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.playlistDragArea {
+  display: grid;
+  height: 14px;
+  place-items: center;
+  touch-action: none;
+}
+
+.playlistDragArea .handle {
+  margin: 0;
+  background: rgb(255 255 255 / 28%);
+}
+
+.playlistTabRow {
+  display: flex;
+  align-items: center;
+  box-shadow: inset 0 -1px rgb(255 255 255 / 10%);
+}
+
+.playlistTabs {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: clamp(0.5rem, 3cqw, 1rem);
+  overflow-x: auto;
+  padding-inline: 0.75rem;
+  scrollbar-width: none;
+}
+
+.playlistTab {
+  min-width: 40px;
+  min-height: 44px;
+  flex: none;
+  padding: 2px 0.125rem 0;
+  border-bottom: 2px solid transparent;
+  color: rgb(255 255 255 / 55%);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  transition: color 200ms ease, border-color 200ms ease;
+}
+
+.playlistTab:is(:hover, :focus-visible) {
+  color: rgb(255 255 255 / 85%);
+}
+
+.playlistTab[aria-pressed="true"] {
+  border-bottom-color: #f4a7c3;
+  color: white;
+  font-weight: 600;
+}
+
+.playlistSortBar {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  padding-inline: 0.75rem;
+}
+
+.playlistCount {
+  color: rgb(255 255 255 / 50%);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.playlistSortChips {
+  display: none;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.playlistSortChip {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  color: rgb(255 255 255 / 50%);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  transition: color 200ms ease;
+}
+
+.playlistSortChip > span {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  padding: 0.25rem 0.625rem;
+  transition: background-color 200ms ease;
+}
+
+.playlistSortChip:is(:hover, :focus-visible) {
+  color: rgb(255 255 255 / 80%);
+}
+
+.playlistSortChip[aria-pressed="true"] {
+  color: white;
+  font-weight: 500;
+}
+
+.playlistSortChip[aria-pressed="true"] > span {
+  background: rgb(255 255 255 / 15%);
+}
+
+.playlistSortMenu {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  color: rgb(255 255 255 / 90%);
+}
+
+.playlistSortMenu select {
+  width: 100%;
+  max-width: 100%;
+  min-height: 36px;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding-inline: 1.5rem;
+  background: linear-gradient(transparent 4px, rgb(255 255 255 / 10%) 4px calc(100% - 4px), transparent calc(100% - 4px));
+  color: inherit;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+}
+
+.playlistSortMenu option {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.sortMenuIcon,
+.sortMenuChevron {
+  position: absolute;
+  pointer-events: none;
+}
+
+.sortMenuIcon { inset-inline-start: 0.5rem; }
+.sortMenuChevron { inset-inline-end: 0.5rem; }
+
+.playlistTab:focus-visible,
+.playlistSortChip:focus-visible,
+.playlistSortMenu select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+@container reel-playlist (min-width: 23rem) {
+  .playlistSortBar:not([data-product-scope]) .playlistSortChips { display: flex; }
+  .playlistSortBar:not([data-product-scope]) .playlistSortMenu { display: none; }
+}
+
+.filterButton {
+  flex-shrink: 0;
+  padding-inline: 0.65rem;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.filterButton[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.playlistGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+@media (min-width: 360px) {
+  .playlistGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.duration {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  padding: 0.1rem 0.25rem;
+  border-radius: 0.25rem;
+  background: rgb(0 0 0 / 76%);
+  color: white;
+  font-size: 0.625rem;
+}
+
+.setting {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.switchTarget {
+  position: relative;
+}
+
+.switchTarget::after {
+  position: absolute;
+  inset: -14px -8px;
+  content: "";
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .video,
+  .popup,
+  .backdrop,
+  .productCard,
+  .productPill,
+  .playlistTab,
+  .playlistSortChip,
+  .playlistSortChip > span {
+    animation: none;
+    transition: none;
+  }
+}

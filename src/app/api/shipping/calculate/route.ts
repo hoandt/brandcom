@@ -2,31 +2,31 @@ import { NextResponse } from 'next/server';
 import { checkSPXShippingFee, SPXOrder } from '@/lib/shipping/spx';
 import { prisma } from '@/lib/prisma';
 import { getStoreSettings } from '@/lib/store-settings';
-import { getSPXSettings, SPX_CARRIER } from '@/lib/shipping/settings';
+import { getEnabledCarrier, getSPXSettings, SPX_CARRIER } from '@/lib/shipping/settings';
+import { isCarrierAvailableForProvince } from '@/lib/shipping/carrier-availability';
+import { isCarrierOpenNow } from '@/lib/shipping/carrier-schedule';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const { location, items, recipient, isCod, codAmount, carrier } = body;
+    const carrierCode = typeof carrier === 'string' ? carrier.trim().toLowerCase() : '';
 
-    if (carrier && carrier !== SPX_CARRIER) {
-      const selectedCarrier = await prisma.carrierSettings.findFirst({
-        where: {
-          tenantId: 'default',
-          carrier: String(carrier).toLowerCase(),
-          enabled: true,
-        },
-      });
+    if (carrierCode && carrierCode !== SPX_CARRIER) {
+      if (!isCarrierAvailableForProvince(carrierCode, location?.province ?? location?.provinceId)) {
+        return NextResponse.json({ error: 'Carrier is unavailable for this address' }, { status: 400 });
+      }
 
-      if (!selectedCarrier) {
+      const selectedCarrier = await getEnabledCarrier(carrierCode);
+      if (!selectedCarrier || !isCarrierOpenNow(selectedCarrier.operatingSchedule)) {
         return NextResponse.json({ error: 'Unsupported or inactive shipping carrier' }, { status: 400 });
       }
 
-      const storeSettings = await getStoreSettings();
       return NextResponse.json({
-        fee: selectedCarrier.defaultCodAmount || storeSettings.fallbackShippingFee,
+        fee: selectedCarrier.defaultCodAmount,
         carrier: selectedCarrier.carrier,
         carrierName: selectedCarrier.senderName || selectedCarrier.carrier.toUpperCase(),
+        serviceType: selectedCarrier.serviceType,
         isCalculated: true,
       });
     }
@@ -62,7 +62,7 @@ export async function POST(req: Request) {
       getSPXSettings(),
     ]);
 
-    if (!carrierSettings.enabled) {
+    if (!carrierSettings.enabled || !isCarrierOpenNow(carrierSettings.operatingSchedule)) {
       return NextResponse.json(
         {
           error: 'SPX shipping is disabled',

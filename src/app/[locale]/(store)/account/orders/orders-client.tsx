@@ -127,7 +127,7 @@ export function OrdersClient({ locale, initialStatus, translations }: OrdersClie
   const counts = data?.counts || {}
 
   return (
-    <div className="bg-muted/10 sm:bg-card sm:border sm:border-border rounded-none overflow-hidden flex flex-col min-h-[400px] relative">
+    <div className="bg-muted/10 sm:bg-card sm:border sm:border-border/75 rounded-xl overflow-hidden flex flex-col min-h-[400px] relative">
       {/* Tabs Header */}
       <div className="sticky top-0 z-10 overflow-x-auto overscroll-x-contain border-b border-border bg-card hide-scrollbar">
         <div
@@ -193,7 +193,7 @@ export function OrdersClient({ locale, initialStatus, translations }: OrdersClie
               };
 
               return (
-                <div key={order.id} className="bg-card sm:border sm:border-border rounded-none overflow-hidden text-left">
+                <div key={order.id} className="bg-card sm:border sm:border-border/75 rounded-xl overflow-hidden text-left">
                   {/* Shop Header */}
                   <div className="flex items-center justify-between p-2 sm:p-3 border-b border-border/50">
                     <div className="flex items-center gap-1.5">
@@ -214,8 +214,8 @@ export function OrdersClient({ locale, initialStatus, translations }: OrdersClie
                       const imageUrl = variant?.product?.images?.[0]?.url || null;
 
                       return (
-                        <Link key={item.id} href={`/${locale}/account/orders/${order.id}`} className="flex gap-2.5 items-start group hover:bg-muted/10 p-1.5 -mx-1.5 rounded-none transition-colors cursor-pointer">
-                          <div className="w-14 h-14 bg-muted rounded-none shrink-0 flex items-center justify-center border border-border/50 text-muted-foreground overflow-hidden relative">
+                        <Link key={item.id} href={`/${locale}/account/orders/${order.id}`} className="flex gap-2.5 items-start group hover:bg-muted/30 p-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer">
+                          <div className="w-14 h-14 bg-muted rounded-lg shrink-0 flex items-center justify-center border border-border/50 text-muted-foreground overflow-hidden relative">
                             {imageUrl ? (
                               <Image src={imageUrl} alt={item.productName} fill className="object-cover" />
                             ) : (
@@ -252,14 +252,14 @@ export function OrdersClient({ locale, initialStatus, translations }: OrdersClie
 
                     <div className="flex justify-end items-center gap-1.5">
                       {order.orderStatus === 'COMPLETED' && (
-                        <Button variant="outline" className="h-8 px-3 text-xs font-medium rounded-none">
+                        <Button variant="outline" className="h-8 px-3 text-xs font-medium rounded-lg">
                           {translations.writeReview}
                         </Button>
                       )}
 
                       <Button
                         variant="outline"
-                        className="h-8 px-3 text-xs font-medium rounded-none"
+                        className="h-8 px-3 text-xs font-medium rounded-lg"
                         render={<Link href={`/${locale}/account/orders/${order.id}`} />}
                       >
                         {translations.viewDetails || "Xem chi tiết"}

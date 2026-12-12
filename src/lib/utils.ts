@@ -20,3 +20,14 @@ export function formatPrice(price: number, locale: string, currency?: string) {
     currency: resolvedCurrency,
   }).format(price);
 }
+
+export function formatSalesCount(count: number, locale: string) {
+  if (count < 1000) return count.toLocaleString(locale);
+
+  const formatted = new Intl.NumberFormat(locale, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+    roundingMode: "floor",
+  }).format(count);
+  return `${locale === "vi" ? formatted.replace(/\s*N$/u, "k") : formatted}+`;
+}

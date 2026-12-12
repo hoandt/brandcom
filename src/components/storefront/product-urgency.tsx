@@ -2,11 +2,13 @@
 
 import { useSyncExternalStore } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { PromotionSettings } from "@/lib/product-promotion";
 
 type ProductActivity = {
   stock: Record<string, number>;
   prices: Record<string, number>;
   sold: number;
+  expressShipping?: PromotionSettings["expressShipping"];
   campaign: {
     code: string;
     endsAt: string;

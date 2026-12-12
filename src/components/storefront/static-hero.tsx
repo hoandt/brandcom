@@ -33,6 +33,7 @@ export function StaticHero() {
   return (
     <section
       aria-labelledby="homepage-hero-title"
+      data-homepage-hero-banner
       className="relative isolate grid border-b border-[#e4d5cf] bg-[#fff7f7] lg:aspect-[11/4] lg:items-center"
     >
       <div className={`${styles.art} relative aspect-[16/9] overflow-hidden bg-[#f3c5d2] sm:aspect-[2/1] lg:absolute lg:inset-0 lg:aspect-auto`}>
@@ -57,7 +58,7 @@ export function StaticHero() {
         </p>
         <h1
           id="homepage-hero-title"
-          className="m-0 text-[clamp(2.75rem,12vw,3.5rem)] leading-[1.15] tracking-[-0.04em] text-[#472132] [font-family:var(--font-heading),var(--font-heading-fallback),serif] sm:text-[3.75rem] lg:text-[clamp(3rem,5.2vw,5.5rem)]"
+          className="m-0 font-banner text-[clamp(2.75rem,12vw,3.5rem)] leading-[1.15] tracking-[-0.04em] text-[#472132] sm:text-[3.75rem] lg:text-[clamp(3rem,5.2vw,5.5rem)]"
         >
           <span className="block">{lead}</span>
           {remainingLines.length > 0 && (

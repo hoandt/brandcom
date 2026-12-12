@@ -73,13 +73,27 @@ function extractLocations(payload: unknown): LocationRecord[] {
   return [];
 }
 
+const globalForLocationReverse = globalThis as unknown as {
+  __swifthubLocationsCache?: Map<string, { data: LocationRecord[]; expiresAt: number }>;
+};
+
+const LOCATION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
 async function fetchLocations(parentId: string): Promise<LocationRecord[]> {
+  const cache = (globalForLocationReverse.__swifthubLocationsCache ??= new Map());
+  const cached = cache.get(parentId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
   const response = await fetch(
     `https://app.swifthub.net/api/swifthub/locations?country=VN&parent_id=${encodeURIComponent(parentId)}`,
-    { next: { revalidate: 24 * 60 * 60 } }
+    { next: { revalidate: 24 * 60 * 60 }, signal: AbortSignal.timeout(5000) }
   );
   if (!response.ok) throw new Error(`Swifthub locations API status ${response.status}`);
-  return extractLocations(await response.json());
+  const data = extractLocations(await response.json());
+  cache.set(parentId, { data, expiresAt: Date.now() + LOCATION_CACHE_TTL_MS });
+  return data;
 }
 
 function getOsmWardName(address?: NominatimAddress): string | undefined {
@@ -136,35 +150,43 @@ export async function GET(request: Request) {
       process.env.NOMINATIM_USER_AGENT ||
       `${settings.storeName.replace(/[^A-Za-z0-9_-]/g, "") || "Store"}/1.0 (${contact})`;
 
-    const [osmResult, swifthubResult] = await Promise.allSettled([
-      fetch(nominatimUrl, {
-        headers: { Accept: "application/json", "User-Agent": userAgent },
-        next: { revalidate: 24 * 60 * 60 },
-      }).then(async (response) => {
-        if (!response.ok) throw new Error(`Nominatim reverse API status ${response.status}`);
-        return (await response.json()) as NominatimResult;
-      }),
-      fetch(
-        `https://app.swifthub.net/api/reverse?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`,
-        { headers: { Accept: "application/json" } }
-      ).then(async (response) => {
+    // Start loading provinces and fast Swifthub reverse lookup immediately in parallel.
+    const provincesPromise = fetchLocations("-1");
+    const swifthubPromise = fetch(
+      `https://app.swifthub.net/api/reverse?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`,
+      { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(3000) }
+    )
+      .then(async (response) => {
         if (!response.ok) throw new Error(`Swifthub reverse API status ${response.status}`);
         return (await response.json()) as SwifthubReverseResult;
-      }),
-    ]);
+      })
+      .catch(() => null);
 
-    const osm = osmResult.status === "fulfilled" ? osmResult.value : null;
-    const swifthub =
-      swifthubResult.status === "fulfilled" && swifthubResult.value.found
-        ? swifthubResult.value.data
-        : null;
+    const swifthubRaw = await swifthubPromise;
+    const swifthub = swifthubRaw?.found && swifthubRaw.data?.name && swifthubRaw.data?.province
+      ? swifthubRaw.data
+      : null;
 
-    const wardNameRaw = getOsmWardName(osm?.address) || swifthub?.name;
+    // Only call slower OpenStreetMap Nominatim when Swifthub doesn't already resolve ward + province.
+    const osm: NominatimResult | null = swifthub
+      ? null
+      : await fetch(nominatimUrl, {
+          headers: { Accept: "application/json", "User-Agent": userAgent },
+          next: { revalidate: 24 * 60 * 60 },
+          signal: AbortSignal.timeout(3500),
+        })
+          .then(async (response) => {
+            if (!response.ok) throw new Error(`Nominatim reverse API status ${response.status}`);
+            return (await response.json()) as NominatimResult;
+          })
+          .catch(() => null);
+
+    const wardNameRaw = swifthub?.name || getOsmWardName(osm?.address);
     const provinceCandidates = [
+      swifthub?.province,
       osm?.address?.state,
       osm?.address?.province,
       osm?.address?.region,
-      swifthub?.province,
       osm?.address?.city,
       osm?.display_name,
     ].filter((value): value is string => Boolean(value));
@@ -176,7 +198,7 @@ export async function GET(request: Request) {
       });
     }
 
-    const provinces = await fetchLocations("-1");
+    const provinces = await provincesPromise;
     const matchedProvince = provinces.find((province) =>
       provinceCandidates.some((candidate) => namesMatch(province.name, candidate))
     );

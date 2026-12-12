@@ -1,7 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Star } from "lucide-react";
+import { getTranslations } from "next-intl/server";
 import { formatPrice } from "@/lib/utils";
+import { getBogoCardVariants } from "@/lib/voucher/public-offers.server";
+import { ProductBogoBadge } from "./product-bogo-badge";
 import { ProductCardHoverVideo } from "./product-card-hover-video";
 
 type NumericValue = number | string | { toString(): string };
@@ -11,7 +14,7 @@ export type StorefrontProductCardData = {
   name: string;
   slug: string;
   images: { url: string }[];
-  variants: { price: NumericValue; comparePrice?: NumericValue | null; stock?: number }[];
+  variants: { id: string; price: NumericValue; comparePrice?: NumericValue | null; stock?: number }[];
   categories?: { name: string }[];
   reviews?: { rating: number }[];
   cardHoverVideoUrl?: string | null;
@@ -25,7 +28,7 @@ type ProductCardProps = {
   imagePlaceholder?: string;
 };
 
-export function ProductCard({ product, locale, currency, imagePlaceholder = "No image" }: ProductCardProps) {
+export async function ProductCard({ product, locale, currency, imagePlaceholder = "No image" }: ProductCardProps) {
   const mainImage = product.images[0]?.url;
   const alternateImage = product.cardHoverImageUrl || product.images[1]?.url;
   const hoverVideo = product.cardHoverVideoUrl;
@@ -36,6 +39,10 @@ export function ProductCard({ product, locale, currency, imagePlaceholder = "No 
   const comparePrice = primaryVariant?.comparePrice ? Number(primaryVariant.comparePrice) : null;
   const isOnSale = price !== null && comparePrice !== null && comparePrice > price;
   const isSoldOut = product.variants.length > 0 && product.variants.every((variant) => (variant.stock ?? 1) <= 0);
+  const eligible = await getBogoCardVariants();
+  const bogoVariant = isSoldOut ? undefined : sortedVariants.find(({ id }) => eligible.has(id));
+  const tPromotions = bogoVariant ? await getTranslations({ locale, namespace: "Promotions" }) : undefined;
+  const productHref = `/${locale}/products/${product.slug}${bogoVariant ? `?variant=${encodeURIComponent(bogoVariant.id)}#top` : ""}`;
   const reviews = product.reviews ?? [];
   const ratingCount = reviews.length;
   const averageRating = ratingCount > 0
@@ -44,10 +51,10 @@ export function ProductCard({ product, locale, currency, imagePlaceholder = "No 
   const categoryName = product.categories?.[0]?.name || (locale === "vi" ? "Sản phẩm mới" : "New arrival");
 
   return (
-    <Link href={`/${locale}/products/${product.slug}`} className="group flex min-w-0 flex-col outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+    <Link href={productHref} className="group flex min-w-0 flex-col outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
       <div className="relative aspect-[4/5] overflow-hidden bg-secondary">
         <div className="absolute inset-0 z-[1] bg-gradient-to-t from-black/20 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-        {(isSoldOut || isOnSale) && (
+        {tPromotions ? <ProductBogoBadge label={tPromotions("bogo")} /> : (isSoldOut || isOnSale) && (
           <span className={`absolute left-3 top-3 z-10 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] ${isSoldOut ? "bg-background text-foreground" : "bg-primary text-primary-foreground"}`}>
             {isSoldOut ? (locale === "vi" ? "Hết hàng" : "Sold out") : (locale === "vi" ? "Ưu đãi" : "Sale")}
           </span>

@@ -238,7 +238,7 @@ export function ProductClient({ product }: ProductClientProps) {
         {/* Add To Cart */}
         <Button
           type="button"
-          className="flex-1 h-12 bg-black hover:bg-black/90 text-white text-xs tracking-[0.2em] uppercase font-bold transition-all shadow-md rounded-none"
+          className="flex-1 h-12 bg-black hover:bg-black/90 text-white text-xs tracking-[0.2em] uppercase font-bold transition-all shadow-sm rounded-lg"
           disabled={isOutOfStock}
           onClick={handleAddToCart}
         >
@@ -247,18 +247,18 @@ export function ProductClient({ product }: ProductClientProps) {
       </div>
 
       {/* Secondary Actions */}
-      <div className="flex gap-2 border-t border-border pt-4">
-        <Button variant="outline" size="sm" className="flex-1 h-10 gap-2 text-[10px] uppercase tracking-widest rounded-none border-border">
+      <div className="flex gap-2 border-t border-border/70 pt-4">
+        <Button variant="outline" size="sm" className="flex-1 h-10 gap-2 text-[10px] uppercase tracking-widest rounded-lg border-border/80">
           <Heart className="h-3.5 w-3.5" />
           Add to Wishlist
         </Button>
-        <Button variant="outline" size="sm" className="h-10 w-12 flex items-center justify-center rounded-none border-border">
+        <Button variant="outline" size="sm" className="h-10 w-12 flex items-center justify-center rounded-lg border-border/80">
           <Share2 className="h-3.5 w-3.5" />
         </Button>
       </div>
 
       {/* 5. Find in Store Lookup Widget */}
-      <div className="border border-border p-4 bg-secondary/10 rounded-sm">
+      <div className="border border-border/75 p-4 bg-secondary/10 rounded-xl">
         <button
           type="button"
           onClick={() => setShowStoreStock(!showStoreStock)}

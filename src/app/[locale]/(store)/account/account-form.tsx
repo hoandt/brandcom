@@ -32,7 +32,7 @@ function PasswordInput({ name, label }: { name: string, label: string }) {
           type={show ? "text" : "password"}
           name={name}
           placeholder="••••••••"
-          className="h-12 rounded-none pr-12"
+          className="h-12 rounded-lg pr-12"
         />
         <button
           type="button"
@@ -100,7 +100,7 @@ export function AccountForm({ user, sessionName, locale }: AccountFormProps) {
       </div>
 
       <div className="flex items-center gap-4 pt-6">
-        <Button type="submit" disabled={isPending} className="h-12 rounded-none uppercase tracking-widest font-bold px-8 shadow-sm">
+        <Button type="submit" disabled={isPending} className="h-12 rounded-lg uppercase tracking-widest font-bold px-8 shadow-xs">
           {isPending ? "..." : t("saveChanges")}
         </Button>
       </div>

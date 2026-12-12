@@ -8,6 +8,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { invalidateStorefrontCache } from "@/lib/storefront-cache";
+import { invalidateStorefrontProductQueries } from "@/lib/storefront-product-cache";
 
 const categorySchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -76,6 +77,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ catego
       include: { _count: { select: { products: true, children: true } } },
     });
     invalidateStorefrontCache();
+    invalidateStorefrontProductQueries();
     return NextResponse.json({ category });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -102,5 +104,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ cate
   }
   await prisma.category.delete({ where: { id: categoryId } });
   invalidateStorefrontCache();
+  invalidateStorefrontProductQueries();
   return NextResponse.json({ success: true });
 }

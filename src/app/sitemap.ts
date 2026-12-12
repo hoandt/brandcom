@@ -38,7 +38,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const homeImages = Array.from(homeImagePaths, (path) => new URL(path, storefrontSiteUrl).href);
 
   // Static Paths
-  const staticPaths = ["", ...storefrontCollectionSlugs.map((slug) => `/collections/${slug}`)];
+  const staticPaths = ["", "/reels", "/promotions", ...storefrontCollectionSlugs.map((slug) => `/collections/${slug}`)];
   const staticEntries: MetadataRoute.Sitemap = storefrontLocales.flatMap((locale) =>
     staticPaths.map((path) => {
       const { canonical, languages } = storefrontAlternates(locale, path);

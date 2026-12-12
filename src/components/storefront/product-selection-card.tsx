@@ -7,6 +7,7 @@ import { Check, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useCartStore } from "@/stores/cart-store";
+import { ProductBogoBadge } from "./product-bogo-badge";
 import styles from "./product-selection-card.module.css";
 
 export type ProductGroup = "ao-dan" | "mieng-dan-nguc";
@@ -32,6 +33,7 @@ export type SelectionProduct = {
   image?: string;
   framing?: { width: number; centerX?: number; centerY?: number; shadowTop?: number };
   badge?: "new" | "bestseller";
+  bogoVariantId?: string;
   swatches: { id: string; label: string; hex: string }[];
   variants: SelectionVariant[];
   groups: ProductGroup[];
@@ -40,22 +42,32 @@ export type SelectionProduct = {
 const imageSizes = "(min-width: 90rem) 320px, (min-width: 64rem) 25vw, 50vw";
 const addButton = `${styles.quickAdd} group/add grid size-11 place-items-center rounded-full text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`;
 
-export function ProductSelectionCard({ product, locale }: { product: SelectionProduct; locale: string }) {
+export function ProductSelectionCard({ product, locale, initialVariantId, offerLabel }: {
+  product: SelectionProduct;
+  locale: string;
+  initialVariantId?: string;
+  offerLabel?: string;
+}) {
   const t = useTranslations("Homepage.productSelection");
   const tHome = useTranslations("Homepage");
   const tProduct = useTranslations("Product");
+  const tPromotions = useTranslations("Promotions");
   const [color, setColor] = useState<string>();
   const [open, setOpen] = useState(false);
   const [variantId, setVariantId] = useState<string>();
   const [feedback, setFeedback] = useState<{ kind: "added" | "stockLimit" }>();
 
-  const href = `/${locale}/products/${product.slug}`;
+  const preferredVariantId = initialVariantId ?? product.bogoVariantId;
+  const variantQuery = preferredVariantId ? `?variant=${encodeURIComponent(preferredVariantId)}` : "";
+  const href = `/${locale}/products/${product.slug}${variantQuery}#top`;
   const variants = color ? product.variants.filter((variant) => variant.color === color) : product.variants;
   const singleVariant = product.variants.length === 1 ? product.variants[0] : undefined;
   const canQuickAdd = product.variants.some((variant) => variant.stock > 0);
   const selected = variants.find((variant) => variant.id === variantId);
   const selectedQuantity = useCartStore((state) => state.items.find((item) => item.variantId === variantId)?.quantity ?? 0);
   const atStockLimit = Boolean(selected && selectedQuantity >= selected.stock);
+  const badge = offerLabel ?? (product.badge ? t(product.badge) : undefined);
+  const hasBogo = Boolean(product.bogoVariantId && preferredVariantId === product.bogoVariantId && !offerLabel);
 
   useEffect(() => {
     if (!feedback) return;
@@ -117,9 +129,9 @@ export function ProductSelectionCard({ product, locale }: { product: SelectionPr
             {framing?.shadowTop && <span aria-hidden="true" className={styles.contactShadow} />}
           </div>
         </Link>
-        {product.badge && (
-          <span className="pointer-events-none absolute top-3 left-3 font-sans text-[9px] font-medium tracking-[0.16em] text-primary uppercase">
-            {t(product.badge)}
+        {hasBogo ? <ProductBogoBadge label={tPromotions("bogo")} /> : badge && (
+          <span className="pointer-events-none absolute inset-x-3 top-3 font-sans text-[9px] font-medium tracking-[0.16em] text-primary uppercase">
+            {badge}
           </span>
         )}
 
@@ -130,7 +142,10 @@ export function ProductSelectionCard({ product, locale }: { product: SelectionPr
         ) : (
           <Dialog open={open} onOpenChange={(nextOpen) => {
             setOpen(nextOpen);
-            if (nextOpen) setVariantId(variants.length === 1 && variants[0].stock > 0 ? variants[0].id : undefined);
+            if (nextOpen) {
+              const preferred = variants.find(variant => variant.id === preferredVariantId && variant.stock > 0);
+              setVariantId(preferred?.id ?? (variants.length === 1 && variants[0].stock > 0 ? variants[0].id : undefined));
+            }
           }}>
             <DialogTrigger className={addButton} title={quickAddLabel} aria-label={quickAddLabel}>
               {quickAddIcon}

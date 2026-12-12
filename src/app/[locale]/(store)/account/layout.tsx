@@ -2,6 +2,7 @@ import { auth } from "@/auth"
 import { redirect } from "next/navigation"
 import { getTranslations, getLocale } from "next-intl/server"
 import { AccountNav } from "@/components/account/account-nav"
+import { AccountSignOutButton } from "@/components/account/sign-out-button"
 
 export default async function AccountLayout({
   children,
@@ -30,9 +31,9 @@ export default async function AccountLayout({
     <div className="container mx-auto max-w-6xl px-4 py-4 md:py-8">
       <div className="flex flex-col gap-4 md:gap-5">
         {/* User Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border bg-card sm:bg-transparent p-3 sm:p-0 rounded-none sm:shadow-none shadow-none">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/75 bg-card sm:bg-transparent p-3 sm:p-0 rounded-xl sm:rounded-none shadow-none">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-none bg-primary/10 flex items-center justify-center text-primary font-bold text-base uppercase overflow-hidden shrink-0 border border-primary/20">
+            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-base uppercase overflow-hidden shrink-0 border border-primary/20">
               {session.user.image ? (
                 <img src={session.user.image} alt={session.user.name || "User"} className="w-full h-full object-cover" />
               ) : (
@@ -47,17 +48,7 @@ export default async function AccountLayout({
             </div>
           </div>
           <div className="flex items-center gap-3 self-end sm:self-center">
-            <form
-              action={async () => {
-                "use server"
-                const { signOut } = await import("@/auth")
-                await signOut({ redirectTo: "/" })
-              }}
-            >
-              <button type="submit" className="text-[10px] font-semibold text-destructive hover:underline cursor-pointer tracking-wider border border-destructive/20 hover:bg-destructive/5 px-2 py-1 rounded-none transition-colors uppercase">
-                {t("signOut")}
-              </button>
-            </form>
+            <AccountSignOutButton label={t("signOut")} callbackUrl={`/${locale}`} />
           </div>
         </div>
 

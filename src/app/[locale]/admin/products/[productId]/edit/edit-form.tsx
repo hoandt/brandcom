@@ -9,6 +9,7 @@ import { MarkdownEditor } from "@/components/admin/markdown-editor"
 import { Boxes, X, Image as ImageIcon, Star } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { CategoryPicker } from "@/components/admin/category-picker"
+import { RelatedProductsEditor } from "@/components/admin/related-products-editor"
 import { useLocale } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
 
@@ -581,6 +582,7 @@ export default function EditProductForm({ initialData }: EditProductFormProps) {
         </div>
 
         <CategoryPicker selectedIds={categoryIds} onChange={setCategoryIds} />
+        <RelatedProductsEditor key={initialData.id} productId={initialData.id} />
 
         {/* Product Story */}
         <div className="space-y-4">
@@ -831,10 +833,10 @@ export default function EditProductForm({ initialData }: EditProductFormProps) {
         </div>
 
         <div className="grid gap-4 border-t border-border pt-4">
-          <div><Label className="text-xs font-bold uppercase tracking-widest">Card hover experience</Label><p className="mt-1 text-[10px] text-muted-foreground">Video plays muted while hovering a product card. The secondary image is used when no video is available.</p></div>
+          <div><Label className="text-xs font-bold uppercase tracking-widest">Product video and card media</Label><p className="mt-1 text-[10px] text-muted-foreground">This video leads the product gallery and plays muted on card hover. The secondary image is the card fallback.</p></div>
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="grid gap-2 border p-3">
-              <Label htmlFor="cardHoverVideoUrl" className="text-[10px] font-bold uppercase tracking-wider">Hover video</Label>
+              <Label htmlFor="cardHoverVideoUrl" className="text-[10px] font-bold uppercase tracking-wider">Product video</Label>
               <Input id="cardHoverVideoUrl" type="url" value={cardHoverVideoUrl} onChange={(event) => { setCardHoverVideoUrl(event.target.value); setCardHoverVideoFile(null); setCardHoverVideoPreview(""); }} placeholder="https://…/product-hover.mp4" className="h-10 rounded-none text-xs" />
               <div className="relative flex h-10 items-center justify-center border border-dashed text-[10px] text-muted-foreground">
                 <input
@@ -887,7 +889,7 @@ export default function EditProductForm({ initialData }: EditProductFormProps) {
               <Label htmlFor="cardHoverImageUrl" className="text-[10px] font-bold uppercase tracking-wider">Fallback secondary image</Label>
               <select id="cardHoverImageUrl" value={cardHoverImageUrl} onChange={(event) => setCardHoverImageUrl(event.target.value)} className="h-10 rounded-none border bg-background px-3 text-xs"><option value="">Automatic · second gallery image</option>{existingImages.map((url, index) => <option key={url} value={url}>Gallery image {index + 1}</option>)}</select>
               {cardHoverImageUrl && <img src={cardHoverImageUrl} alt="Card hover fallback preview" className="aspect-[4/5] max-h-64 w-full border bg-muted object-cover" />}
-              <p className="text-[9px] text-muted-foreground">Used only when the hover video is empty or cannot be played.</p>
+              <p className="text-[9px] text-muted-foreground">Used in the desktop product collage and as the card fallback when the hover video is unavailable.</p>
             </div>
           </div>
         </div>

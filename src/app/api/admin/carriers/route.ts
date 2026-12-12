@@ -3,6 +3,12 @@ import { isAdminEmail } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_TENANT_ID } from "@/lib/store-settings";
 import { getSPXCredentialStatus } from "@/lib/shipping/settings";
+import {
+  carrierOperatingScheduleSchema,
+  parseCarrierOperatingSchedule,
+  type CarrierOperatingSchedule,
+} from "@/lib/shipping/carrier-schedule";
+import { Prisma } from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -19,6 +25,7 @@ export interface CarrierItem {
   isApiConfigured: boolean;
   trackingUrlTemplate: string;
   logoBadge: string;
+  operatingSchedule: CarrierOperatingSchedule | null;
 }
 
 async function authorize() {
@@ -56,7 +63,7 @@ export async function GET() {
       const isSpx = codeLower === "spx";
       const serviceTypeLabel =
         setting.serviceType === 2
-          ? "Express / Instant (2H)"
+          ? "Express / Instant"
           : setting.serviceType === 3
           ? "Economy"
           : "Standard Delivery";
@@ -69,11 +76,12 @@ export async function GET() {
         serviceType: serviceTypeLabel,
         serviceTypeId: setting.serviceType,
         estimatedDelivery: meta.sla || "1-3 business days",
-        baseFee: setting.defaultCodAmount || 25000,
+        baseFee: setting.defaultCodAmount,
         isApiIntegrated: isSpx,
         isApiConfigured: isSpx ? spxCreds.configured : true,
         trackingUrlTemplate: meta.trackingUrl || "",
         logoBadge: meta.badge || setting.carrier.substring(0, 4).toUpperCase(),
+        operatingSchedule: parseCarrierOperatingSchedule(setting.operatingSchedule),
       };
     });
 
@@ -92,6 +100,7 @@ const createSchema = z.object({
   estimatedDelivery: z.string().trim().max(100).optional().default("1-3 business days"),
   trackingUrlTemplate: z.string().trim().max(500).optional().default(""),
   enabled: z.boolean().default(true),
+  operatingSchedule: carrierOperatingScheduleSchema.nullable().optional(),
 });
 
 export async function POST(request: Request) {
@@ -108,6 +117,13 @@ export async function POST(request: Request) {
       badge,
     });
 
+    const scheduleValue =
+      data.operatingSchedule === undefined
+        ? undefined
+        : data.operatingSchedule === null
+          ? Prisma.DbNull
+          : data.operatingSchedule;
+
     const carrier = await prisma.carrierSettings.upsert({
       where: { tenantId_carrier: { tenantId: DEFAULT_TENANT_ID, carrier: data.code } },
       update: {
@@ -116,6 +132,7 @@ export async function POST(request: Request) {
         serviceType: data.serviceType,
         defaultCodAmount: data.baseFee,
         defaultDeliverInstruction: metaJson,
+        ...(scheduleValue !== undefined ? { operatingSchedule: scheduleValue } : {}),
       },
       create: {
         tenantId: DEFAULT_TENANT_ID,
@@ -125,6 +142,7 @@ export async function POST(request: Request) {
         serviceType: data.serviceType,
         defaultCodAmount: data.baseFee,
         defaultDeliverInstruction: metaJson,
+        ...(scheduleValue !== undefined ? { operatingSchedule: scheduleValue } : {}),
       },
     });
 
@@ -147,6 +165,7 @@ const updateSchema = z.object({
   baseFee: z.number().int().min(0).optional().default(25000),
   estimatedDelivery: z.string().trim().max(100).optional(),
   trackingUrlTemplate: z.string().trim().max(500).optional(),
+  operatingSchedule: carrierOperatingScheduleSchema.nullable().optional(),
 });
 
 export async function PUT(request: Request) {
@@ -175,6 +194,13 @@ export async function PUT(request: Request) {
     if (data.estimatedDelivery !== undefined) currentMeta.sla = data.estimatedDelivery;
     if (data.trackingUrlTemplate !== undefined) currentMeta.trackingUrl = data.trackingUrlTemplate;
 
+    const scheduleValue =
+      data.operatingSchedule === undefined
+        ? undefined
+        : data.operatingSchedule === null
+          ? Prisma.DbNull
+          : data.operatingSchedule;
+
     const updated = await prisma.carrierSettings.upsert({
       where: { tenantId_carrier: { tenantId: DEFAULT_TENANT_ID, carrier: data.carrier } },
       update: {
@@ -183,6 +209,7 @@ export async function PUT(request: Request) {
         serviceType: data.serviceType,
         defaultCodAmount: data.baseFee,
         defaultDeliverInstruction: JSON.stringify(currentMeta),
+        ...(scheduleValue !== undefined ? { operatingSchedule: scheduleValue } : {}),
       },
       create: {
         tenantId: DEFAULT_TENANT_ID,
@@ -192,6 +219,7 @@ export async function PUT(request: Request) {
         serviceType: data.serviceType,
         defaultCodAmount: data.baseFee,
         defaultDeliverInstruction: JSON.stringify(currentMeta),
+        ...(scheduleValue !== undefined ? { operatingSchedule: scheduleValue } : {}),
       },
     });
 

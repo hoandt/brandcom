@@ -12,13 +12,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2, Plus, Edit, Trash2, Copy, Power, Package } from "lucide-react";
+import { BookOpen, Loader2, Plus, Edit, Trash2, Copy, Power, Package } from "lucide-react";
 import { toast } from "sonner";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 interface VoucherBenefit {
-  scope: "cart" | "shipping" | "payment";
-  type: "fixed_amount" | "percentage" | "free_shipping";
+  scope: "cart" | "shipping" | "payment" | "bogo";
+  type: "fixed_amount" | "percentage" | "free_shipping" | "cheapest_free" | "reward_percentage";
   paymentMethod?: string;
   isAutomatic?: boolean;
   value?: number;
@@ -48,6 +48,7 @@ type FilterTab = "all" | "active" | "paused" | "draft" | "expired";
 export default function AdminDiscountsPage() {
   const queryClient = useQueryClient();
   const locale = useLocale();
+  const rewardT = useTranslations("AdminRewardOffers");
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
 
   const { data, isLoading, isError } = useQuery<{ vouchers: Voucher[] }>({
@@ -125,6 +126,10 @@ export default function AdminDiscountsPage() {
   };
 
   const formatBenefit = (benefit: VoucherBenefit) => {
+    if (benefit.scope === "bogo") {
+      if (benefit.type === "reward_percentage") return benefit.value === 100 ? rewardT("freeGiftLabel") : rewardT("percentageLabel", { percent: benefit.value ?? 0 });
+      return "Buy 1 Get 1 · Lower-priced item free";
+    }
     if (benefit.scope === "cart") {
       if (benefit.type === "fixed_amount") {
         return `${(benefit.value || 0).toLocaleString()} đ off`;
@@ -192,15 +197,25 @@ export default function AdminDiscountsPage() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Discounts & Vouchers</h1>
           <p className="text-muted-foreground text-xs">Manage your store promotional campaigns and shipping discount codes.</p>
         </div>
-        <Button render={<Link href={`/${locale}/admin/discounts/new`} />} className="flex items-center gap-1.5 h-9 px-4 rounded-none">
-          <Plus className="w-4 h-4" />
-          <span className="text-xs font-bold uppercase tracking-wider">Add Voucher</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            render={<Link href={`/${locale}/admin/promotions-guide`} />}
+            className="h-9 rounded-none px-4"
+          >
+            <BookOpen aria-hidden="true" />
+            Training guide
+          </Button>
+          <Button render={<Link href={`/${locale}/admin/discounts/new`} />} className="flex items-center gap-1.5 h-9 px-4 rounded-none">
+            <Plus className="w-4 h-4" />
+            <span className="text-xs font-bold uppercase tracking-wider">Add Voucher</span>
+          </Button>
+        </div>
       </div>
 
       {/* Filter Tabs */}
