@@ -126,3 +126,25 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 ### New-order email notifications
 
 Orders created through storefront checkout or the OpenAPI order endpoint send a simple admin email. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`. Set `ORDER_NOTIFICATION_EMAIL` to choose the recipient; it falls back to `SMTP_USER`. `SMTP_PREFER_IPV4=true` forces IPv4 for hosts that have unreliable IPv6 SMTP connectivity. Notification failures are logged and do not fail a completed order.
+
+## Casso bank statements
+
+Open **Admin → Finance → Casso statements** to select an existing connection or bank account and fetch a date range. Each click on **Fetch transactions** requests one statement for the selected connection. The page reads account options and previously fetched transactions from the application's PostgreSQL database.
+
+```env
+CASSO_TRANSACTIONS_APP_ID=<transactions-app-id>
+CASSO_TRANSACTIONS_APP_SECRET=<transactions-app-secret>
+CASSO_ACCOUNTS_ID=<connection-id>
+# Optional account labels and numbers to show before the first fetch
+# CASSO_ACCOUNTS='[{"connectionId":"<connection-id>","label":"Company bank","accounts":["<account-number>","<another-account-number>"]}]'
+```
+
+`CASSO_ACCOUNTS_ID` accepts multiple comma-separated IDs or a JSON array. `CASSO_ACCOUNTS` accepts multiple connection objects. Keep bank account numbers as strings. On each fetch, Auria adds the account numbers returned by Casso to the directory and preserves every account's transactions.
+
+Apply the Prisma migrations to `DATABASE_URL` and regenerate Prisma Client to enable the statement tables.
+
+Set the server-only `FINANCE_PIN` to unlock the Finance section after signing in as an admin. The unlock lasts 30 minutes. **Lock Finance** ends it early.
+
+**Admin → Finance → Bank app returns** shows redirects from `/api/checkout/bank/return`, including the destination and the order when it can be matched. Auria writes the log to PostgreSQL after sending the redirect. Apply the bank app return log migration before deploying this page.
+
+Open **Admin → Finance → VietQR reconciliation** to review signed VietQR payment callback records.

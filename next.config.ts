@@ -6,6 +6,13 @@ const withNextIntl = createNextIntlPlugin();
 const nextConfig: NextConfig = {
   /* config options here */
   devIndicators: false,
+  async redirects() {
+    return [
+      { source: "/:locale(vi|en|th)/admin/orders/reconciliation", destination: "/:locale/admin/finance/reconciliation", permanent: false },
+      { source: "/:locale(vi|en|th)/admin/casso-transactions", destination: "/:locale/admin/finance/casso-transactions", permanent: false },
+      { source: "/:locale(vi|en|th)/admin/finance", destination: "/:locale/admin/finance/casso-transactions", permanent: false },
+    ];
+  },
   images: {
     remotePatterns: [
       {

@@ -11,7 +11,7 @@ import {
   SidebarMenuItem,
   SidebarFooter,
 } from "@/components/ui/sidebar"
-import { Package, LayoutDashboard, ShoppingCart, Users, Tag, Settings, FileText, LogOut, ChevronUp, Warehouse, FolderTree, MessageSquareText, Truck, Component, Palette, ExternalLink } from "lucide-react"
+import { Package, LayoutDashboard, ShoppingCart, Users, Tag, Settings, FileText, LogOut, ChevronUp, Warehouse, FolderTree, MessageSquareText, Truck, Component, Palette, ExternalLink, Landmark } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
@@ -44,6 +44,11 @@ const items = [
     title: "Orders",
     url: "/admin/orders",
     icon: ShoppingCart,
+  },
+  {
+    title: "",
+    url: "/admin/finance",
+    icon: Landmark,
   },
   {
     title: "Pages",
@@ -95,6 +100,7 @@ const items = [
 export function AppSidebar({ user }: { user?: { name?: string | null; email?: string | null; image?: string | null } }) {
   const locale = useLocale();
   const categoryT = useTranslations("AdminCategories");
+  const financeT = useTranslations("AdminFinance");
   const { data } = useQuery<{ settings: { storeName: string } }>({
     queryKey: ["store-settings"],
     queryFn: async () => {
@@ -123,7 +129,7 @@ export function AppSidebar({ user }: { user?: { name?: string | null; email?: st
                 <SidebarMenuItem key={item.url}>
                   <SidebarMenuButton render={<Link href={`/${locale}${item.url}`} />} className="rounded-none h-8 text-xs hover:bg-muted/50 transition-colors">
                     <item.icon className="w-3.5 h-3.5 mr-2" />
-                    <span className="font-medium">{item.url === "/admin/categories" ? categoryT("title") : item.title}</span>
+                    <span className="font-medium">{item.url === "/admin/categories" ? categoryT("title") : item.url === "/admin/finance" ? financeT("title") : item.title}</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}

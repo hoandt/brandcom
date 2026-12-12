@@ -179,6 +179,86 @@ model Order {
   updatedAt        DateTime    @updatedAt
 }
 
+model VietQrCallbackLog {
+  id               String   @id @default(cuid())
+  source           String
+  payloadHash      String
+  payload          String?
+  deliveryKey      String?
+  transactionId    String?
+  eventId          String?
+  messageId        String?
+  bankCode         String?
+  accountLastFour  String?
+  bankReceivedAt   DateTime?
+  orderReference   String?
+  orderId          String?
+  orderNumber      String?
+  amount           Decimal? @db.Decimal(20, 0)
+  expectedAmount   Decimal?
+  currency         String?
+  paymentStatus    String?
+  outcome          String
+  httpStatus       Int
+  test             Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([transactionId])
+  @@index([orderReference])
+  @@index([orderNumber])
+  @@index([eventId])
+}
+
+enum BankAppReturnOutcome {
+  CHECKOUT
+  MISSING_CONTEXT
+  INVALID_CONTEXT
+}
+
+model BankAppReturnLog {
+  id          String               @id @default(cuid())
+  createdAt   DateTime             @default(now())
+  outcome     BankAppReturnOutcome
+  destination String
+  orderId     String?
+  orderNumber String?
+
+  @@index([createdAt, id])
+}
+
+model CassoStatementAccount {
+  connectionId  String
+  accountNumber String
+  label         String?
+  bankName      String?
+
+  @@id([connectionId, accountNumber])
+}
+
+model CassoStatementTransaction {
+  id            Int     @id @default(autoincrement())
+  connectionId  String
+  accountNumber String
+  fingerprint   String
+  bookedAt      String?
+  description   String?
+  reference     String?
+  amount        String?
+  currency      String?
+  direction     String?
+  raw           String  @db.Text
+
+  @@unique([connectionId, accountNumber, fingerprint])
+  @@index([connectionId, bookedAt(sort: Desc), id(sort: Desc)])
+  @@index([connectionId, accountNumber, bookedAt(sort: Desc), id(sort: Desc)])
+}
+
+model CassoStatementSync {
+  connectionId String   @id
+  fetchedAt    DateTime
+}
+
 model OrderItem {
   id      String @id @default(cuid())
   orderId String
