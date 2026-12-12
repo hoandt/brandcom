@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { dispatchCassoPayments, reconcileCassoOrderPayment } from "@/lib/casso-order-reconciliation";
 import { prisma } from "@/lib/prisma";
 import { DELETED_ORDER_STATUS } from "@/lib/order-management";
 import { noStoreHeaders as headers } from "@/lib/storefront-cache";
@@ -18,7 +19,7 @@ export async function GET(
 
     const { orderId } = await params;
 
-    const order = await prisma.order.findUnique({
+    let order = await prisma.order.findUnique({
       where: {
         id: orderId,
         orderStatus: { not: DELETED_ORDER_STATUS },
@@ -34,6 +35,16 @@ export async function GET(
 
     if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404, headers });
+    }
+
+    try {
+      const payment = await reconcileCassoOrderPayment(order);
+      if (payment) {
+        order = { ...order, paymentStatus: payment.paidOrder.paymentStatus, updatedAt: payment.paidOrder.updatedAt };
+        dispatchCassoPayments([payment]);
+      }
+    } catch {
+      console.error("[CASSO_RECONCILIATION] Could not check the saved statement for this order");
     }
 
     // Fetch variants to get product images and slug

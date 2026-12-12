@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CassoTransactionsError, createCassoTransactionsClient } from "../src/lib/casso-transactions-client";
 import { configuredCassoConnections } from "../src/lib/casso-transactions-config";
-import { readCassoStatement } from "../src/lib/casso-statement-data";
+import { matchesCassoTransfer, readCassoStatement } from "../src/lib/casso-statement-data";
 import { cassoDateLimits } from "../src/lib/casso-transactions";
 
 test("loads each configured connection and retains every account number as a string", () => {
@@ -73,4 +73,30 @@ test("uses the Vietnam calendar and handles a leap day in the 12-month window", 
   assert.deepEqual(cassoDateLimits(new Date("2024-02-28T19:00:00Z")), {
     today: "2024-02-29", earliest: "2023-02-28", lastWeek: "2024-02-23",
   });
+});
+
+test("matches a whole checkout memo in the bank description with the exact VND credit and receiving account", () => {
+  const reference = "QR1234567890ABCDEF1234567";
+  const payment = { recipient: { accountNumber: "0000456", transferContent: reference }, amount: 135_000 };
+  const statement = readCassoStatement({ transactions: [{
+    accountNumber: "0000456", amount: "135000.00", currency: "VND",
+    description: `MBVCB.948923.${reference.toLowerCase()}. CT DEN, GD 233910`,
+  }] });
+  const [transfer] = statement.transactions;
+  assert.equal(matchesCassoTransfer(transfer, payment), true);
+
+  for (const mismatch of [
+    { accountNumber: "456" },
+    { amount: "135000.01" },
+    { amount: "-135000" },
+    { direction: "debit" },
+    { currency: "USD" },
+    { currency: null },
+    { description: null },
+    { description: "CHUYEN TIEN" },
+    { description: `CHUYEN TIEN ${reference}X` },
+    { description: `${reference} QR7654321098FEDCBA7654321` },
+  ]) {
+    assert.equal(matchesCassoTransfer({ ...transfer, ...mismatch }, payment), false, JSON.stringify(mismatch));
+  }
 });

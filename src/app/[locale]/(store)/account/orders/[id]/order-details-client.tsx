@@ -96,7 +96,7 @@ export function OrderDetailsClient({ id, locale }: { id: string; locale: string 
 
       {canPay && (
         <VietQrPayment details={vietQr ?? null} orderNumber={order.orderNumber} orderId={order.id} orderCreatedAt={order.createdAt} transferReportedAt={order.transferReportedAt}
-          supportAction={<PaymentSupportButton />} />
+          supportAction={<PaymentSupportButton variant="inline" />} />
       )}
       {isError && isPendingVietQrOrder(order) && (
         <section className={`${panel} flex flex-wrap items-center gap-2 p-3`}>

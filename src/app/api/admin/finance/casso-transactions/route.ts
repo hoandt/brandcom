@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireFinanceApi } from "@/lib/finance-access";
+import { dispatchCassoPayments, reconcileImportedCassoStatement } from "@/lib/casso-order-reconciliation";
 import { cassoConnectionId, configuredCassoConnections } from "@/lib/casso-transactions-config";
 import { CassoTransactionsError, createCassoTransactionsClient } from "@/lib/casso-transactions-client";
 import { checkCassoStatementStore, listCassoConnections, readCassoTransactions, saveCassoStatement } from "@/lib/casso-transactions-db";
@@ -86,7 +87,15 @@ export async function POST(request: Request) {
     // Verify the database is reachable before making a metered request.
     const result = checkCassoStatementStore(connectionId)
       .then(() => casso.fetchStatement(connectionId, fromDate, toDate))
-      .then((statement) => saveCassoStatement(connectionId, statement))
+      .then(async (statement) => {
+        const saved = await saveCassoStatement(connectionId, statement);
+        try {
+          dispatchCassoPayments(await reconcileImportedCassoStatement(connectionId, statement));
+        } catch {
+          console.error("[CASSO_RECONCILIATION] Statement saved, but payment reconciliation could not finish");
+        }
+        return saved;
+      })
       .catch((error: unknown) => {
         if (error instanceof CassoTransactionsError && error.retryAfter) {
           blockedUntil.set(connectionId, Date.now() + error.retryAfter * 1000);

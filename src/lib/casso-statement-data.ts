@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { cassoAccountNumber } from "@/lib/casso-transactions-config";
+import { getCheckoutVietQrReferences } from "@/lib/checkout-vietqr-reference";
 import type { CassoBankAccount, CassoTransaction } from "@/lib/casso-transactions";
 
 type RecordData = Record<string, unknown>;
@@ -99,3 +100,23 @@ export function readCassoStatement(payload: unknown) {
 }
 
 export type CassoStatement = ReturnType<typeof readCassoStatement>;
+
+export function getCassoTransferMemo(description: string | null): string | null {
+  if (!description) return null;
+  const references = getCheckoutVietQrReferences(description);
+  if (references.size === 1) return references.values().next().value ?? null;
+
+  const memo = description.trim().toUpperCase();
+  return references.size === 0 && /^[A-Z0-9]{1,50}$/.test(memo) ? memo : null;
+}
+
+export function matchesCassoTransfer(
+  transaction: Pick<CassoTransaction, "accountNumber" | "amount" | "currency" | "description"> & { direction: string | null },
+  payment: { recipient: { accountNumber: string; transferContent: string }; amount: number },
+) {
+  const amount = transaction.amount?.trim() ?? "";
+  return transaction.accountNumber === payment.recipient.accountNumber &&
+    transaction.currency?.trim().toUpperCase() === "VND" && transaction.direction?.toLowerCase() !== "debit" &&
+    /^\+?\d+(?:\.0+)?$/.test(amount) && Number(amount) === payment.amount && payment.amount > 0 &&
+    getCassoTransferMemo(transaction.description) === payment.recipient.transferContent.toUpperCase();
+}

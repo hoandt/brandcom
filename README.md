@@ -105,6 +105,174 @@ curl -X POST http://localhost:3000/api/openapi/orders \
 
 Orders are priced from the current variant price unless `unitPrice` is supplied. Inventory allocation and order creation run in one serializable transaction. Reusing an `orderNumber` returns HTTP `409` instead of creating a duplicate.
 
+## Outbound order webhooks
+
+Set these variables on the Auria server. Use the full URL of your external system’s `POST /webhooks/auria` endpoint and two independently generated secrets.
+
+```env
+ORDER_WEBHOOK_URL=https://orders.example.com/webhooks/auria
+ORDER_WEBHOOK_SECRET=replace-with-the-receivers-shared-signing-secret
+ORDER_WEBHOOK_DISPATCH_SECRET=replace-with-a-separate-scheduler-secret
+```
+
+Apply the Prisma migration and generate the client before running the updated app.
+
+```bash
+npx prisma migrate deploy
+npx prisma generate
+```
+
+Auria attempts initial delivery in the background after responding to the order request. Configure your scheduler to call the dispatcher about once a minute to retry failed attempts and pick up events left by interrupted requests. Each call processes up to ten due events. The dispatcher secret stays between Auria and the scheduler.
+
+```bash
+curl -fsS -X POST "${AURIA_BASE_URL}/api/internal/webhooks/dispatch" \
+  -H "Authorization: Bearer ${ORDER_WEBHOOK_DISPATCH_SECRET}"
+```
+
+Auria queues `order.created` for checkout and OpenAPI imports, `order.status_changed` for status changes including cancellation, and `order.payment_status_changed` for payment status changes. An imported order’s initial states are included in `order.created`. Events are queued with the same database transaction as the order change. Event collection starts when `ORDER_WEBHOOK_URL` is set and the migration is applied. Checkout can continue while the migration is pending. Existing orders are eligible for future status events. Activation does not backfill past events.
+
+Each POST contains `id`, `type`, `schemaVersion`, `occurredAt`, and `data.order`. The order snapshot includes its ID, number, version, statuses, currency, total, and line items with SKU, quantity, and unit price. Money amounts are decimal strings. Status events include `data.change` with `field`, `from`, and `to`. The snapshot omits customer contact and shipping address fields.
+
+Verify `X-Auria-Webhook-Signature` against `v1=` plus the hex HMAC-SHA256 of `${id}.${timestamp}.${rawBody}` using `ORDER_WEBHOOK_SECRET`. Read `id` and the Unix timestamp in seconds from `X-Auria-Webhook-Id` and `X-Auria-Webhook-Timestamp`. Use the raw body bytes, compare signatures in constant time, reject timestamps outside a short window such as five minutes, and check that the signed header ID equals the event ID in the body.
+
+Deduplicate by event `id` and return `2xx` after accepting the event durably, including for duplicates. Deliveries may arrive out of order. Use `data.order.version` to prevent older snapshots from overwriting newer ones. A single admin update can produce two distinct events with the same order version. Each retry keeps the original event ID and body and signs them with a fresh timestamp.
+
+Auria retries network failures, HTTP `408`, `429`, and `5xx` with backoff, up to eight attempts. Other non-`2xx` responses are recorded as failures. Inspect the `OrderWebhookOutbox` table for delivery state, attempts, and response status.
+
+## Pancake POS order sync
+
+Apply the Pancake Prisma migrations and generate the client before enabling sync. In **Admin → Integrations → Add platform**, choose **Pancake POS** and enter the shop ID and API token. Auria checks catalog access and encrypts the token using the server's existing authentication secret. Existing `PANCAKE_SHOP_ID` and `PANCAKE_API_KEY` environment settings remain available until an admin saves a token for that shop.
+
+The default shop receives new orders. Changing the default keeps existing orders assigned to their original shops. Open **Map products** from the appropriate shop card to manage that shop’s variant links.
+
+In **Map warehouses**, link each Auria warehouse to a warehouse in the same Pancake shop. Once warehouse routing is configured, new Pancake orders use the warehouse recorded in Auria’s inventory allocations. All allocations must resolve to one Pancake warehouse. Items without a recorded allocation use the configured fallback. Orders with incomplete or split routing stay available for review and retry in **Linked platforms**.
+
+On the mapping page, **Match and save by SKU** scans the Pancake catalog and saves one-to-one SKU matches after the scan completes. It ignores case and surrounding whitespace, preserves existing links, and reports unmatched, duplicate, and locked variants.
+
+New storefront orders queue automatically. For existing orders, use **Linked platforms → Sync to Pancake** in Admin Orders. Auria sends VND amounts and uses the saved variant links in **Pancake Products**. For unmapped items, the Auria SKU must match the target Pancake SKU. Mapping changes apply to future Pancake order creation attempts. Auria exports fulfillment status and verified VietQR payments. Check the payment field and courier COD on a test order before enabling live sync.
+
+Set `ORDER_WEBHOOK_DISPATCH_SECRET` on the server and schedule this call about once a minute to recover work left pending after an interruption. Each call processes up to five orders across connected shops.
+
+```bash
+curl -fsS -X POST "${AURIA_BASE_URL}/api/internal/pancake/dispatch" \
+  -H "Authorization: Bearer ${ORDER_WEBHOOK_DISPATCH_SECRET}"
+```
+
+Use **Retry sync** for rejected requests after resolving the cause. After an uncertain create request, use **Check Pancake**. You can enter the Pancake order ID if the search does not locate it. Auria checks that the Pancake order has the same Auria order number and resumes updates once linked. An unverified create stays on hold to prevent duplicates.
+
+## VietQR payment QR
+
+Configure the merchant bank account with server-only environment variables. `VIETQR_CALLBACK_SECRET` authenticates payment confirmations; it is not used to build the customer QR code and must never be exposed to the browser.
+
+```env
+# Six-digit NAPAS bank BIN from https://api.vietqr.io/v2/banks
+VIETQR_BANK_BIN=<your-six-digit-bank-bin>
+VIETQR_ACCOUNT_NUMBER=<your-bank-account-number>
+VIETQR_ACCOUNT_NAME="YOUR ACCOUNT NAME"
+
+# A separate secret shared only with the payment-confirmation service
+VIETQR_CALLBACK_SECRET=replace-with-a-long-random-secret
+```
+
+The checkout confirmation and order details show the saved VietQR order’s payment options. The order query refreshes when the backend confirms payment.
+
+On mobile, customers can show or save the QR code, copy the transfer details, or choose a bank app. Auria prepares supported payment links from the saved recipient, amount, and transfer note. Desktop displays the QR inline. [QRViet app registry](https://github.com/nghiepdev/qrviet/blob/3266762/src/data/bank-apps.json)
+
+The bank account number and holder name are intentionally shown to the paying customer. The callback secret and bank configuration remain server-side. If any merchant-account variable is missing or invalid, the order page shows an unavailable message instead of a partial or incorrect QR.
+
+**Tôi đã chuyển khoản** records the first report time for Admin Orders. **Kiểm tra thanh toán** checks saved Casso transactions and verified bank-email deliveries for the order’s transfer note, receiving account, and exact VND amount. Only a verified matching transfer can be applied by this check. Apply the VietQR transfer-report and receipt migrations when deploying this flow.
+
+### Casso Deeplink
+
+Configure the Casso app in the server environment.
+
+```env
+CASSO_BASE_URL=https://openapi.casso.vn
+CASSO_APP_ID=<app-id>
+CASSO_APP_SECRET=<app-secret>
+CASSO_REDIRECT_URL=https://open.casso.vn/api-deeplink
+```
+
+The Public Starter Key uses the Casso demo return URL shown above. A Private App can return to the saved checkout order when its registered redirect URI is `https://<store-host>/api/checkout/bank/return` and `CASSO_REDIRECT_URL` matches it exactly.
+
+`POST /api/checkout/deeplink` accepts `{ "orderId": "...", "app": "acb", "platform": "ios" }` for a signed-in customer's pending VietQR order. It returns `{ "deeplinkUrl": "..." }`. Auria reads the recipient, amount, and transfer note from the order.
+
+## Casso bank statements
+
+Open **Admin → Finance → Casso statements** to select an existing connection or bank account and fetch a date range. Each click on **Fetch transactions** requests one statement for the selected connection. Auria saves the transactions in PostgreSQL and reconciles matching pending VietQR orders. Checkout checks read those saved records.
+
+```env
+CASSO_TRANSACTIONS_APP_ID=<transactions-app-id>
+CASSO_TRANSACTIONS_APP_SECRET=<transactions-app-secret>
+CASSO_ACCOUNTS_ID=<connection-id>
+# Optional account labels and numbers to show before the first fetch
+# CASSO_ACCOUNTS='[{"connectionId":"<connection-id>","label":"Company bank","accounts":["<account-number>","<another-account-number>"]}]'
+```
+
+`CASSO_ACCOUNTS_ID` accepts multiple comma-separated IDs or a JSON array. `CASSO_ACCOUNTS` accepts multiple connection objects. Keep bank account numbers as strings. On each fetch, Auria adds the account numbers returned by Casso to the directory and preserves every account's transactions.
+
+Apply the Prisma migrations to `DATABASE_URL` and regenerate Prisma Client to enable the statement tables.
+
+Set the server-only `FINANCE_PIN` to unlock the Finance section after signing in as an admin. The unlock lasts 30 minutes. **Lock Finance** ends it early.
+
+**Admin → Finance → Bank app returns** shows redirects from `/api/checkout/bank/return`, including the destination and the order when it can be matched. Auria writes the log to PostgreSQL after sending the redirect. Apply the bank app return log migration before deploying this page.
+
+## Inbound VietQR payment callback
+
+For a payment system you operate, use `POST /api/payments/vietqr/callback` on the public HTTPS Auria server. Apply the VietQR receipt migration, regenerate Prisma Client, and set the same dedicated `VIETQR_CALLBACK_SECRET` on both servers. Generate it with `openssl rand -hex 32` and keep it in server-side secret storage.
+
+Send a callback only after your bank feed confirms a completed incoming transfer to the merchant account. The generated QR uses the Auria `orderNumber` with punctuation removed because bank transfer content accepts only letters and numbers. For checkout references starting with `QR` followed by 23 uppercase hexadecimal characters, send the reference as the `orderNumber`. For other references, normalize the received transfer content the same way, resolve it to the saved order, and send that order's canonical `orderNumber`. Use a stable `transactionId` that uniquely identifies the bank transfer across every account your system forwards. Send `amount` as a positive whole VND number. Auria compares it to the saved order total, including shipping and discounts.
+
+```js
+import { createHmac } from "node:crypto";
+
+const body = JSON.stringify({
+  transactionId: "bank-123:TX-45820",
+  orderNumber: "ORD-123",
+  amount: 159000,
+  currency: "VND",
+});
+const timestamp = String(Math.floor(Date.now() / 1000));
+const signature = createHmac("sha256", process.env.VIETQR_CALLBACK_SECRET)
+  .update(timestamp + "." + body, "utf8")
+  .digest("hex");
+
+const response = await fetch("https://your-auria-domain.example/api/payments/vietqr/callback", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "X-Auria-VietQR-Timestamp": timestamp,
+    "X-Auria-VietQR-Signature": "sha256=" + signature,
+  },
+  body,
+});
+```
+
+Sign the exact body bytes sent over HTTP. Auria accepts timestamps within five minutes of its clock. On retries after a network error or `5xx`, reuse the transaction ID and body and generate a fresh timestamp and signature.
+
+| Response | Meaning |
+| --- | --- |
+| `200 PAID` | Auria recorded the receipt and marked the order paid. |
+| `200 ALREADY_APPLIED` | The same transfer was already applied. |
+| `401 INVALID_SIGNATURE` | Check the shared secret, timestamp and exact body bytes. |
+| `404 ORDER_NOT_FOUND` | Check the transfer’s order reference. |
+| `409` | The transaction conflicts with an existing receipt, the order is ineligible, or it requires review. |
+| `422` | The payload, currency or amount is invalid. Review mismatches before retrying. |
+| `503 PAYMENT_ORDER_PENDING` | Keep the confirmed bank transfer in your retry queue. The customer has yet to place the order with this checkout reference. |
+| `503` | Check callback configuration and migration status, then retry. |
+
+Eligible orders are pending VietQR orders, stored as `VNPAY` or `VIETQR`. A confirmed transfer updates `paymentStatus` to `PAID`. Fulfillment continues through the existing order workflow. Auria records the receipt and queues its outbound `order.payment_status_changed` event in the same transaction when the outbound webhook is configured.
+
+### SwiftHub banking transfer deliveries
+
+Use the same callback URL for the dispatcher's `banking-transfer` and `payment.received` destination. Set `VIETQR_DISPATCHER_SECRET` to the destination's full signing secret, including its `whsec_` prefix when present. Keep the direct callback key in `VIETQR_CALLBACK_SECRET`.
+
+The dispatcher sends `X-Webhook-Timestamp` and `X-Webhook-Signature` in the form `t=<timestamp>,v1=<lowercase hex>`. Auria verifies HMAC-SHA256 over `<timestamp>.<exact request body>` and requires the matching `X-Webhook-Source` and `X-Webhook-Event` headers. The same five-minute window applies. Generate a fresh signature when retrying and keep the existing transfer ID.
+
+Use **Send test** in the dispatcher to verify connectivity. A signed, valid event with `test: true` returns `200 TEST_ACCEPTED` without applying a payment. For a real event, Auria requires the configured receiving bank and account, a positive whole VND amount, and a stable `data.transaction_id` or `external_order_id`. Use a single checkout `QR` reference in `data.content` or send the saved order's exact reference. Auria also resolves punctuation-free references generated by older checkouts using the current order prefix and rejects ambiguous matches. A successful payment or retry returns `PAID` or `ALREADY_APPLIED` with the order's `paymentStatus` at verification. A retry after a refund reports the refund status and leaves it in place.
+
+Open **Admin → Finance → VietQR reconciliation** to review signed deliveries and look up an order number, transaction ID, or event ID. Auria records delivery outcomes, matching orders, amounts, bank timestamps, and transfer identifiers. The journal stores callback bodies and their SHA-256 digests so checkout can recover verified transfers that arrived before the order was saved. Signature headers remain outside the journal. When Auria marks an order paid, it writes the receipt and reconciliation record in the same transaction as the order and its sync events. Apply the callback-log migrations before deploying this version.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
@@ -126,25 +294,3 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 ### New-order email notifications
 
 Orders created through storefront checkout or the OpenAPI order endpoint send a simple admin email. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`. Set `ORDER_NOTIFICATION_EMAIL` to choose the recipient; it falls back to `SMTP_USER`. `SMTP_PREFER_IPV4=true` forces IPv4 for hosts that have unreliable IPv6 SMTP connectivity. Notification failures are logged and do not fail a completed order.
-
-## Casso bank statements
-
-Open **Admin → Finance → Casso statements** to select an existing connection or bank account and fetch a date range. Each click on **Fetch transactions** requests one statement for the selected connection. The page reads account options and previously fetched transactions from the application's PostgreSQL database.
-
-```env
-CASSO_TRANSACTIONS_APP_ID=<transactions-app-id>
-CASSO_TRANSACTIONS_APP_SECRET=<transactions-app-secret>
-CASSO_ACCOUNTS_ID=<connection-id>
-# Optional account labels and numbers to show before the first fetch
-# CASSO_ACCOUNTS='[{"connectionId":"<connection-id>","label":"Company bank","accounts":["<account-number>","<another-account-number>"]}]'
-```
-
-`CASSO_ACCOUNTS_ID` accepts multiple comma-separated IDs or a JSON array. `CASSO_ACCOUNTS` accepts multiple connection objects. Keep bank account numbers as strings. On each fetch, Auria adds the account numbers returned by Casso to the directory and preserves every account's transactions.
-
-Apply the Prisma migrations to `DATABASE_URL` and regenerate Prisma Client to enable the statement tables.
-
-Set the server-only `FINANCE_PIN` to unlock the Finance section after signing in as an admin. The unlock lasts 30 minutes. **Lock Finance** ends it early.
-
-**Admin → Finance → Bank app returns** shows redirects from `/api/checkout/bank/return`, including the destination and the order when it can be matched. Auria writes the log to PostgreSQL after sending the redirect. Apply the bank app return log migration before deploying this page.
-
-Open **Admin → Finance → VietQR reconciliation** to review signed VietQR payment callback records.
