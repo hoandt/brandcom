@@ -12,6 +12,12 @@ import { getStoreSettings } from "@/lib/store-settings";
 import { formatPrice, formatStorefrontProductName } from "@/lib/utils";
 
 const storefrontOrigin = new URL(storefrontSiteUrl).origin;
+const productVideoPosters = new Map([
+  [
+    "https://mms.vod.susercontent.com/file/api/v4/11110105/mms/vn-11110105-6vas7-msnp7d1vk4qva6.16000081788411715.mp4",
+    `${auriaEditVideoDirectory}/mieng-dan-keo-giot-nuoc-thong-hoi-reel.webp`,
+  ],
+]);
 
 function curatedReelMedia(clip: SocialVideoClip) {
   const videoUrl = normalizeReelUrl(clip.videoUrl);
@@ -101,15 +107,16 @@ export async function getProductGalleryVideos(locale: string, product: {
   if (product.cardHoverVideoUrl) videos.unshift({ url: product.cardHoverVideoUrl, title: product.name });
 
   const seen = new Set<string>();
-  return [...published, ...videos].filter(({ url }) => {
-    const directUrl = directProductVideoUrl(url);
-    if (!directUrl || seen.has(directUrl)) return false;
+  return [...published, ...videos].flatMap((video) => {
+    const directUrl = directProductVideoUrl(video.url);
+    if (!directUrl || seen.has(directUrl)) return [];
     seen.add(directUrl);
-    return true;
-  }).map((video) => ({
-    ...video,
-    id: reelId({ videoUrl: normalizeReelUrl(video.url) || video.url, socialUrl: "" }),
-  }));
+    return [{
+      ...video,
+      poster: video.poster || productVideoPosters.get(directUrl),
+      id: reelId({ videoUrl: normalizeReelUrl(video.url) || video.url, socialUrl: "" }),
+    }];
+  });
 }
 
 function localizedLink(href: string, locale: string) {

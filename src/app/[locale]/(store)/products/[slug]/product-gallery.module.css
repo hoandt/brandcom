@@ -50,11 +50,15 @@
   margin-inline-start: 0.5rem;
 }
 
-.fullWidthPlayer:fullscreen {
-  background: var(--pdp-ink);
+.desktopVideoGallery:fullscreen {
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  background: var(--pdp-ink, #000);
 }
 
-.fullWidthPlayer:fullscreen video {
+.desktopVideoGallery:fullscreen video {
   object-fit: contain;
 }
 

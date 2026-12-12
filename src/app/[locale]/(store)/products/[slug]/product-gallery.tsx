@@ -47,20 +47,51 @@ function swipeDirection(origin: { x: number; y: number }, x: number, y: number, 
   return distance < 0 ? 1 : -1;
 }
 
-function GalleryPlayer({ video, fallbackPoster, playbackSuspended, sound, mode, onOpenReel }: {
+function videoFrameSource(url: string) {
+  return url.includes("#") ? url : `${url}#t=0.001`;
+}
+
+function ReelThumbnail({ video: { url, poster }, sizes }: { video: GalleryVideo; sizes: string }) {
+  const preview = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const element = preview.current;
+    if (!element) return;
+
+    const source = videoFrameSource(url);
+    // Only fetch previews for thumbnails that scroll into view.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      if (element.getAttribute("src") !== source) element.src = source;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [url, poster]);
+
+  const className = cn("pointer-events-none object-cover", url === warmPreviewVideo && styles.warmPreview);
+  return poster ? (
+    <Image src={poster} alt="" fill unoptimized sizes={sizes} className={className} />
+  ) : (
+    <video ref={preview} aria-hidden="true" muted playsInline preload="metadata" className={cn("absolute inset-0 size-full", className)} />
+  );
+}
+
+function GalleryPlayer({ video, fallbackPoster, playbackSuspended, sound, mode, onOpenReel, onEnded, fullscreenContainer }: {
   video: GalleryVideo;
   fallbackPoster?: string;
   playbackSuspended: boolean;
   sound: VideoSound;
   mode: "desktop" | "inline";
   onOpenReel?: () => void;
+  onEnded?: () => void;
+  fullscreenContainer?: RefObject<HTMLElement | null>;
 }) {
   const t = useTranslations("ProductOffer");
   const player = useRef<HTMLVideoElement>(null);
-  const frame = useRef<HTMLDivElement>(null);
   const attemptedAutoplay = useRef(false);
+  const pausedByUser = useRef(false);
   const [failed, setFailed] = useState(false);
-  const poster = video.poster || fallbackPoster;
   const tone = video.url === warmPreviewVideo && styles.warmPreview;
   const desktop = mode === "desktop";
   const fit = desktop ? "object-cover" : "object-contain";
@@ -79,23 +110,29 @@ function GalleryPlayer({ video, fallbackPoster, playbackSuspended, sound, mode, 
       autoplayTimer = undefined;
     }
 
+    const startAutoplay = () => {
+      void element.play().catch((error: unknown) => {
+        if (!inView || document.hidden || motion.matches || pausedByUser.current) return;
+        if (!(error instanceof DOMException && error.name === "NotAllowedError") || element.muted || !element.isConnected) return;
+        element.muted = true;
+        void element.play().catch(() => undefined);
+      });
+    };
+
     const syncPlayback = () => {
       if (playbackSuspended || !inView || document.hidden) {
         cancelAutoplay();
         element.pause();
       } else if (motion.matches) {
         cancelAutoplay();
+      } else if (desktop) {
+        if (!pausedByUser.current && element.paused && !element.ended) startAutoplay();
       } else if (!attemptedAutoplay.current) {
         autoplayTimer ??= window.setTimeout(() => {
           autoplayTimer = undefined;
           if (attemptedAutoplay.current || document.hidden || motion.matches) return;
           attemptedAutoplay.current = true;
-          void element.play().catch((error: unknown) => {
-            if (!inView || document.hidden) return;
-            if (!(error instanceof DOMException && error.name === "NotAllowedError") || element.muted || !element.isConnected) return;
-            element.muted = true;
-            void element.play().catch(() => undefined);
-          });
+          startAutoplay();
         }, 3000);
       }
     };
@@ -124,17 +161,24 @@ function GalleryPlayer({ video, fallbackPoster, playbackSuspended, sound, mode, 
   function playFromInteraction() {
     const element = player.current;
     if (!element || playbackSuspended) return;
-    if (sound.preference !== "off") {
+    if (!desktop && sound.preference !== "off") {
       element.muted = false;
       sound.onPreferenceChange("on");
     }
     if (element.paused || element.ended) {
+      pausedByUser.current = false;
       attemptedAutoplay.current = true;
       void element.play().catch(() => undefined);
     }
   }
 
+  function pauseFromInteraction() {
+    pausedByUser.current = true;
+    player.current?.pause();
+  }
+
   if (failed) {
+    const poster = video.poster || fallbackPoster;
     return (
       <div data-pdp-media-swipe className="relative size-full">
         {poster && <Image src={poster} alt="" fill unoptimized sizes={imageSizes} className={cn("pointer-events-none", fit, tone)} />}
@@ -146,21 +190,26 @@ function GalleryPlayer({ video, fallbackPoster, playbackSuspended, sound, mode, 
   }
 
   return (
-    <div ref={frame} data-pdp-media-swipe className={cn("relative size-full", styles.fullWidthPlayer)}>
+    <div data-pdp-media-swipe className="relative size-full">
       <video
         ref={player}
-        src={video.url}
-        poster={poster}
+        src={video.poster ? video.url : videoFrameSource(video.url)}
+        poster={video.poster}
         aria-label={video.title}
-        muted={sound.preference === "off" || (sound.preference === null && !desktop)}
+        muted={sound.preference !== "on"}
         playsInline
         preload={playbackSuspended ? "none" : "metadata"}
         className={cn("block size-full", fit, tone)}
-        onClick={onOpenReel ?? playFromInteraction}
+        onClick={onOpenReel ?? (() => {
+          if (desktop && player.current?.paused === false) pauseFromInteraction();
+          else playFromInteraction();
+        })}
         onPlay={() => { attemptedAutoplay.current = true; }}
+        onEnded={onEnded}
         onError={() => setFailed(true)}
       />
-      <VideoPlaybackControls player={player} frame={frame} onPlay={playFromInteraction} nativeFullscreen={desktop}
+      <VideoPlaybackControls player={player} onPlay={playFromInteraction} onPause={pauseFromInteraction}
+        onPlayOverlay={onOpenReel ?? playFromInteraction} fullscreenContainer={fullscreenContainer}
         onMuteChange={(muted) => sound.onPreferenceChange(muted ? "off" : "on")} />
     </div>
   );
@@ -173,7 +222,10 @@ export function DesktopVideoGallery({ videos, fallbackPoster, playbackSuspended 
 }) {
   const t = useTranslations("ProductOffer");
   const viewportId = useId();
+  const gallery = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const viewportHeight = useRef(0);
+  const activeIndex = useRef(0);
   const drag = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const suppressVideoClick = useRef(false);
   const [index, setIndex] = useState(0);
@@ -181,11 +233,32 @@ export function DesktopVideoGallery({ videos, fallbackPoster, playbackSuspended 
   const hasNavigation = videos.length > 1;
   const navigationClass = "grid size-10 place-items-center rounded-full border border-white/35 bg-foreground/60 text-white shadow-sm hover:bg-foreground/80 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60";
 
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element || !hasNavigation) return;
+
+    const alignActiveVideo = () => {
+      const height = element.clientHeight;
+      if (height === viewportHeight.current || height === 0) return;
+      viewportHeight.current = height;
+      element.scrollTo({ top: activeIndex.current * height, behavior: "instant" });
+    };
+    alignActiveVideo();
+    const observer = new ResizeObserver(alignActiveVideo);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasNavigation]);
+
   function move(step: number) {
     const element = viewport.current;
     const next = index + step;
     if (!element || next < 0 || next >= videos.length) return;
     element.scrollTo({ top: next * element.clientHeight });
+  }
+
+  function playNext() {
+    if (playbackSuspended || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    move(1);
   }
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
@@ -207,11 +280,11 @@ export function DesktopVideoGallery({ videos, fallbackPoster, playbackSuspended 
   }
 
   return (
-    <section className={cn(styles.desktopVideoGallery, styles.mediaBorder)} aria-label={t("videoGallery")} data-pdp-video-gallery>
+    <section ref={gallery} className={cn(styles.desktopVideoGallery, styles.mediaBorder)} aria-label={t("videoGallery")} data-pdp-video-gallery>
       <div
         ref={viewport}
         id={viewportId}
-        className={cn("aspect-[9/16] w-full", hasNavigation
+        className={cn("h-full w-full", hasNavigation
           ? "snap-y snap-mandatory overflow-x-hidden overflow-y-auto focus-visible:outline-2 focus-visible:outline-primary motion-safe:scroll-smooth [scrollbar-width:none]"
           : "overflow-hidden")}
         tabIndex={hasNavigation ? 0 : undefined}
@@ -219,7 +292,11 @@ export function DesktopVideoGallery({ videos, fallbackPoster, playbackSuspended 
         aria-label={hasNavigation ? t("videoVerticalNavigation") : undefined}
         onScroll={hasNavigation ? (event) => {
           const { scrollTop, clientHeight } = event.currentTarget;
-          if (clientHeight > 0) setIndex(Math.min(videos.length - 1, Math.max(0, Math.round(scrollTop / clientHeight))));
+          if (clientHeight > 0 && clientHeight === viewportHeight.current) {
+            const next = Math.min(videos.length - 1, Math.max(0, Math.round(scrollTop / clientHeight)));
+            activeIndex.current = next;
+            setIndex(next);
+          }
         } : undefined}
         onKeyDown={hasNavigation ? (event) => {
           if (event.target !== event.currentTarget || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
@@ -236,7 +313,6 @@ export function DesktopVideoGallery({ videos, fallbackPoster, playbackSuspended 
       >
         {videos.map((video, videoIndex) => {
           const active = index === videoIndex;
-          const poster = video.poster || fallbackPoster;
           return (
             <div key={video.url} className="relative h-full w-full snap-start snap-always overflow-hidden touch-pan-y" aria-hidden={!active}>
               {active ? (
@@ -246,9 +322,11 @@ export function DesktopVideoGallery({ videos, fallbackPoster, playbackSuspended 
                   playbackSuspended={playbackSuspended}
                   sound={{ preference: soundPreference, onPreferenceChange: setSoundPreference }}
                   mode="desktop"
+                  fullscreenContainer={gallery}
+                  onEnded={videoIndex + 1 < videos.length ? playNext : undefined}
                 />
-              ) : poster && (
-                <Image src={poster} alt="" fill unoptimized sizes={imageSizes} className="pointer-events-none object-cover" />
+              ) : (
+                <ReelThumbnail video={video} sizes={imageSizes} />
               )}
             </div>
           );
@@ -435,18 +513,14 @@ function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onI
   const videoPreviews = videos.map((video, index) => ({
     index,
     key: `video:${video.url}`,
-    src: video.poster || poster,
     label: t("showVideo", { title: video.title }),
-    video: true,
-    warm: video.url === warmPreviewVideo,
+    video,
   }));
   const imagePreviews = images.map((image, index) => ({
     index: videos.length + index,
     key: `photo:${image.url}:${index}`,
     src: image.url,
     label: t("showPhoto", { index: index + 1 }),
-    video: false,
-    warm: false,
   }));
   const previews = [...videoPreviews, ...imagePreviews];
 
@@ -660,20 +734,23 @@ function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onI
                 )}
                 onClick={() => select(preview.index)}
               >
-                {preview.src && (
+                {"video" in preview ? (
+                  <>
+                    <ReelThumbnail video={preview.video} sizes="(min-width: 640px) 64px, 72px" />
+                    <span aria-hidden="true" data-pdp-reel-thumbnail-play className="pointer-events-none absolute inset-0 grid place-items-center">
+                      <span className="grid size-7 place-items-center rounded-full border border-white/40 bg-black/65 text-white shadow-sm">
+                        <Play className="ml-0.5 size-3.5 fill-current" />
+                      </span>
+                    </span>
+                  </>
+                ) : (
                   <Image
                     src={preview.src}
                     alt=""
                     fill
                     sizes="(min-width: 1024px) 76px, (min-width: 640px) 64px, 72px"
-                    unoptimized={preview.video}
-                    className={cn("object-cover", preview.warm && styles.warmPreview)}
+                    className="object-cover"
                   />
-                )}
-                {preview.video && (
-                  <span className="relative grid size-6 place-items-center rounded-full bg-background/95 text-foreground shadow-sm">
-                    <Play className="size-3 fill-current" aria-hidden="true" />
-                  </span>
                 )}
               </button>
             ))}
@@ -690,7 +767,8 @@ function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onI
         <MobilePhotoViewer images={images} name={name} index={currentImageIndex}
           onIndexChange={(photoIndex) => select(videos.length + photoIndex)} trigger={expandButton} />
       ) : canOpenFullscreen && videos.length > 0 && (
-        <ReelsModalContent locale={locale} initialReel={fullscreenReel} productScope={productScope} onReelChange={syncReel}
+        <ReelsModalContent locale={locale} initialReel={fullscreenReel}
+          initialPoster={videos.find(({ id }) => id === fullscreenReel)?.poster} productScope={productScope} onReelChange={syncReel}
           onExit={() => setFullscreenOpen(false)} finalFocus={() => expandButton.current} />
       )}
     </Dialog>
