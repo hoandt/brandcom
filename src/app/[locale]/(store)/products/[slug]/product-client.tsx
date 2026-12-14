@@ -8,9 +8,9 @@ import { useCartStore, type CartItem } from "@/stores/cart-store";
 import { useTranslations, useLocale } from "next-intl";
 import { useRouter } from "next/navigation";
 import { cn, formatPrice } from "@/lib/utils";
-import { Check, ChevronLeft, ChevronRight, ShoppingBag, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ShoppingCart, X } from "lucide-react";
 import { ProductOffersOverview } from "@/components/store/product-offers-overview";
-import { ProductDeliveryDetails, ProductExpressDeliveryPill, useProductPurchaseOffers } from "@/components/store/product-purchase-benefits";
+import { ProductDeliveryDetails, ProductExpressDeliveryPill, ProductPurchaseAssurances, useProductPurchaseOffers } from "@/components/store/product-purchase-benefits";
 import { ProductRewardPicker } from "@/components/store/product-reward-picker";
 import { ProductBogoCarousel } from "@/components/store/product-bogo-carousel";
 import { cartDiscoveryQueryOptions } from "@/lib/cart-discovery";
@@ -34,6 +34,7 @@ import { CartDrawer } from "@/components/store/cart-drawer";
 import { useCartDrawer } from "@/components/store/cart-drawer-context";
 import { DesktopPhotoPreviews, DesktopVideoGallery, ProductGallery, type GalleryVideo } from "./product-gallery";
 import { StickyMobileBar, useStickyMobilePurchase } from "./sticky-mobile-bar";
+import { QuickOrderForm } from "./quick-order-form";
 import type { ReviewPreview } from "./review-preview.server";
 import type { ReelProduct } from "@/lib/reels";
 
@@ -49,6 +50,8 @@ type Variant = {
 
 type ProductClientProps = {
   initialVariantId?: string;
+  signedIn: boolean;
+  quickOrderConfirmationId?: string;
   promotion: ProductPromotion | null;
   reviewPreview?: ReviewPreview;
   currency: string;
@@ -93,7 +96,9 @@ function getDesktopSnapshot() {
   return window.matchMedia(desktopMediaQuery).matches;
 }
 
-export function ProductClient({ product, details, promotion, currency, ratingSummary, reviewPreview, initialVariantId }: ProductClientProps) {
+export function ProductClient({
+  product, details, promotion, currency, ratingSummary, reviewPreview, initialVariantId, signedIn, quickOrderConfirmationId,
+}: ProductClientProps) {
   useEffect(() => { recordProductView(product.id); }, [product.id]);
   const locale = useLocale();
   const t = useTranslations("Product");
@@ -121,6 +126,7 @@ export function ProductClient({ product, details, promotion, currency, ratingSum
   const { source: cartSheetSource, open: openCartDrawer, close: closeCartDrawer } = useCartDrawer();
   const cartSheetOpen = cartSheetSource !== null;
   const [purchaseBenefitsOpen, setPurchaseBenefitsOpen] = useState(false);
+  const [quickOrderAddressOpen, setQuickOrderAddressOpen] = useState(false);
   const [cartSheetVariantId, setCartSheetVariantId] = useState<string>();
   const [expiredCampaignEnd, setExpiredCampaignEnd] = useState<string>();
   const purchaseButtonRef = useRef<HTMLButtonElement>(null);
@@ -140,8 +146,10 @@ export function ProductClient({ product, details, promotion, currency, ratingSum
   const getCartQuantity = (id: string) => items.find((item) => item.variantId === id)?.quantity ?? 0;
   const chosenOffer = offers.find((offer) => offer.id === chosenVariantId);
   const firstAvailableOffer = offers.find((offer) => offer.stock > 0) ?? offers[0];
-  const selectedSize = (chosenOffer ?? firstAvailableOffer)?.size;
-  const sizeOffers = offers.filter((offer) => offer.size === selectedSize && offer.stock > 0);
+  const activeBaseOffer = chosenOffer ?? firstAvailableOffer;
+  const selectedSize = activeBaseOffer?.size;
+  const selectedColor = activeBaseOffer?.color;
+  const sizeOffers = offers.filter((offer) => offer.size === selectedSize && offer.color === selectedColor && offer.stock > 0);
   const [lowestUnitPrice, nextLowestUnitPrice] = sizeOffers
     .filter((offer) => offer.perPair !== null)
     .sort((a, b) => (a.perPair ?? Infinity) - (b.perPair ?? Infinity));
@@ -150,7 +158,7 @@ export function ProductClient({ product, details, promotion, currency, ratingSum
     && lowestUnitPrice.perPair < nextLowestUnitPrice.perPair
     ? lowestUnitPrice : undefined;
   const suggestedBundle = sizeOffers.find((offer) => offer.pairCount === 2 && (offer.savings > 0 || offer.size !== null));
-  const preferredOffer = activePromotion?.defaultVariant === "best-value" ? bestBundleVariant : suggestedBundle;
+  const preferredOffer = bestBundleVariant ?? suggestedBundle;
   const selectedVariant = chosenOffer ?? preferredOffer ?? firstAvailableOffer;
   const purchaseOffers = useProductPurchaseOffers(product.id, selectedVariant?.id);
   const cartQuantity = selectedVariant ? getCartQuantity(selectedVariant.id) : 0;
@@ -366,7 +374,7 @@ export function ProductClient({ product, details, promotion, currency, ratingSum
   ] as const;
   const hasVideo = product.videos.length > 0;
   const desktopWithVideo = isDesktop && hasVideo;
-  const playbackSuspended = lightboxOpen || cartSheetOpen || purchaseBenefitsOpen;
+  const playbackSuspended = lightboxOpen || cartSheetOpen || purchaseBenefitsOpen || quickOrderAddressOpen;
 
   function openPhoto(index: number) {
     setLightboxIdx(index);
@@ -389,10 +397,71 @@ export function ProductClient({ product, details, promotion, currency, ratingSum
     </div>
   );
 
+  const offerDetails = (
+    <>
+      {!isOutOfStock && purchaseOffers.offers.isPending && (
+        <div role="status" className="flex min-h-9 justify-between gap-2 border-t border-border px-1 py-2 motion-safe:animate-pulse">
+          <span className="sr-only">{tBenefits("loadingOffers")}</span>
+          <span aria-hidden="true" className="h-4 w-20 rounded bg-muted" />
+          <span aria-hidden="true" className="h-5 w-28 rounded bg-muted" />
+        </div>
+      )}
+      {!isOutOfStock && purchaseOffers.offers.isError && (
+        <div role="status" className={cn(palette.promotionCard, palette.promotionRow, "flex-wrap justify-between gap-2 text-xs text-muted-foreground")}>
+          <p className="m-0">{tBenefits("offersUnavailable")}</p>
+          <Button variant="outline" size="xs" onClick={() => void purchaseOffers.offers.refetch()} disabled={purchaseOffers.offers.isFetching}>
+            {tBenefits("retry")}
+          </Button>
+        </div>
+      )}
+      {showOffersOverview && (
+        <ProductOffersOverview
+          currency={currency}
+          cartSubtotal={cartSubtotal}
+          productInCart={productInCart}
+          selection={selectedVariant && selectedVariant.stock > cartQuantity ? {
+            price: selectedVariant.price,
+            isBundle: (selectedVariant.pairCount ?? 0) > 1,
+          } : undefined}
+          coupons={purchaseOffers.coupons}
+          bundle={overviewBundle ? {
+            ...overviewBundle,
+            select: () => selectVariant(overviewBundle.id),
+          } : undefined}
+          cue={activePromotion.purchaseCue}
+          countdown={linkedOffer ? { code: linkedOffer.code, endsAt: linkedOffer.endsAt, onExpire: setExpiredCampaignEnd } : undefined}
+        />
+      )}
+    </>
+  );
+  const deliveryDetails = {
+    express: expressShipping,
+    returnPolicy: activePromotion?.returnPolicy,
+    onShowPolicy: () => {
+      if (shippingDetailsRef.current) shippingDetailsRef.current.open = true;
+    },
+    open: purchaseBenefitsOpen,
+    onOpenChange: setPurchaseBenefitsOpen,
+  };
+  const cartAction = (
+    <Button
+      ref={purchaseButtonRef}
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={handlePurchase}
+      disabled={purchaseDisabled}
+      className="h-auto min-h-11 w-full gap-2 rounded-xl border-primary px-3 py-2 text-center text-sm font-semibold tracking-normal"
+    >
+      <ShoppingCart className="size-4 shrink-0" aria-hidden="true" />
+      {purchaseLabel}
+    </Button>
+  );
+
   const buyBox = (
     <div className={cn(
       palette.buyBox,
-      "flex min-w-0 flex-col max-lg:storefront-blush-gradient",
+      "flex min-w-0 flex-col max-lg:bg-[#FAF0EE]",
       desktopWithVideo ? "gap-3 py-3" : "gap-3 p-3 sm:p-4 lg:gap-4",
     )} data-pdp-buy-box>
       <div className="flex min-w-0 flex-col gap-2 lg:gap-2.5">
@@ -426,7 +495,7 @@ export function ProductClient({ product, details, promotion, currency, ratingSum
         ) : activePromotion?.intro && <p className="m-0 mt-1 border-t border-border pt-3 text-sm text-muted-foreground">{activePromotion.intro}</p>}
       </div>
 
-      <div id="product-purchase" className={cn("flex scroll-mt-32 flex-col gap-2", desktopWithVideo ? "lg:gap-2.5" : "lg:gap-3")}>
+      <div id="product-purchase" className="flex scroll-mt-32 flex-col gap-3">
         {lowStockNote && (
           <p className="flex items-center gap-1.5 text-xs text-[#8A243B]">
             <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
@@ -447,62 +516,21 @@ export function ProductClient({ product, details, promotion, currency, ratingSum
           />
         )}
         {offers.length === 1 && <p className="text-sm text-muted-foreground">{offers[0].name}</p>}
-        <Button
-          ref={purchaseButtonRef}
-          type="button"
-          onClick={handlePurchase}
-          disabled={purchaseDisabled}
-          className={cn(
-            palette.purchaseButton,
-            "h-auto min-h-12 w-full gap-2 rounded-lg px-4 py-2.5 text-center text-sm leading-snug font-semibold tracking-normal whitespace-normal focus-visible:ring-primary",
-          )}
-        >
-          <ShoppingBag className="size-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
-          {purchaseText}
-        </Button>
-        {!isOutOfStock && purchaseOffers.offers.isPending && (
-          <div role="status" className={cn(palette.promotionCard, palette.promotionRow, "justify-between gap-4 motion-safe:animate-pulse")}>
-            <span className="sr-only">{tBenefits("loadingOffers")}</span>
-            <span aria-hidden="true" className="h-4 w-20 rounded bg-muted" />
-            <span aria-hidden="true" className="h-5 w-28 rounded bg-muted" />
-          </div>
-        )}
-        {!isOutOfStock && purchaseOffers.offers.isError && (
-          <div role="status" className={cn(palette.promotionCard, palette.promotionRow, "flex-wrap justify-between gap-2 text-xs text-muted-foreground")}>
-            <p className="m-0">{tBenefits("offersUnavailable")}</p>
-            <Button variant="outline" size="xs" onClick={() => void purchaseOffers.offers.refetch()} disabled={purchaseOffers.offers.isFetching}>
-              {tBenefits("retry")}
-            </Button>
-          </div>
-        )}
-        {(showOffersOverview || qrSavings > 0) && (
-          <ProductOffersOverview
-            qrDiscount={qrSavings > 0 ? formatPrice(-qrSavings, locale, currency) : undefined}
+        {selectedVariant ? (
+          <QuickOrderForm
+            item={createCartItem(selectedVariant)}
+            productSlug={product.slug}
+            stock={selectedVariant.stock}
             currency={currency}
-            cartSubtotal={cartSubtotal}
-            productInCart={productInCart}
-            selection={selectedVariant && selectedVariant.stock > cartQuantity ? {
-              price: selectedVariant.price,
-              isBundle: (selectedVariant.pairCount ?? 0) > 1,
-            } : undefined}
-            coupons={showOffersOverview ? purchaseOffers.coupons : undefined}
-            bundle={overviewBundle ? {
-              ...overviewBundle,
-              select: () => selectVariant(overviewBundle.id),
-            } : undefined}
-            cue={showOffersOverview ? activePromotion?.purchaseCue : undefined}
-            countdown={showOffersOverview && linkedOffer ? { code: linkedOffer.code, endsAt: linkedOffer.endsAt, onExpire: setExpiredCampaignEnd } : undefined}
+            signedIn={signedIn}
+            confirmationId={quickOrderConfirmationId}
+            cartAction={cartAction}
+            offerDetails={offerDetails}
+            deliveryDetails={deliveryDetails}
+            addressOpen={quickOrderAddressOpen}
+            onAddressOpenChange={setQuickOrderAddressOpen}
           />
-        )}
-        <ProductDeliveryDetails
-          express={expressShipping}
-          returnPolicy={activePromotion?.returnPolicy}
-          onShowPolicy={() => {
-            if (shippingDetailsRef.current) shippingDetailsRef.current.open = true;
-          }}
-          open={purchaseBenefitsOpen}
-          onOpenChange={setPurchaseBenefitsOpen}
-        />
+        ) : <>{cartAction}{offerDetails}<ProductDeliveryDetails {...deliveryDetails} /><ProductPurchaseAssurances {...deliveryDetails} /></>}
         {selectedVariant && purchaseOffers.bogoOffer && !isOutOfStock && (
           <ProductBogoCarousel key={`${purchaseOffers.bogoOffer.id}:${selectedVariant.id}`}
             offerId={purchaseOffers.bogoOffer.id} code={purchaseOffers.bogoOffer.code} endsAt={purchaseOffers.bogoOffer.endsAt}
@@ -588,7 +616,7 @@ export function ProductClient({ product, details, promotion, currency, ratingSum
         </div>
       </div>
 
-      {showMobilePurchase && selectedVariant && !cartSheetOpen && !lightboxOpen && !purchaseBenefitsOpen && (
+      {showMobilePurchase && selectedVariant && !playbackSuspended && (
         <StickyMobileBar
           selection={selectedVariant.pairCount
             ? tOffer("bundleQuantity", { count: selectedVariant.pairCount }) : selectedVariant.name}

@@ -46,7 +46,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
 
     const casso = await reconcileCassoOrderPayment(order).catch(() => {
       checkFailed = true;
-      console.error("[VIETQR_CHECK] Could not reconcile the saved Casso statement");
+      console.error("[VIETQR_CHECK] Could not reconcile saved Casso transfers");
       return null;
     });
     if (casso) {

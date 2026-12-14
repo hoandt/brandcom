@@ -1,32 +1,20 @@
 import type { ReelSizeGuideEntry, ReelVariant } from "./reels";
+import {
+  compareSizes as compareSharedSizes,
+  extractConsistentVariantAxes,
+  getColorSwatch,
+  normalizeOptionKey,
+} from "./variant-attributes";
 
-const tones: Record<string, string> = {
-  da: "#c99576", nude: "#c99576", "da sang": "#eac6a8", "light nude": "#eac6a8",
-  "da tu nhien": "#bd896c", "natural nude": "#bd896c", kem: "#ebd8c1", cream: "#ebd8c1",
-  trong: "#f6eee4", "trong suot": "#f6eee4", clear: "#f6eee4", transparent: "#f6eee4",
-  den: "#252426", black: "#252426", trang: "#f5f2ed", white: "#f5f2ed",
-  nau: "#926752", brown: "#926752", beige: "#dcbc9c",
-};
-const clothingSizes = ["xxs", "xs", "s", "m", "l", "xl", "xxl", "xxxl"];
 const sizePattern = "(?:cup\\s+)?(?:xxxs|xxxl|xxl|xxs|xl|xs|[a-gslm])";
 const packPattern = /^(\d+)\s*(?:cap|pairs?|pcs?)$/;
 
 export function normalizeOption(value: string) {
-  return value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d").trim().replace(/\s+/g, " ");
+  return normalizeOptionKey(value);
 }
 
 function normalizeSize(value: string) {
   return normalizeOption(value).replace(/^cup\s+/, "");
-}
-
-function compareSizes(a: string, b: string) {
-  const first = normalizeSize(a);
-  const second = normalizeSize(b);
-  const rank = (size: string) => {
-    const index = clothingSizes.indexOf(size);
-    return index === -1 ? size.charCodeAt(0) + clothingSizes.length : index;
-  };
-  return rank(first) - rank(second);
 }
 
 function packCount(value: string) {
@@ -34,26 +22,52 @@ function packCount(value: string) {
 }
 
 export function getReelVariantOptions(variants: ReelVariant[]) {
-  const labels = variants.map(({ name }) => name.split(/\/|\s+-\s+/).map((value) => value.trim()));
-  const columns = labels[0]?.length ?? 0;
-  const fallback = {
+  const { parsed, isConsistent } = extractConsistentVariantAxes(variants);
+  if (isConsistent) {
+    const groups: { kind: "tone" | "size" | "pack"; values: string[] }[] = [];
+    const hasColor = parsed[0].color !== null;
+    const hasSize = parsed[0].size !== null;
+    const hasPack = parsed[0].pairCount !== null;
+
+    if (hasColor) {
+      groups.push({
+        kind: "tone",
+        values: [...new Set(parsed.map((item) => item.color!))],
+      });
+    }
+    if (hasSize) {
+      groups.push({
+        kind: "size",
+        values: [...new Set(parsed.map((item) => item.size!))].sort(compareSharedSizes),
+      });
+    }
+    if (hasPack) {
+      const counts = [...new Set(parsed.map((item) => item.pairCount!))].sort((a, b) => a - b);
+      groups.push({
+        kind: "pack",
+        values: counts.map((count) => `${count} cặp`),
+      });
+    }
+
+    if (groups.length > 0) {
+      return {
+        variants: variants.map((variant, index) => {
+          const item = parsed[index];
+          const options: string[] = [];
+          if (hasColor) options.push(item.color!);
+          if (hasSize) options.push(item.size!);
+          if (hasPack) options.push(`${item.pairCount!} cặp`);
+          return { ...variant, options };
+        }),
+        groups,
+      };
+    }
+  }
+
+  return {
     variants: variants.map((variant) => ({ ...variant, options: [variant.name.trim()] })),
     groups: [{ kind: "variant" as const, values: [...new Set(variants.map(({ name }) => name.trim()))] }],
   };
-  if (!columns || labels.some((options) => options.length !== columns || options.includes(""))) return fallback;
-
-  const groups = Array.from({ length: columns }, (_, index) => {
-    const values = [...new Set(labels.map((options) => options[index]))];
-    const normalized = values.map(normalizeOption);
-    if (normalized.every((value) => Object.hasOwn(tones, value.replace(/^mau /, "")))) return { kind: "tone" as const, values };
-    if (normalized.every((value) => /^(?:xxs|xs|s|m|l|xl|xxl|xxxl|(?:cup )?[a-g])$/.test(value))) return { kind: "size" as const, values: values.sort(compareSizes) };
-    if (normalized.every((value) => packPattern.test(value))) return { kind: "pack" as const, values: values.sort((a, b) => packCount(a) - packCount(b)) };
-    return { kind: "variant" as const, values };
-  });
-  if ((columns > 1 && groups.some(({ kind }) => kind === "variant")) ||
-    new Set(labels.map((options) => JSON.stringify(options.map(normalizeOption)))).size !== variants.length) return fallback;
-
-  return { variants: variants.map((variant, index) => ({ ...variant, options: labels[index] })), groups };
 }
 
 export function getReelPackSavings<T extends ReelVariant & { options: string[] }>(
@@ -102,9 +116,9 @@ export function getReelSizeGuide(copy: (string | null)[], variants: ReelVariant[
       }
     }
   }
-  return [...entries.values()].sort((a, b) => compareSizes(a.size, b.size));
+  return [...entries.values()].sort((a, b) => compareSharedSizes(a.size, b.size));
 }
 
 export function getReelSwatch(value: string) {
-  return tones[normalizeOption(value).replace(/^mau /, "")];
+  return getColorSwatch(value);
 }

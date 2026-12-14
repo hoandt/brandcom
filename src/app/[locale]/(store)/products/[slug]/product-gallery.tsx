@@ -365,11 +365,17 @@ export function DesktopPhotoPreviews({ photos, onZoom }: {
           <button
             key={index}
             type="button"
-            className={cn(mediaFrame, styles.mediaBorder, zoomFocus, "bg-muted hover:brightness-95")}
+            className={cn(
+              mediaFrame,
+              zoomFocus,
+              "rounded-[10px] border border-primary/15 bg-white p-1.5 shadow-[0_2px_10px_-4px_rgba(44,24,34,0.16)] transition-all hover:border-primary/35",
+            )}
             aria-label={t("zoomPhoto", { index: index + 1 })}
             onClick={() => onZoom(index)}
           >
-            <Image src={url} alt="" fill sizes="256px" className="object-cover object-top" />
+            <span className="relative block h-full w-full overflow-hidden rounded-[6px] bg-white">
+              <Image src={url} alt="" fill sizes="256px" className="object-cover object-top transition-transform duration-200 hover:scale-[1.02]" />
+            </span>
           </button>
         ))}
       </div>

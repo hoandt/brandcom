@@ -28,37 +28,39 @@ export default async function AccountLayout({
   }
 
   return (
-    <div className="container mx-auto max-w-6xl px-4 py-4 md:py-8">
-      <div className="flex flex-col gap-4 md:gap-5">
-        {/* User Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/75 bg-card sm:bg-transparent p-3 sm:p-0 rounded-xl sm:rounded-none shadow-none">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-base uppercase overflow-hidden shrink-0 border border-primary/20">
-              {session.user.image ? (
-                <img src={session.user.image} alt={session.user.name || "User"} className="w-full h-full object-cover" />
-              ) : (
-                session.user.name?.charAt(0) || "U"
-              )}
-            </div>
-            <div>
-              <div className="font-bold text-base truncate max-w-[200px]">{session.user.name}</div>
-              <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                {session.user.email}
+    <div className="min-h-[65dvh] bg-muted/75">
+      <div className="container mx-auto max-w-6xl px-4 py-4 md:py-8">
+        <div className="flex flex-col gap-4 md:gap-5">
+          {/* User Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/75 bg-card sm:bg-transparent p-3 sm:p-0 rounded-xl sm:rounded-none shadow-none">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-base uppercase overflow-hidden shrink-0 border border-primary/20">
+                {session.user.image ? (
+                  <img src={session.user.image} alt={session.user.name || "User"} className="w-full h-full object-cover" />
+                ) : (
+                  session.user.name?.charAt(0) || "U"
+                )}
+              </div>
+              <div>
+                <div className="font-bold text-base truncate max-w-[200px]">{session.user.name}</div>
+                <div className="text-[11px] text-muted-foreground flex items-center gap-1">
+                  {session.user.email}
+                </div>
               </div>
             </div>
+            <div className="flex items-center gap-3 self-end sm:self-center">
+              <AccountSignOutButton label={t("signOut")} callbackUrl={`/${locale}`} />
+            </div>
           </div>
-          <div className="flex items-center gap-3 self-end sm:self-center">
-            <AccountSignOutButton label={t("signOut")} callbackUrl={`/${locale}`} />
-          </div>
+
+          {/* Horizontal Navigation Tabs */}
+          <AccountNav locale={locale} translations={translations} />
+
+          {/* Main Content */}
+          <main className="min-w-0">
+            {children}
+          </main>
         </div>
-
-        {/* Horizontal Navigation Tabs */}
-        <AccountNav locale={locale} translations={translations} />
-
-        {/* Main Content */}
-        <main className="min-w-0">
-          {children}
-        </main>
       </div>
     </div>
   )

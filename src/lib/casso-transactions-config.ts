@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { usesSharedBalanceHookDirectory } from "@/lib/casso-balance-hook-config";
 import type { CassoBankAccount, CassoConnection } from "@/lib/casso-transactions";
 
 export const cassoConnectionId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -32,9 +33,10 @@ const connection = z.object({
 // CASSO_ACCOUNTS is a JSON array of connections. CASSO_ACCOUNTS_ID accepts a
 // single ID, a JSON array of IDs, or IDs separated by commas or whitespace.
 export function configuredCassoConnections(env: Record<string, string | undefined> = process.env): CassoConnection[] {
-  const rawIds = env.CASSO_ACCOUNTS_ID?.trim();
+  const shared = !usesSharedBalanceHookDirectory(env);
+  const rawIds = (env.CASSO_TRANSACTIONS_ACCOUNTS_ID?.trim() || (shared ? env.CASSO_ACCOUNTS_ID?.trim() : undefined));
   const ids = rawIds ? z.array(cassoConnectionId).parse(rawIds.startsWith("[") ? JSON.parse(rawIds) : rawIds.split(/[\s,]+/).filter(Boolean)) : [];
-  const metadata = env.CASSO_ACCOUNTS?.trim();
+  const metadata = (env.CASSO_TRANSACTIONS_ACCOUNTS?.trim() || (shared ? env.CASSO_ACCOUNTS?.trim() : undefined));
   const entries = metadata ? z.array(z.union([
     connection,
     cassoConnectionId.transform((id): CassoConnection => ({ id, accounts: [] })),

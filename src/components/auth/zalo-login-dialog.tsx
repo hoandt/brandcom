@@ -22,12 +22,13 @@ import {
 } from "@/app/actions/zalo-auth";
 import { PhonePasswordLoginForm } from "@/components/auth/phone-password-login-form";
 import { OtpCodeInput } from "@/components/auth/otp-code-input";
-import { isValidVietnamesePhone } from "@/lib/auth/phone-otp";
+import { formatVietnamesePhone, isValidVietnamesePhone } from "@/lib/auth/phone-otp";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -38,6 +39,7 @@ type ZaloLoginDialogProps = {
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void | Promise<void>;
   showPasswordLogin?: boolean;
+  orderConfirmation?: { phone: string };
 };
 
 type SendOtpResponse = {
@@ -63,11 +65,14 @@ export function ZaloLoginDialog({
   onOpenChange,
   onSuccess,
   showPasswordLogin = false,
+  orderConfirmation,
 }: ZaloLoginDialogProps) {
   const t = useTranslations("ZaloLogin");
   const loginT = useTranslations("Login");
-  const [step, setStep] = useState<"phone" | "otp" | "password">("phone");
-  const [phone, setPhone] = useState("");
+  const initialPhone = orderConfirmation?.phone ?? "";
+  const sendOnOpen = Boolean(orderConfirmation && isValidVietnamesePhone(initialPhone));
+  const [step, setStep] = useState<"phone" | "otp" | "password">(sendOnOpen ? "otp" : "phone");
+  const [phone, setPhone] = useState(initialPhone);
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -76,6 +81,7 @@ export function ZaloLoginDialog({
   const [loginMode, setLoginMode] = useState<"zalo" | "password">("zalo");
   const [resendSeconds, setResendSeconds] = useState(0);
   const pendingAuthCompleteRef = useRef(false);
+  const sentOnOpen = useRef(false);
   const isPhoneValid = isValidVietnamesePhone(phone);
 
   const finishLogin = async () => {
@@ -102,8 +108,8 @@ export function ZaloLoginDialog({
 
   useEffect(() => {
     if (open) return;
-    setStep("phone");
-    setPhone("");
+    setStep(sendOnOpen ? "otp" : "phone");
+    setPhone(initialPhone);
     setOtp("");
     setPassword("");
     setConfirmPassword("");
@@ -112,14 +118,15 @@ export function ZaloLoginDialog({
     setLoginMode("zalo");
     setResendSeconds(0);
     pendingAuthCompleteRef.current = false;
-  }, [open]);
+    sentOnOpen.current = false;
+  }, [initialPhone, open, sendOnOpen]);
 
   const sendOtpMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (requestedPhone: string) => {
       const response = await fetch("/api/auth/zalo/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify({ phone: requestedPhone }),
       });
       const result = (await response.json()) as SendOtpResponse;
 
@@ -138,6 +145,13 @@ export function ZaloLoginDialog({
     },
   });
 
+  const sendOtp = sendOtpMutation.mutate;
+  useEffect(() => {
+    if (!open || !sendOnOpen || sentOnOpen.current) return;
+    sentOnOpen.current = true;
+    sendOtp(initialPhone);
+  }, [initialPhone, open, sendOnOpen, sendOtp]);
+
   const verifyOtpMutation = useMutation({
     mutationFn: async () => {
       const result = await signInWithZaloOtp(phone, otp);
@@ -149,7 +163,7 @@ export function ZaloLoginDialog({
       return result;
     },
     onSuccess: async (result) => {
-      if (result.needsPasswordSetup) {
+      if (result.needsPasswordSetup && !orderConfirmation) {
         pendingAuthCompleteRef.current = true;
         setPassword("");
         setConfirmPassword("");
@@ -197,19 +211,22 @@ export function ZaloLoginDialog({
       ? t(`errors.${errorCode}`)
       : t("errors.UNKNOWN")
     : null;
+  const canVerifyOtp =
+    otp.length === 6 && sendOtpMutation.isSuccess && !verifyOtpMutation.isPending;
 
   const submitPhone = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!isPhoneValid) return;
+    if (!isPhoneValid || sendOtpMutation.isPending) return;
     setStep("otp");
     setOtp("");
     sendOtpMutation.reset();
     verifyOtpMutation.reset();
-    sendOtpMutation.mutate();
+    sendOtp(phone);
   };
 
   const submitOtp = (event: React.FormEvent) => {
     event.preventDefault();
+    if (!canVerifyOtp) return;
     verifyOtpMutation.mutate();
   };
 
@@ -219,10 +236,26 @@ export function ZaloLoginDialog({
   };
 
   const resendOtp = () => {
-    if (resendSeconds > 0 || sendOtpMutation.isPending) return;
+    if (resendSeconds > 0 || sendOtpMutation.isPending || verifyOtpMutation.isPending) return;
+    setOtp("");
     sendOtpMutation.reset();
-    sendOtpMutation.mutate();
+    verifyOtpMutation.reset();
+    sendOtp(phone);
   };
+
+  const changeOtpPhone = () => {
+    setStep("phone");
+    setOtp("");
+    sendOtpMutation.reset();
+    verifyOtpMutation.reset();
+  };
+
+  const isOtpStep = loginMode === "zalo" && step === "otp";
+  const compactDialog = isOtpStep || Boolean(orderConfirmation);
+  const isSendingOtp = isOtpStep && (sendOtpMutation.isPending || sendOtpMutation.isIdle);
+  const otpDescription = isSendingOtp ? "otpSending" : sendOtpMutation.isSuccess ? "otpDescription" : "otpDestination";
+  const displayPhone = formatVietnamesePhone(phone.replace(/\D/g, ""));
+  const maskedPhone = `${displayPhone.slice(0, 3)}•••${displayPhone.slice(-4)}`;
 
   return (
     <Dialog
@@ -233,69 +266,78 @@ export function ZaloLoginDialog({
         className="max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-[420px] gap-0 overflow-y-auto rounded-2xl border border-border/75 bg-white p-0 shadow-2xl ring-0"
         showCloseButton={false}
       >
-        <div className="flex items-center justify-between border-b border-border/60 px-5 py-3.5">
-          {loginMode === "password" ? (
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMode("zalo");
-                setStep("phone");
-              }}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background text-foreground/75 transition-colors hover:bg-muted hover:text-foreground"
-              aria-label={t("zaloAlternative")}
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-          ) : step === "otp" ? (
-            <button
-              type="button"
-              onClick={() => {
-                setStep("phone");
-                setOtp("");
-                verifyOtpMutation.reset();
-              }}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background text-foreground/75 transition-colors hover:bg-muted hover:text-foreground"
-              aria-label={t("changePhone")}
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-          ) : (
-            <div className="h-9 w-9" />
-          )}
-
-          <div className="flex items-center gap-2 text-primary">
-            <MessageCircleMore className="h-5 w-5" />
-            <span className="text-xs font-bold uppercase tracking-[0.14em]">
-              {t("brand")}
-            </span>
-          </div>
-
-          <DialogClose className="flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background text-foreground/75 transition-colors hover:bg-muted hover:text-foreground">
-            <X className="h-4 w-4" />
+        {compactDialog ? (
+          <DialogClose className="absolute top-2 right-2 grid size-10 place-items-center rounded-sm text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+            <X className="size-5" aria-hidden="true" />
             <span className="sr-only">{t("close")}</span>
           </DialogClose>
-        </div>
+        ) : (
+          <div className="flex items-center justify-between border-b border-border/60 px-5 py-3.5">
+            {loginMode === "password" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode("zalo");
+                  setStep("phone");
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background text-foreground/75 transition-colors hover:bg-muted hover:text-foreground"
+                aria-label={t("zaloAlternative")}
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            ) : (
+              <div className="h-9 w-9" />
+            )}
 
-        <div className="p-6">
-          <DialogHeader className="mb-5 text-center">
-            <div className="mx-auto mb-1.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/15 bg-primary/[0.06] text-primary">
-              {loginMode === "password" || step === "password" ? (
-                <KeyRound className="h-5 w-5" />
-              ) : step === "phone" ? (
-                <Phone className="h-5 w-5" />
-              ) : (
-                <ShieldCheck className="h-5 w-5" />
-              )}
+            <div className="flex items-center gap-2 text-primary">
+              <MessageCircleMore className="h-5 w-5" />
+              <span className="text-xs font-bold uppercase tracking-[0.14em]">
+                {t("brand")}
+              </span>
             </div>
-            <DialogTitle className="text-xl font-bold leading-tight">
+
+            <DialogClose className="flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background text-foreground/75 transition-colors hover:bg-muted hover:text-foreground">
+              <X className="h-4 w-4" />
+              <span className="sr-only">{t("close")}</span>
+            </DialogClose>
+          </div>
+        )}
+
+        <div className={compactDialog ? "px-4 pt-5 pb-3 sm:px-5" : "p-6"}>
+          <DialogHeader className={compactDialog ? "mb-3 gap-1.5" : "mb-5 text-center"}>
+            {!compactDialog && (
+              <div className="mx-auto mb-1.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/15 bg-primary/[0.06] text-primary">
+                {loginMode === "password" || step === "password" ? <KeyRound className="h-5 w-5" /> : <Phone className="h-5 w-5" />}
+              </div>
+            )}
+            <DialogTitle className={compactDialog ? "m-0 pr-9 font-sans text-xl leading-tight font-bold" : "text-xl font-bold leading-tight"}>
               {loginMode === "password"
                 ? t("passwordAlternative")
                 : step === "phone"
-                  ? t("title")
+                  ? t(orderConfirmation ? "phoneLabel" : "title")
                   : step === "otp"
                     ? t("otpTitle")
                     : t("passwordTitle")}
             </DialogTitle>
+            {isOtpStep && (
+              <DialogDescription aria-live="polite">
+                {t.rich(otpDescription, {
+                  number: maskedPhone,
+                  phone: (number) => isSendingOtp ? (
+                    <span className="font-medium whitespace-nowrap text-foreground tabular-nums">{number}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={changeOtpPhone}
+                      disabled={verifyOtpMutation.isPending}
+                      className="rounded-sm font-medium whitespace-nowrap text-primary tabular-nums underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary disabled:text-muted-foreground disabled:no-underline"
+                    >
+                      {number}<span className="sr-only"> {t("changePhone")}</span>
+                    </button>
+                  ),
+                })}
+              </DialogDescription>
+            )}
             {loginMode === "zalo" && step === "password" && (
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {t("passwordDescription")}
@@ -323,7 +365,7 @@ export function ZaloLoginDialog({
             <div>
               <form onSubmit={submitPhone} className="space-y-3">
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-bold uppercase tracking-[0.08em] text-foreground/70">
+                  <span className={orderConfirmation ? "sr-only" : "text-xs font-bold uppercase tracking-[0.08em] text-foreground/70"}>
                     {t("phoneLabel")}
                   </span>
                   <Input
@@ -343,7 +385,7 @@ export function ZaloLoginDialog({
                 </label>
 
                 {errorMessage && (
-                  <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive">
+                  <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive">
                     {errorMessage}
                   </p>
                 )}
@@ -363,10 +405,12 @@ export function ZaloLoginDialog({
                   )}
                 </Button>
 
-                <p className="flex items-start justify-center gap-1.5 pt-0.5 text-center text-xs leading-relaxed text-muted-foreground">
-                  <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70" />
-                  <span>{t("securityNote")}</span>
-                </p>
+                {!orderConfirmation && (
+                  <p className="flex items-start justify-center gap-1.5 pt-0.5 text-center text-xs leading-relaxed text-muted-foreground">
+                    <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70" />
+                    <span>{t("securityNote")}</span>
+                  </p>
+                )}
               </form>
 
               {showPasswordLogin && (
@@ -383,82 +427,48 @@ export function ZaloLoginDialog({
             </div>
           ) : step === "otp" ? (
             <form onSubmit={submitOtp} className="space-y-3">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-bold uppercase tracking-[0.08em] text-foreground/70">
-                  {t("otpLabel")}
-                </span>
-                <OtpCodeInput
-                  value={otp}
-                  onChange={(value) => {
-                    setOtp(value);
-                    verifyOtpMutation.reset();
-                  }}
-                  label={t("otpLabel")}
-                  invalid={Boolean(errorMessage)}
-                  disabled={
-                    verifyOtpMutation.isPending ||
-                    sendOtpMutation.isPending ||
-                    sendOtpMutation.isError
-                  }
-                />
-              </label>
-
-              {sendOtpMutation.isPending && (
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                  {t("sending")}
-                </p>
-              )}
+              <OtpCodeInput
+                value={otp}
+                onChange={(value) => {
+                  setOtp(value);
+                  verifyOtpMutation.reset();
+                }}
+                label={t("otpLabel")}
+                placeholder={t("otpPlaceholder")}
+                invalid={verifyOtpMutation.isError}
+                disabled={verifyOtpMutation.isPending || sendOtpMutation.isError}
+              />
 
               {errorMessage && (
-                <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive">
+                <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive">
                   {errorMessage}
                 </p>
               )}
 
               <Button
                 type="submit"
-                className="h-12 w-full rounded-lg font-semibold"
-                disabled={
-                  verifyOtpMutation.isPending ||
-                  sendOtpMutation.isPending ||
-                  sendOtpMutation.isError ||
-                  otp.length !== 6
-                }
+                className="h-12 w-full rounded-sm font-semibold"
+                disabled={!canVerifyOtp}
               >
                 {verifyOtpMutation.isPending ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     {t("verifying")}
                   </>
-                ) : (
-                  <>
-                    <Check className="mr-2 h-4 w-4" />
-                    {t("verify")}
-                  </>
-                )}
+                ) : t(orderConfirmation ? "verifyOrder" : "verify")}
               </Button>
 
-              <p className="flex items-start justify-center gap-1.5 pt-0.5 text-center text-xs leading-relaxed text-muted-foreground">
-                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70" />
-                <span>{t("securityNote")}</span>
-              </p>
-
-              <button
-                type="button"
-                onClick={resendOtp}
-                disabled={
-                  (resendSeconds > 0 && !sendOtpMutation.isError) ||
-                  sendOtpMutation.isPending
-                }
-                className="w-full py-2 text-xs font-semibold text-primary disabled:text-muted-foreground"
-              >
-                {sendOtpMutation.isPending
-                  ? t("sending")
-                  : resendSeconds > 0 && !sendOtpMutation.isError
-                    ? t("resendIn", { seconds: resendSeconds })
-                    : t("resend")}
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-x-1 text-sm text-muted-foreground">
+                {resendSeconds === 0 && !isSendingOtp && <span>{t("resendPrompt")}</span>}
+                <button
+                  type="button"
+                  onClick={resendOtp}
+                  disabled={resendSeconds > 0 || isSendingOtp || verifyOtpMutation.isPending}
+                  className="min-h-9 rounded-sm font-semibold text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary disabled:text-muted-foreground disabled:no-underline"
+                >
+                  {resendSeconds > 0 ? t("resendIn", { seconds: resendSeconds }) : t("resend")}
+                </button>
+              </div>
             </form>
           ) : (
             <form onSubmit={submitInitialPassword} className="space-y-3">

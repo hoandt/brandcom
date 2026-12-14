@@ -7,20 +7,20 @@ export const checkoutSectionIcon = "grid size-8 shrink-0 place-items-center roun
 export const checkoutOutlineAction = "gap-2 rounded-[12px] border-neutral-300 bg-white px-3 text-primary tracking-normal hover:bg-neutral-50 hover:text-primary";
 
 export function CheckoutSection({ className, ...props }: ComponentProps<"section">) {
-  return <section {...props} className={cn("overflow-hidden rounded-[14px] border border-border/80 bg-card", className)} />;
+  return <section {...props} className={cn("overflow-hidden rounded-[14px] border border-border/65 bg-card", className)} />;
 }
 
-export function CheckoutSectionHeader({ icon: Icon, label, action }: {
-  icon: ElementType;
+export function CheckoutSectionHeader({ label, action, className }: {
+  icon?: ElementType;
   label: string;
   action?: ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 sm:px-5">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <span className={checkoutSectionIcon}><Icon className="size-4" aria-hidden="true" /></span>
-        <h2 className="m-0 font-sans text-[15px] leading-snug font-semibold tracking-normal text-foreground">{label}</h2>
-      </div>
+    <div className={cn("flex items-baseline justify-between gap-2 px-3 pb-1.5 sm:px-4", className)}>
+      <h2 className="m-0 font-sans text-xs leading-snug font-medium uppercase tracking-[0.04em] text-muted-foreground/70">
+        {label}
+      </h2>
       {action}
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
+import { CheckoutSection, CheckoutSectionHeader } from "@/components/checkout/checkout-layout"
 import { AccountForm } from "../account-form"
 
 interface ProfileClientProps {
@@ -23,12 +24,9 @@ export function ProfileClient({ sessionName, locale, title }: ProfileClientProps
   })
 
   return (
-    <div className="bg-card border border-border/75 rounded-xl overflow-hidden shadow-2xs">
-      <div className="p-3 border-b border-border bg-muted/20 text-left">
-        <h2 className="text-sm font-heading uppercase tracking-widest text-primary font-bold">{title}</h2>
-      </div>
-
-      <div className="p-3">
+    <div>
+      <CheckoutSectionHeader label={title} />
+      <CheckoutSection className="p-4 sm:p-5">
         {isLoading ? (
           <div className="flex justify-center items-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-primary/70" />
@@ -46,7 +44,7 @@ export function ProfileClient({ sessionName, locale, title }: ProfileClientProps
             />
           </div>
         )}
-      </div>
+      </CheckoutSection>
     </div>
   )
 }

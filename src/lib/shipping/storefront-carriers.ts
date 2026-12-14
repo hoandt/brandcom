@@ -7,6 +7,7 @@ export type ShippingCarrier = {
   name: string;
   serviceType: number;
   baseFee: number;
+  quickOrderFee: number;
   estimatedDelivery?: string;
   operatingSchedule?: CarrierOperatingSchedule | null;
   isAvailableNow?: boolean;
@@ -17,8 +18,12 @@ export type ShippingCarrier = {
   nextOpenIsTomorrow?: boolean;
 };
 
+export function getVisibleShippingCarriers(carriers: ShippingCarrier[]) {
+  return carriers.filter(({ id, isAvailableNow }) => id !== GRAB_CARRIER || isAvailableNow !== false);
+}
+
 export function getCheckoutCarriers(carriers: ShippingCarrier[], province: unknown) {
-  return carriers
+  return getVisibleShippingCarriers(carriers)
     .filter(({ id }) => isCarrierAvailableForProvince(id, province))
     .sort((a, b) => {
       const aOpen = a.isAvailableNow !== false;

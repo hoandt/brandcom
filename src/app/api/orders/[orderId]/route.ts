@@ -44,7 +44,7 @@ export async function GET(
         dispatchCassoPayments([payment]);
       }
     } catch {
-      console.error("[CASSO_RECONCILIATION] Could not check the saved statement for this order");
+      console.error("[CASSO_RECONCILIATION] Could not check saved Casso transfers for this order");
     }
 
     // Fetch variants to get product images and slug

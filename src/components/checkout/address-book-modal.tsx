@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { useTranslations } from "next-intl";
+import dynamic from "next/dynamic";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -47,9 +48,13 @@ import {
     AddressCascader,
     type Location,
 } from "./address-cascader";
-import { LocationMap } from "./location-map";
 import { DeliveryAddressAutocomplete } from "./delivery-address-autocomplete";
 import { useAddressAutocompleteCopy } from "./address-autocomplete-copy";
+import { addressBookQueryOptions } from "./address-book-query";
+
+const LocationMap = dynamic(() => import("./location-map").then((module) => module.LocationMap), {
+    ssr: false,
+});
 
 const formSchema = z.object({
     name: z.string().trim().min(2, "Nhập họ và tên"),
@@ -108,7 +113,7 @@ export type Address = {
     isDefault: boolean;
 };
 
-type AddressPayload = Omit<Address, "id">;
+export type AddressPayload = Omit<Address, "id">;
 type AddressSaveInput =
     | { id: null; payload: AddressPayload }
     | { id: string; payload: Partial<AddressPayload> };
@@ -119,12 +124,14 @@ export type QuickAddressEdit = {
 };
 
 type AddressBookModalProps = {
-    onSelectAddress: (address: Address) => void;
     selectedAddressId?: string | null;
     isOpen: boolean;
     onOpenChange: (open: boolean) => void;
-    quickEdit?: QuickAddressEdit | null;
-};
+    showMap?: boolean;
+} & (
+    | { onSelectAddress: (address: Address) => void; quickEdit?: QuickAddressEdit | null; draft?: never }
+    | { draft: { value?: AddressPayload; onConfirm: (address: AddressPayload) => void }; quickEdit?: never; onSelectAddress?: never }
+);
 
 const emptyAddressForm: FormValues = {
     name: "",
@@ -136,7 +143,7 @@ const emptyAddressForm: FormValues = {
     isDefault: false,
 };
 
-function getAddressFormValues(address: Address): FormValues {
+function getAddressFormValues(address: AddressPayload): FormValues {
     return {
         ...emptyAddressForm,
         name: address.name,
@@ -169,6 +176,8 @@ type FormRowProps = {
     children: ReactNode;
     error?: string;
 };
+
+const addressInputClass = "h-12 min-w-0 border-0 bg-transparent px-0 text-[15px] shadow-none outline-none placeholder:text-muted-foreground/50 focus-visible:ring-0 focus-visible:border-0 aria-invalid:ring-0 aria-invalid:border-0";
 
 function FormRow({
     icon: Icon,
@@ -226,6 +235,8 @@ export function AddressBookModal({
     isOpen,
     onOpenChange,
     quickEdit,
+    showMap: enableMap = true,
+    draft,
 }: AddressBookModalProps) {
     const queryClient = useQueryClient();
     const t = useTranslations("Checkout");
@@ -233,9 +244,11 @@ export function AddressBookModal({
     const mapId = useId();
     const streetId = useId();
 
-    const [view, setView] = useState<"list" | "form">(quickEdit ? "form" : "list");
+    const showMap = enableMap && !draft;
+    const initialAddress = draft?.value ?? quickEdit?.address;
+    const [view, setView] = useState<"list" | "form">(quickEdit || draft ? "form" : "list");
     const [editingId, setEditingId] = useState<string | null>(quickEdit?.address.id ?? null);
-    const [isMapExpanded, setIsMapExpanded] = useState(quickEdit?.startExpanded ?? false);
+    const [isMapExpanded, setIsMapExpanded] = useState(showMap && (quickEdit?.startExpanded ?? false));
     const [manualGeocodeLocation, setManualGeocodeLocation] = useState<{
         provinceName: string;
         wardName: string;
@@ -252,7 +265,7 @@ export function AddressBookModal({
     const form = useForm<FormValues>({
         resolver: zodResolver(quickEdit ? quickEditSchema : formSchema),
         mode: "onTouched",
-        defaultValues: quickEdit ? getAddressFormValues(quickEdit.address) : emptyAddressForm,
+        defaultValues: initialAddress ? getAddressFormValues(initialAddress) : emptyAddressForm,
     });
 
     const {
@@ -294,24 +307,12 @@ export function AddressBookModal({
     };
 
     const {
-        data: addresses = [],
+        data: savedAddresses,
         isLoading,
         isError,
         refetch,
-    } = useQuery({
-        queryKey: ["user-addresses"],
-        queryFn: async () => {
-            const response = await fetch("/api/user/addresses");
-
-            if (!response.ok) {
-                throw new Error("Failed to fetch addresses");
-            }
-
-            const json = await response.json();
-            return json.data as Address[];
-        },
-        staleTime: 60_000,
-    });
+    } = useQuery({ ...addressBookQueryOptions, enabled: !draft });
+    const addresses = draft ? [] : savedAddresses ?? [];
 
     const geocodeQuery = useQuery<{
         success: boolean;
@@ -333,7 +334,7 @@ export function AddressBookModal({
             }
             return result;
         },
-        enabled: Boolean(manualGeocodeLocation),
+        enabled: showMap && Boolean(manualGeocodeLocation),
         staleTime: 7 * 24 * 60 * 60_000,
         refetchOnWindowFocus: false,
         retry: false,
@@ -548,22 +549,40 @@ export function AddressBookModal({
         if (isLocationBusy || saveMutation.isPending) return;
 
         const { lat, lng } = data.mapCoordinates;
-        if (!hasDeliveryPin || lat == null || lng == null) {
+        if (showMap && (!hasDeliveryPin || lat == null || lng == null)) {
             toast.error("Vui lòng chọn vị trí giao hàng trên bản đồ.");
             return;
         }
 
+        const savedAddress = showMap ? undefined : addresses.find(({ id }) => id === editingId);
+        const locationChanged = savedAddress && (
+            savedAddress.address.trim() !== data.address ||
+            savedAddress.provinceId !== data.location.province.location_id ||
+            savedAddress.wardId !== data.location.ward.location_id
+        );
         const deliveryDetails = {
             address: data.address,
-            provinceId: data.location.province.location_id,
+            provinceId: String(data.location.province.location_id),
             provinceName: data.location.province.name,
-            districtId: data.location.district?.location_id || data.location.ward?.parent_id || "0",
+            districtId: String(data.location.district?.location_id || data.location.ward?.parent_id || "0"),
             districtName: data.location.district?.name || "",
-            wardId: data.location.ward.location_id,
+            wardId: String(data.location.ward.location_id),
             wardName: data.location.ward.name,
-            latitude: lat,
-            longitude: lng,
+            ...(showMap && { latitude: lat, longitude: lng }),
+            ...(locationChanged && { latitude: null, longitude: null }),
         };
+        const addressPayload = {
+            ...deliveryDetails,
+            name: data.name,
+            phone: data.phone,
+            isDefault: data.isDefault,
+        };
+
+        if (draft) {
+            draft.onConfirm(addressPayload);
+            handleDialogChange(false);
+            return;
+        }
 
         saveMutation.mutate(quickEdit ? {
             id: quickEdit.address.id,
@@ -574,12 +593,7 @@ export function AddressBookModal({
             },
         } : {
             id: editingId,
-            payload: {
-                ...deliveryDetails,
-                name: data.name,
-                phone: data.phone,
-                isDefault: data.isDefault,
-            },
+            payload: addressPayload,
         });
     };
 
@@ -696,7 +710,7 @@ export function AddressBookModal({
     };
 
     const handleSelect = (address: Address) => {
-        onSelectAddress(address);
+        onSelectAddress?.(address);
         handleDialogChange(false);
     };
 
@@ -719,8 +733,72 @@ export function AddressBookModal({
     const location = watch("location");
     const coordinates = watch("mapCoordinates");
     const isResolvingLocation = geocodeQuery.isFetching || isReverseGeocoding;
-    const isLocationBusy = isResolvingLocation || isRequestingCurrentLocation;
+    const isLocationBusy = showMap && (isResolvingLocation || isRequestingCurrentLocation);
+    const needsDeliveryPin = showMap && !hasDeliveryPin;
     const MapSizeIcon = isMapExpanded ? Minimize2 : Maximize2;
+
+    const contactFields = (
+        <div className={cn(showMap ? "space-y-4" : "space-y-2.5", quickEdit && "hidden md:block")}>
+            <FormRow icon={UserRound} error={errors.name?.message}>
+                <Input
+                    autoComplete="chrome-off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    placeholder={showMap ? "Họ và tên" : t("fullName")}
+                    aria-label={t("fullName")}
+                    aria-invalid={Boolean(errors.name)}
+                    {...register("name")}
+                    className={addressInputClass}
+                />
+            </FormRow>
+            <FormRow icon={Phone} error={errors.phone?.message}>
+                <Input
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="chrome-off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    placeholder={showMap ? "Số điện thoại" : t("phone")}
+                    aria-label={t("phone")}
+                    aria-invalid={Boolean(errors.phone)}
+                    {...register("phone")}
+                    className={addressInputClass}
+                />
+            </FormRow>
+        </div>
+    );
+
+    const areaField = (
+        <FormRow icon={MapPin} error={locationError}>
+            <AddressCascader
+                value={location}
+                onChange={(value) => {
+                    const currentLocation = getValues("location");
+                    const keepDistrict = !showMap && value.ward &&
+                        value.ward.location_id === currentLocation.ward?.location_id;
+                    if (showMap) clearStreetWhenWardChanges(value.ward?.location_id);
+                    setValue("location", keepDistrict ? { ...value, district: currentLocation.district } : value, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                    });
+                    if (!showMap) return;
+
+                    const retainSuggestedPin = hasAutocompletePin && !currentLocation.ward && !!value.ward;
+                    reverseRequestRef.current += 1;
+                    setIsReverseGeocoding(false);
+                    if (retainSuggestedPin) return;
+                    setHasAutocompletePin(false);
+                    setHasDeliveryPin(false);
+                    setValue("mapCoordinates", {}, { shouldDirty: true });
+                    setManualGeocodeLocation(value.province?.name && value.ward?.name
+                        ? { provinceName: value.province.name, wardName: value.ward.name }
+                        : null);
+                }}
+            />
+        </FormRow>
+    );
 
     return (
         <Dialog
@@ -735,11 +813,14 @@ export function AddressBookModal({
                     view === "form" && "md:border md:border-border/80 md:bg-white md:shadow-md md:hover:bg-neutral-50"
                 )}
                 className={cn(
-                    "flex h-dvh max-h-none w-full max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 bg-white p-0 shadow-2xl ring-0 transition-all duration-300",
-                    "sm:h-[92dvh] sm:max-h-[820px] sm:w-[calc(100%-24px)] sm:max-w-[560px] sm:rounded-[16px] sm:border sm:border-border/80 md:max-w-[860px]",
-                    view === "form" && "md:h-[min(92dvh,820px)] md:max-h-none md:max-w-[1120px]",
-                    quickEdit && !isMapExpanded && "sm:h-[min(90dvh,580px)] md:h-[min(92dvh,820px)]",
-                    isMapExpanded && "sm:h-[96dvh] sm:max-h-none sm:max-w-[1120px] md:max-w-[1120px]"
+                    "flex flex-col gap-0 overflow-hidden bg-white p-0 shadow-2xl ring-0 transition-all duration-300",
+                    showMap ? [
+                        "h-dvh max-h-none w-full max-w-none rounded-none border-0",
+                        "sm:h-[92dvh] sm:max-h-[820px] sm:w-[calc(100%-24px)] sm:max-w-[560px] sm:rounded-[16px] sm:border sm:border-border/80 md:max-w-[860px]",
+                        view === "form" && "md:h-[min(92dvh,820px)] md:max-h-none md:max-w-[1120px]",
+                        quickEdit && !isMapExpanded && "sm:h-[min(90dvh,580px)] md:h-[min(92dvh,820px)]",
+                        isMapExpanded && "sm:h-[96dvh] sm:max-h-none sm:max-w-[1120px] md:max-w-[1120px]",
+                    ] : "max-h-[calc(100dvh-1.5rem)] w-full max-w-[calc(100%-1.5rem)] rounded-sm sm:max-w-md"
                 )}
             >
                 {view === "list" ? (
@@ -1015,10 +1096,16 @@ export function AddressBookModal({
                             e.stopPropagation();
                             handleSubmit(onSubmit)(e);
                         }}
-                        className="flex min-h-0 flex-1 flex-col bg-white md:grid md:grid-cols-[420px_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)_auto]"
+                        className={cn(
+                            "flex min-h-0 flex-1 flex-col bg-white",
+                            showMap && "md:grid md:grid-cols-[420px_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)_auto]"
+                        )}
                     >
                         {/* Header (top on mobile, top-left of split pane on desktop) */}
-                        <DialogHeader className="shrink-0 border-b border-border/70 bg-white px-4 py-3.5 md:col-start-1 md:row-start-1 md:border-r md:border-border/80 md:px-6 md:py-4">
+                        <DialogHeader className={cn(
+                            "shrink-0 border-b border-border/70 bg-white px-4 py-3.5",
+                            showMap && "md:col-start-1 md:row-start-1 md:border-r md:border-border/80 md:px-6 md:py-4"
+                        )}>
                             <div className="grid grid-cols-[40px_1fr_40px] items-center">
                                 {!quickEdit && addresses.length > 0 ? (
                                     <Button
@@ -1035,8 +1122,11 @@ export function AddressBookModal({
                                     <div />
                                 )}
 
-                                <DialogTitle className="m-0 font-sans text-center text-[17px] leading-none font-semibold text-foreground md:text-left">
-                                    {quickEdit ? t("quickEditAddressTitle") : editingId ? "Sửa địa chỉ" : "Địa chỉ mới"}
+                                <DialogTitle className={cn(
+                                    "m-0 font-sans text-center text-[17px] leading-none font-semibold text-foreground",
+                                    showMap && "md:text-left"
+                                )}>
+                                    {draft ? t("addressAutocompleteLabel") : quickEdit ? t("quickEditAddressTitle") : editingId ? "Sửa địa chỉ" : "Địa chỉ mới"}
                                 </DialogTitle>
 
                                 <div />
@@ -1049,114 +1139,58 @@ export function AddressBookModal({
                         {/* Left Column: Solid White Form Fields */}
                         <div
                             className={cn(
-                                "shrink-0 space-y-4 overflow-y-auto bg-white p-4 md:col-start-1 md:row-start-2 md:min-h-0 md:border-r md:border-border/80 md:p-6",
-                                isMapExpanded ? "hidden md:block" : "max-h-[48dvh] md:max-h-none"
+                                "overflow-y-auto bg-white p-4",
+                                showMap ? [
+                                    "shrink-0 space-y-4 md:col-start-1 md:row-start-2 md:min-h-0 md:border-r md:border-border/80 md:p-6",
+                                    isMapExpanded ? "hidden md:block" : "max-h-[48dvh] md:max-h-none",
+                                ] : "min-h-0 flex-1 space-y-2.5"
                             )}
                         >
-                            {/* Contact */}
-                            <div className={cn("space-y-4", quickEdit && "hidden md:block")}>
-                                <FormRow
-                                    icon={UserRound}
-                                    error={errors.name?.message}
-                                >
-                                    <Input
-                                        autoComplete="chrome-off"
-                                        autoCorrect="off"
-                                        spellCheck={false}
-                                        data-lpignore="true"
-                                        data-1p-ignore="true"
-                                        placeholder="Họ và tên"
-                                        aria-invalid={Boolean(errors.name)}
-                                        {...register("name")}
-                                        className="
-                      h-12 min-w-0 border-0 bg-transparent px-0
-                      text-[15px] shadow-none outline-none
-                      placeholder:text-muted-foreground/50
-                      focus-visible:ring-0 focus-visible:border-0
-                      aria-invalid:ring-0 aria-invalid:border-0
-                    "
-                                    />
-                                </FormRow>
-
-                                <FormRow
-                                    icon={Phone}
-                                    error={errors.phone?.message}
-                                >
-                                    <Input
-                                        type="tel"
-                                        inputMode="tel"
-                                        autoComplete="chrome-off"
-                                        data-lpignore="true"
-                                        data-1p-ignore="true"
-                                        placeholder="Số điện thoại"
-                                        aria-invalid={Boolean(errors.phone)}
-                                        {...register("phone")}
-                                        className="
-                      h-12 min-w-0 border-0 bg-transparent px-0
-                      text-[15px] shadow-none outline-none
-                      placeholder:text-muted-foreground/50
-                      focus-visible:ring-0 focus-visible:border-0
-                      aria-invalid:ring-0 aria-invalid:border-0
-                    "
-                                    />
-                                </FormRow>
-                            </div>
-
-                            {/* Street address */}
-                            <Controller control={form.control} name="address" render={({ field }) => (
-                                <DeliveryAddressAutocomplete id={streetId} name={field.name} value={field.value} inputRef={field.ref}
-                                    error={errors.address?.message} onBlur={field.onBlur}
-                                    area={[location?.ward?.name, location?.province?.name].filter(Boolean).join(", ").slice(0, 160)}
-                                    onChange={(value) => {
-                                        field.onChange(value);
-                                        if (!value.trim() && (hasAutocompletePin || isReverseGeocoding)) {
-                                            reverseRequestRef.current += 1;
-                                            setIsReverseGeocoding(false);
-                                            setHasAutocompletePin(false);
-                                            setHasDeliveryPin(false);
-                                            setValue("mapCoordinates", {}, { shouldDirty: true });
-                                        }
-                                    }}
-                                    onSelect={(suggestion) => void updateDeliveryLocation({ coordinates: suggestion.coordinates, suggestion })} />
-                            )} />
-
-                            {/* Province / Ward */}
-                            <FormRow
-                                icon={MapPin}
-                                error={locationError}
-                            >
-                                <AddressCascader
-                                    value={location}
-                                    onChange={(value) => {
-                                        const retainSuggestedPin = hasAutocompletePin && !getValues("location.ward") && !!value.ward;
-                                        clearStreetWhenWardChanges(value.ward?.location_id);
-                                        setValue("location", value, {
-                                            shouldDirty: true,
-                                            shouldValidate: true,
-                                        });
-                                        reverseRequestRef.current += 1;
-                                        setIsReverseGeocoding(false);
-                                        if (retainSuggestedPin) return;
-                                        setHasAutocompletePin(false);
-                                        setHasDeliveryPin(false);
-                                        setValue("mapCoordinates", {}, { shouldDirty: true });
-                                        if (value.province?.name && value.ward?.name) {
-                                            setManualGeocodeLocation({
-                                                provinceName: value.province.name,
-                                                wardName: value.ward.name,
-                                            });
-                                        } else {
-                                            setManualGeocodeLocation(null);
-                                        }
-                                    }}
-                                />
-                            </FormRow>
-                            {hasAutocompletePin && !location?.ward && !isResolvingLocation && (
-                                <p role="status" className="px-1 text-xs text-muted-foreground">{addressCopy("addressAutocompleteChooseArea")}</p>
+                            {showMap ? (
+                                <>
+                                    {contactFields}
+                                    <Controller control={form.control} name="address" render={({ field }) => (
+                                        <DeliveryAddressAutocomplete id={streetId} name={field.name} value={field.value} inputRef={field.ref}
+                                            error={errors.address?.message} onBlur={field.onBlur}
+                                            area={[location?.ward?.name, location?.province?.name].filter(Boolean).join(", ").slice(0, 160)}
+                                            onChange={(value) => {
+                                                field.onChange(value);
+                                                if (!value.trim() && (hasAutocompletePin || isReverseGeocoding)) {
+                                                    reverseRequestRef.current += 1;
+                                                    setIsReverseGeocoding(false);
+                                                    setHasAutocompletePin(false);
+                                                    setHasDeliveryPin(false);
+                                                    setValue("mapCoordinates", {}, { shouldDirty: true });
+                                                }
+                                            }}
+                                            onSelect={(suggestion) => void updateDeliveryLocation({ coordinates: suggestion.coordinates, suggestion })} />
+                                    )} />
+                                    {areaField}
+                                    {hasAutocompletePin && !location?.ward && !isResolvingLocation && (
+                                        <p role="status" className="px-1 text-xs text-muted-foreground">{addressCopy("addressAutocompleteChooseArea")}</p>
+                                    )}
+                                </>
+                            ) : (
+                                <>
+                                    {areaField}
+                                    <FormRow icon={Home} error={errors.address?.message}>
+                                        <Input
+                                            id={streetId}
+                                            type="text"
+                                            autoComplete="off"
+                                            placeholder={t("streetAddress")}
+                                            aria-label={t("streetAddress")}
+                                            aria-invalid={Boolean(errors.address)}
+                                            {...register("address")}
+                                            className={addressInputClass}
+                                        />
+                                    </FormRow>
+                                    {contactFields}
+                                </>
                             )}
 
                             {/* Address type */}
-                            <div className={cn("grid grid-cols-2 gap-1 rounded-[12px] border border-border/90 bg-muted/40 p-1", quickEdit && "hidden")}>
+                            {showMap && !quickEdit && <div className="grid grid-cols-2 gap-1 rounded-[12px] border border-border/90 bg-muted/40 p-1">
                                 <button
                                     type="button"
                                     aria-pressed={addressType === "home"}
@@ -1194,80 +1228,85 @@ export function AddressBookModal({
                                     <Building2 className="h-4 w-4" />
                                     Văn phòng
                                 </button>
-                            </div>
+                            </div>}
                         </div>
 
                         {/* Right Column: Full-Bleed Map (spans full height on desktop; clipped to 16px corners by parent overflow-hidden) */}
-                        <div className="flex min-h-[240px] flex-1 flex-col overflow-hidden border-t border-border/70 bg-white md:col-start-2 md:row-span-3 md:row-start-1 md:h-full md:min-h-0 md:border-t-0">
-                            <div className="flex min-h-10 shrink-0 items-center justify-end border-b border-border/60 bg-white px-2 md:hidden">
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    aria-expanded={isMapExpanded}
-                                    aria-controls={mapId}
-                                    onClick={() => setIsMapExpanded(!isMapExpanded)}
-                                    className="min-h-10 shrink-0 gap-1.5 rounded-[8px] px-2.5 text-xs font-semibold text-primary"
-                                >
-                                    <MapSizeIcon className="size-4" aria-hidden="true" />
-                                    {t(isMapExpanded ? "collapseMap" : "expandMap")}
-                                </Button>
-                            </div>
-                            <div id={mapId} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                                <LocationMap
-                                    autoLocate={false}
-                                    initialLat={coordinates.lat}
-                                    initialLng={coordinates.lng}
-                                    onCurrentLocationLoadingChange={setIsRequestingCurrentLocation}
-                                    onCurrentLocationResolved={(lat, lng) => {
-                                        setValue(
-                                            "mapCoordinates",
-                                            { lat, lng },
-                                            { shouldDirty: true, shouldValidate: true }
-                                        );
-                                        setCurrentLocationError(null);
-                                        setHasDeliveryPin(true);
-                                    }}
-                                    onCurrentLocationError={(message) => {
-                                        setCurrentLocationError(message);
-                                    }}
-                                    onLocationChange={(lat, lng, source) => void updateDeliveryLocation({ coordinates: { lat, lng }, fromDrag: source === "drag" })}
-                                    className="relative h-full w-full flex-1 min-h-[220px] rounded-none"
-                                />
-
-                                {!isLocationBusy && !hasDeliveryPin && (
-                                    <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-[10px] border border-border/80 bg-white/95 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-sm">
-                                        {coordinates.lat != null && coordinates.lng != null
-                                            ? "Vị trí ước tính"
-                                            : "Chưa có vị trí giao hàng"}
-                                    </div>
-                                )}
-
-                                {isLocationBusy && (
-                                    <div
-                                        role="status"
-                                        className="pointer-events-none absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border/80 bg-white px-3.5 py-1.5 text-xs font-medium text-foreground shadow-[0_4px_16px_rgba(0,0,0,0.12)]"
+                        {showMap && (
+                            <div className="flex min-h-[240px] flex-1 flex-col overflow-hidden border-t border-border/70 bg-white md:col-start-2 md:row-span-3 md:row-start-1 md:h-full md:min-h-0 md:border-t-0">
+                                <div className="flex min-h-10 shrink-0 items-center justify-end border-b border-border/60 bg-white px-2 md:hidden">
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        aria-expanded={isMapExpanded}
+                                        aria-controls={mapId}
+                                        onClick={() => setIsMapExpanded(!isMapExpanded)}
+                                        className="min-h-10 shrink-0 gap-1.5 rounded-[8px] px-2.5 text-xs font-semibold text-primary"
                                     >
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                                        <span className="whitespace-nowrap">
-                                            {isRequestingCurrentLocation
-                                                ? "Đang lấy vị trí hiện tại…"
-                                                : geocodeQuery.isFetching
-                                                    ? "Đang định vị trên bản đồ…"
-                                                    : "Đang nhận diện địa chỉ…"}
-                                        </span>
-                                    </div>
-                                )}
+                                        <MapSizeIcon className="size-4" aria-hidden="true" />
+                                        {t(isMapExpanded ? "collapseMap" : "expandMap")}
+                                    </Button>
+                                </div>
+                                <div id={mapId} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+                                    <LocationMap
+                                        autoLocate={false}
+                                        initialLat={coordinates.lat}
+                                        initialLng={coordinates.lng}
+                                        onCurrentLocationLoadingChange={setIsRequestingCurrentLocation}
+                                        onCurrentLocationResolved={(lat, lng) => {
+                                            setValue(
+                                                "mapCoordinates",
+                                                { lat, lng },
+                                                { shouldDirty: true, shouldValidate: true }
+                                            );
+                                            setCurrentLocationError(null);
+                                            setHasDeliveryPin(true);
+                                        }}
+                                        onCurrentLocationError={(message) => {
+                                            setCurrentLocationError(message);
+                                        }}
+                                        onLocationChange={(lat, lng, source) => void updateDeliveryLocation({ coordinates: { lat, lng }, fromDrag: source === "drag" })}
+                                        className="relative h-full w-full flex-1 min-h-[220px] rounded-none"
+                                    />
 
-                                {!isLocationBusy && currentLocationError && (
-                                    <div role="status" className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-[12px] border border-destructive/30 bg-white px-3.5 py-2 text-xs font-medium text-destructive shadow-md">
-                                        {currentLocationError}
-                                    </div>
-                                )}
+                                    {!isLocationBusy && !hasDeliveryPin && (
+                                        <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-[10px] border border-border/80 bg-white/95 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-sm">
+                                            {coordinates.lat != null && coordinates.lng != null
+                                                ? "Vị trí ước tính"
+                                                : "Chưa có vị trí giao hàng"}
+                                        </div>
+                                    )}
+
+                                    {isLocationBusy && (
+                                        <div
+                                            role="status"
+                                            className="pointer-events-none absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border/80 bg-white px-3.5 py-1.5 text-xs font-medium text-foreground shadow-[0_4px_16px_rgba(0,0,0,0.12)]"
+                                        >
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                                            <span className="whitespace-nowrap">
+                                                {isRequestingCurrentLocation
+                                                    ? "Đang lấy vị trí hiện tại…"
+                                                    : geocodeQuery.isFetching
+                                                        ? "Đang định vị trên bản đồ…"
+                                                        : "Đang nhận diện địa chỉ…"}
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    {!isLocationBusy && currentLocationError && (
+                                        <div role="status" className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-[12px] border border-destructive/30 bg-white px-3.5 py-2 text-xs font-medium text-destructive shadow-md">
+                                            {currentLocationError}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
-                        </div>
+                        )}
 
                         {/* Footer (bottom on mobile, bottom-left of split pane on desktop with 24px padding) */}
-                        <div className="shrink-0 border-t border-border/70 bg-white p-4 md:col-start-1 md:row-start-3 md:border-r md:border-border/80 md:p-6">
+                        <div className={cn(
+                            "shrink-0 border-t border-border/70 bg-white p-4",
+                            showMap && "md:col-start-1 md:row-start-3 md:border-r md:border-border/80 md:p-6"
+                        )}>
                             {isMapExpanded && (
                                 <Button
                                     type="button"
@@ -1287,11 +1326,11 @@ export function AddressBookModal({
                                     "h-11 min-w-0 w-full rounded-[12px] border-0 px-4 bg-primary text-primary-foreground font-semibold text-sm shadow-none hover:bg-primary-hover hover:shadow-none active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none",
                                     isMapExpanded && "hidden md:inline-flex"
                                 )}
-                                disabled={saveMutation.isPending || isLocationBusy || !hasDeliveryPin}
+                                disabled={saveMutation.isPending || isLocationBusy || needsDeliveryPin}
                             >
                                 {saveMutation.isPending || isLocationBusy ? (
                                     <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" />
-                                ) : !hasDeliveryPin ? (
+                                ) : needsDeliveryPin ? (
                                     <MapPin className="mr-2 h-4 w-4 shrink-0" />
                                 ) : (
                                     <Check className="mr-2 h-4 w-4 shrink-0" />
@@ -1304,11 +1343,13 @@ export function AddressBookModal({
                                             : geocodeQuery.isFetching
                                                 ? "Đang định vị địa chỉ…"
                                                 : "Đang cập nhật vị trí…"
-                                        : !hasDeliveryPin
+                                        : needsDeliveryPin
                                             ? "Chọn vị trí giao hàng"
-                                            : editingId
-                                                ? "Lưu thay đổi"
-                                                : "Xác nhận địa chỉ"}
+                                            : draft
+                                                ? t("confirmDeliveryAddress")
+                                                : editingId
+                                                    ? "Lưu thay đổi"
+                                                    : "Xác nhận địa chỉ"}
                                 </span>
                             </Button>
                         </div>

@@ -14,7 +14,7 @@ import { getBogoCartEligibility } from "@/lib/voucher/product-scope.server";
 import { getAutomaticPaymentBenefit, getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
 import { GRAB_CARRIER, isCarrierAvailableForProvince } from "@/lib/shipping/carrier-availability";
 import { isCarrierOpenNow } from "@/lib/shipping/carrier-schedule";
-import { getEnabledCarrier } from "@/lib/shipping/settings";
+import { getEnabledCarrier, getQuickOrderShippingFee, getSPXParcel, SPX_CARRIER } from "@/lib/shipping/settings";
 import { getCheckoutVietQrReference } from "@/lib/checkout-vietqr-reference";
 import { getVietQrConfig, getVietQrTransferContent, isVietQrPaymentMethod } from "@/lib/vietqr";
 
@@ -33,6 +33,7 @@ const checkoutSchema = z.object({
   shippingCarrier: z.string().optional(),
   shippingParams: z.record(z.any()).optional(),
   paymentMethod: z.string().min(1, "Payment method is required"),
+  quickOrderKey: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   vietQrCheckoutKey: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   vietQrReportedAmount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   subtotal: z.number().min(0),
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
 
     // Validate the incoming request body
     const validatedData = checkoutSchema.parse(body);
+    const { quickOrderKey } = validatedData;
     const couponCodes = validatedData.couponCodes?.map((code) => code.trim().toUpperCase()) ?? [];
     if (couponCodes.length > 3) {
       return NextResponse.json({ success: false, message: "Maximum 3 coupons allowed" }, { status: 400 });
@@ -74,8 +76,9 @@ export async function POST(req: Request) {
     const cartVariantIds = [...new Set(validatedData.items.map(({ variantId }) => variantId))];
     const now = new Date();
     const activeVoucherFilter = { status: "active", startsAt: { lte: now }, endsAt: { gt: now } };
-    const requestedGrab = validatedData.shippingCarrier?.trim().toLowerCase() === GRAB_CARRIER;
-    const [cartVariants, user, storeSettings, vouchers, grabSettings] = await Promise.all([
+    const requestedCarrier = validatedData.shippingCarrier?.trim().toLowerCase();
+    const requestedGrab = requestedCarrier === GRAB_CARRIER;
+    const [cartVariants, user, storeSettings, vouchers, carrierSettings] = await Promise.all([
       prisma.productVariant.findMany({
         where: { id: { in: cartVariantIds } },
         select: {
@@ -98,14 +101,18 @@ export async function POST(req: Request) {
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       }),
-      requestedGrab && isCarrierAvailableForProvince(GRAB_CARRIER, validatedData.location?.province)
-        ? getEnabledCarrier(GRAB_CARRIER)
+      requestedCarrier && (quickOrderKey || requestedGrab) && isCarrierAvailableForProvince(requestedCarrier, validatedData.location?.province)
+        ? getEnabledCarrier(requestedCarrier)
         : null,
     ]);
 
-    const repricedBundles = cartVariants.filter(({ product }) => repricedProductSlugs.has(product.slug));
-    if (repricedBundles.length) {
-      const prices = Object.fromEntries(repricedBundles.map((variant) => [variant.id, Number(variant.price)]));
+    if (quickOrderKey && !user) {
+      return NextResponse.json({ success: false, code: "UNAUTHORIZED" }, { status: 401 });
+    }
+
+    const checkedVariants = cartVariants.filter(({ product }) => quickOrderKey || repricedProductSlugs.has(product.slug));
+    if (checkedVariants.length) {
+      const prices = Object.fromEntries(checkedVariants.map((variant) => [variant.id, Number(variant.price)]));
       const priceChanged = validatedData.items.some((item) =>
         prices[item.variantId] !== undefined && prices[item.variantId] !== item.price);
       const itemSubtotal = validatedData.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -116,32 +123,41 @@ export async function POST(req: Request) {
 
     const vietQr = isVietQrPaymentMethod(validatedData.paymentMethod) && storeSettings.currency === "VND"
       ? getVietQrConfig() : null;
-    const vietQrReference = validatedData.vietQrCheckoutKey && vietQr?.configured
-      ? getCheckoutVietQrReference(validatedData.vietQrCheckoutKey)
-      : null;
-    const orderNumber = vietQrReference ?? `${storeSettings.orderPrefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    if (quickOrderKey && isVietQrPaymentMethod(validatedData.paymentMethod) && !vietQr?.configured) {
+      return NextResponse.json({ success: false, code: "VIETQR_UNAVAILABLE" }, { status: 409 });
+    }
+
+    const checkoutKey = quickOrderKey ?? validatedData.vietQrCheckoutKey;
+    const checkoutReference = checkoutKey ? getCheckoutVietQrReference(checkoutKey) : null;
+    const vietQrReference = vietQr?.configured ? checkoutReference : null;
+    const orderNumber = vietQrReference ?? (quickOrderKey && checkoutReference
+      ? `${storeSettings.orderPrefix}-${checkoutReference.slice(2)}`
+      : `${storeSettings.orderPrefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`);
     const transferContent = getVietQrTransferContent(orderNumber);
     const vietQrPayment = vietQr?.configured && transferContent ? { ...vietQr.config, transferContent } : undefined;
 
-    if (requestedGrab && (!grabSettings || !isCarrierOpenNow(grabSettings.operatingSchedule, now))) {
-      return NextResponse.json({ success: false, code: "SHIPPING_CARRIER_UNAVAILABLE" }, { status: 409 });
-    }
-    if (!requestedGrab && validatedData.shippingCarrier) {
-      const requestedCode = validatedData.shippingCarrier.trim().toLowerCase();
+    let finalShippingFee = validatedData.shippingFee;
+    if (quickOrderKey || requestedGrab) {
+      if (!carrierSettings || !isCarrierOpenNow(carrierSettings.operatingSchedule, now)) {
+        return NextResponse.json({ success: false, code: "SHIPPING_CARRIER_UNAVAILABLE" }, { status: 409 });
+      }
+      finalShippingFee = quickOrderKey
+        ? getQuickOrderShippingFee(carrierSettings, storeSettings.fallbackShippingFee)
+        : carrierSettings.defaultCodAmount;
+      if (finalShippingFee !== validatedData.shippingFee) {
+        return NextResponse.json({ success: false, code: "SHIPPING_RATE_CHANGED" }, { status: 409 });
+      }
+    } else if (requestedCarrier) {
       const carrierRow = await prisma.carrierSettings.findUnique({
-        where: { tenantId_carrier: { tenantId: DEFAULT_TENANT_ID, carrier: requestedCode } },
+        where: { tenantId_carrier: { tenantId: DEFAULT_TENANT_ID, carrier: requestedCarrier } },
         select: { enabled: true, operatingSchedule: true },
       });
       if (carrierRow && (!carrierRow.enabled || !isCarrierOpenNow(carrierRow.operatingSchedule, now))) {
         return NextResponse.json({ success: false, code: "SHIPPING_CARRIER_UNAVAILABLE" }, { status: 409 });
       }
     }
-    if (grabSettings && grabSettings.defaultCodAmount !== validatedData.shippingFee) {
-      return NextResponse.json({ success: false, code: "SHIPPING_RATE_CHANGED" }, { status: 409 });
-    }
-    const orderCarrier = grabSettings?.carrier ?? (validatedData.shippingCarrier || "SPX Express");
+    const orderCarrier = carrierSettings?.carrier ?? (validatedData.shippingCarrier || "SPX Express");
     let finalDiscount = 0;
-    let finalShippingFee = validatedData.shippingFee;
     let finalTotalAmount = validatedData.subtotal + finalShippingFee;
     const validVoucherIds: string[] = [];
     const voucherCombinationFlags: boolean[] = [];
@@ -262,6 +278,9 @@ export async function POST(req: Request) {
 
     finalTotalAmount = validatedData.subtotal + finalShippingFee - finalDiscount;
     if (finalTotalAmount < 0) finalTotalAmount = 0;
+    if (quickOrderKey && Math.abs(finalTotalAmount - validatedData.totalAmount) > 0.001) {
+      return NextResponse.json({ success: false, code: "CHECKOUT_TOTAL_CHANGED" }, { status: 409 });
+    }
     const reportTransfer = Boolean(user && vietQrReference && validatedData.vietQrReportedAmount === finalTotalAmount);
 
     const variantNames = new Map(cartVariants.map(({ id, name }) => [id, name]));
@@ -271,8 +290,8 @@ export async function POST(req: Request) {
 
     // Execute checkout inside a single atomic Prisma transaction
     const { order, webhookEventIds, created } = await prisma.$transaction(async (tx) => {
-      if (vietQrReference) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${vietQrReference}, 0))`;
+      if (vietQrReference || quickOrderKey) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${orderNumber}, 0))`;
         const existing = await tx.order.findUnique({
           where: { orderNumber },
           select: { id: true, orderNumber: true, userId: true, customerPhone: true },
@@ -315,7 +334,13 @@ export async function POST(req: Request) {
         isCod: validatedData.paymentMethod === "Cash on Delivery",
         codAmount: finalTotalAmount,
       };
-      const shippingParams = validatedData.shippingParams || defaultShippingParams;
+      const shippingParams = {
+        ...(validatedData.shippingParams || defaultShippingParams),
+        ...(carrierSettings && { carrier: orderCarrier, serviceType: carrierSettings.serviceType }),
+        ...(quickOrderKey && carrierSettings?.carrier === SPX_CARRIER && {
+          parcel: getSPXParcel(carrierSettings, validatedData.items.reduce((quantity, item) => quantity + item.quantity, 0)),
+        }),
+      };
 
       const newOrder = await tx.order.create({
         data: {
@@ -329,9 +354,7 @@ export async function POST(req: Request) {
           district,
           ward,
           shippingCarrier: orderCarrier,
-          shippingParams: (grabSettings
-            ? { ...shippingParams, carrier: orderCarrier, serviceType: grabSettings.serviceType }
-            : shippingParams) as any,
+          shippingParams,
           subtotal: validatedData.subtotal,
           shippingFee: finalShippingFee,
           discount: finalDiscount,

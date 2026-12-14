@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { checkSPXShippingFee, SPXOrder } from '@/lib/shipping/spx';
 import { prisma } from '@/lib/prisma';
 import { getStoreSettings } from '@/lib/store-settings';
-import { getEnabledCarrier, getSPXSettings, SPX_CARRIER } from '@/lib/shipping/settings';
+import { getEnabledCarrier, getSPXParcel, getSPXSettings, SPX_CARRIER } from '@/lib/shipping/settings';
 import { isCarrierAvailableForProvince } from '@/lib/shipping/carrier-availability';
 import { isCarrierOpenNow } from '@/lib/shipping/carrier-schedule';
 
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
       ward: locationName(location?.ward),
     };
 
-    if (!destination.province || !destination.district || !destination.ward) {
+    if (!destination.province || !destination.ward) {
       return NextResponse.json(
         { error: 'Incomplete destination address' },
         { status: 400 }
@@ -84,10 +84,7 @@ export async function POST(req: Request) {
     const senderDetailAddress = warehouse?.address || process.env.SPX_SENDER_DETAIL_ADDRESS || senderWard;
 
     const totalQuantity = items.reduce((acc: number, item: { quantity?: number }) => acc + (item.quantity || 1), 0);
-    const parcelWeight = Math.max(
-      carrierSettings.minimumParcelWeight,
-      totalQuantity * carrierSettings.parcelWeightPerItem
-    );
+    const parcel = getSPXParcel(carrierSettings, totalQuantity);
 
     const sanitizeSPXLocation = (name: string) => {
       if (!name) return '';
@@ -129,6 +126,9 @@ export async function POST(req: Request) {
       }
     }
 
+    if (!spxDistrict) {
+      return NextResponse.json({ error: 'Incomplete destination address' }, { status: 400 });
+    }
     if (spxDistrict.toLowerCase().includes('thủ đức')) spxDistrict = 'Thành Phố Thủ Đức';
 
     const order: Omit<SPXOrder, 'user_id' | 'user_secret'> = {
@@ -201,12 +201,12 @@ export async function POST(req: Request) {
           : {}),
       },
       parcel_info: {
-        parcel_weight: parcelWeight,
-        parcel_item_name: carrierSettings.parcelItemName,
+        parcel_weight: parcel.weight,
+        parcel_item_name: parcel.itemName,
         parcel_item_quantity: totalQuantity,
-        parcel_length: carrierSettings.parcelLength,
-        parcel_width: carrierSettings.parcelWidth,
-        parcel_height: carrierSettings.parcelHeight,
+        parcel_length: parcel.length,
+        parcel_width: parcel.width,
+        parcel_height: parcel.height,
         express_insured_value: carrierSettings.expressInsuredValue,
       },
       ...(carrierSettings.vasTypes.length > 0 || carrierSettings.collectFeeAmount > 0
@@ -228,14 +228,7 @@ export async function POST(req: Request) {
         fee: shippingFee,
         carrier: SPX_CARRIER,
         serviceType: carrierSettings.serviceType,
-        parcel: {
-          weight: parcelWeight,
-          length: carrierSettings.parcelLength,
-          width: carrierSettings.parcelWidth,
-          height: carrierSettings.parcelHeight,
-          itemName: carrierSettings.parcelItemName,
-          itemQuantity: totalQuantity,
-        },
+        parcel,
       });
     } else {
       console.error('SPX Error Response:', JSON.stringify(response, null, 2));

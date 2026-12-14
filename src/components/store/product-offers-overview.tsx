@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Check, Copy, Gift, Package, Ticket, Truck } from "lucide-react";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
-import palette from "@/components/storefront/product-palette.module.css";
 import { formatPrice } from "@/lib/utils";
 import type { VoucherBenefit } from "@/lib/voucher/calculator";
 import { offerCopy as t } from "@/lib/voucher/overview-copy";
@@ -30,7 +28,6 @@ export type OverviewBundle = {
 const percentFormat = new Intl.NumberFormat("vi", { style: "percent", maximumFractionDigits: 2 });
 
 export function ProductOffersOverview({
-  qrDiscount,
   currency,
   cartSubtotal,
   productInCart,
@@ -40,7 +37,6 @@ export function ProductOffersOverview({
   cue,
   countdown,
 }: {
-  qrDiscount?: string;
   currency: string;
   cartSubtotal: number;
   productInCart: boolean;
@@ -60,7 +56,7 @@ export function ProductOffersOverview({
     return () => window.clearTimeout(reset);
   }, [copyStatus]);
 
-  if (!qrDiscount && !coupons.length && !bundle) return null;
+  if (!coupons.length && !bundle) return null;
 
   const money = (amount: number) => formatPrice(amount, "vi", currency);
   const minimum = (coupon: OverviewCoupon) => coupon.minimumCartSubtotal ?? 0;
@@ -127,13 +123,13 @@ export function ProductOffersOverview({
         const CopyIcon = copied ? Check : Copy;
 
         return (
-          <li key={code} className={`${palette.promotionRow} gap-2`}>
+          <li key={code} className="flex min-w-0 items-center gap-2 px-1 py-0.5">
             <Icon className="size-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
               <Popover>
                 <PopoverTrigger
                   aria-label={t("detailsLabel", { offer: label })}
-                  className="inline-flex min-h-10 min-w-0 max-w-full items-center rounded-sm text-left text-sm leading-snug font-medium text-foreground underline decoration-foreground/30 decoration-dotted underline-offset-4 hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                  className="inline-flex min-h-9 min-w-0 max-w-full items-center rounded-sm text-left text-xs leading-snug font-medium text-foreground underline decoration-foreground/30 decoration-dotted underline-offset-4 hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <span className={mobileLabel ? "hidden lg:inline" : undefined}>{label}</span>
                   {mobileLabel && <span className="lg:hidden">{mobileLabel}</span>}
@@ -163,7 +159,7 @@ export function ProductOffersOverview({
               type="button"
               onClick={() => void copyCode(code)}
               aria-label={t("copyCodeLabel", { code })}
-              className="inline-flex min-h-10 max-w-[68%] shrink-0 items-center gap-1.5 rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5 text-left text-xs leading-snug font-medium text-primary transition-colors hover:border-primary/55 focus-visible:outline-2 focus-visible:outline-primary"
+              className="inline-flex min-h-9 max-w-[64%] shrink-0 items-center gap-1.5 rounded-sm border border-primary/20 bg-primary/5 px-1.5 py-1 text-left text-xs leading-snug font-medium text-primary transition-colors hover:border-primary/55 focus-visible:outline-2 focus-visible:outline-primary"
             >
               <code className="min-w-0 [overflow-wrap:anywhere] font-semibold">{code}</code>
               <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
@@ -176,7 +172,7 @@ export function ProductOffersOverview({
     </ul>
   );
   const bundleRow = bundle && (
-    <section lang="vi" aria-label={t("bundleLabel")} className={`${palette.promotionRow} gap-2`}>
+    <section lang="vi" aria-label={t("bundleLabel")} className="flex min-w-0 items-center gap-2 px-1 py-1">
       <BundleIcon className="mt-0.5 size-4 text-muted-foreground" strokeWidth={1.6} aria-hidden="true" />
       <div className="min-w-0 space-y-1">
         {(bundle.paidPairs || bundle.giftName) && (
@@ -200,24 +196,10 @@ export function ProductOffersOverview({
   );
 
   return (
-    <section aria-labelledby={heading} className="grid gap-2">
+    <section aria-labelledby={heading} className="grid gap-1 border-t border-border pt-1">
       <h2 id={heading} className="sr-only">{benefits("heading")}</h2>
       {cue && <p className="m-0 text-xs leading-relaxed text-muted-foreground">{cue}</p>}
-      <div className={`${palette.promotionCard} divide-y divide-border`} data-pdp-checkout-benefits>
-        {qrDiscount && (
-          <div className={`${palette.promotionRow} justify-between gap-2`} role="status" aria-atomic="true" data-pdp-vietqr>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="text-sm leading-snug font-medium">{benefits("qrPayment")}</span>
-              <span className="inline-flex shrink-0 items-center gap-1.5">
-                <Image src="/vietqr-logo.png" alt="VietQR" width={52} height={18} unoptimized className="h-4 w-auto object-contain" />
-                <Image src="/napas-logo.webp" alt="NAPAS" width={56} height={15} unoptimized className="h-3 w-auto object-contain" />
-              </span>
-            </div>
-            <strong className="shrink-0 rounded-md bg-[var(--pdp-bundle-tint)] px-2 py-1 text-sm leading-none font-semibold whitespace-nowrap text-primary tabular-nums">
-              {qrDiscount}
-            </strong>
-          </div>
-        )}
+      <div className="divide-y divide-border" data-pdp-checkout-benefits>
         {couponRows}
         {bundleRow}
       </div>

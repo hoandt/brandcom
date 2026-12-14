@@ -78,7 +78,7 @@ export function resolveProductPromotion(config: ProductPromotionConfig, slug: st
     stickyBar: true,
     cartDrawer: true,
     bundleUpgrade: true,
-    defaultVariant: "first",
+    defaultVariant: "best-value",
     ...config.defaults,
     ...config.products.find((product) => product.slug === slug)?.settings,
   };

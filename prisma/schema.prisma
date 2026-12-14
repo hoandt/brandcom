@@ -330,6 +330,79 @@ model CassoStatementSync {
   fetchedAt    DateTime
 }
 
+enum CassoBalanceConnectionStatus {
+  PENDING
+  ACTIVE
+  ERROR
+  PAUSED
+  REMOVED
+  REJECTED
+}
+
+model CassoBalanceConnection {
+  accountId    String                       @id @map("account_id")
+  grantId      String?                      @unique @map("grant_id")
+  ptToken      String?                      @map("pt_token")
+  status       CassoBalanceConnectionStatus @default(PENDING)
+  errorMessage String?                      @map("error_message")
+  updatedAt    DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  accounts     CassoBalanceAccount[]
+  events       CassoBalanceEvent[]
+
+  @@map("casso_connections")
+}
+
+model CassoBalanceAccount {
+  accountId         String                 @map("account_id")
+  accountNumber     String                 @map("account_number")
+  balance           Decimal?
+  balanceAt         DateTime?              @map("balance_at") @db.Timestamptz(3)
+  balanceReceivedAt DateTime?              @map("balance_received_at") @db.Timestamptz(3)
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  connection        CassoBalanceConnection @relation(fields: [accountId], references: [accountId], onDelete: Restrict)
+
+  @@id([accountId, accountNumber])
+  @@map("casso_accounts")
+}
+
+model CassoBalanceEvent {
+  id                  Int                    @id @default(autoincrement())
+  accountId           String                 @map("account_id")
+  grantId             String                 @map("grant_id")
+  transactionId       String                 @map("transaction_id")
+  accountNumber       String                 @map("account_number")
+  amount              Decimal
+  currency            String
+  description         String
+  runningBalance      Decimal?               @map("running_balance")
+  transactionDatetime DateTime               @map("transaction_datetime") @db.Timestamptz(3)
+  environment         String
+  bankName            String?                @map("bank_name")
+  rawJson             String                 @map("raw_json") @db.Text
+  receivedAt          DateTime               @default(now()) @map("received_at") @db.Timestamptz(3)
+  connection          CassoBalanceConnection @relation(fields: [accountId], references: [accountId], onDelete: Restrict)
+
+  @@unique([grantId, transactionId])
+  @@index([grantId, transactionDatetime])
+  @@index([accountId, accountNumber, transactionDatetime])
+  @@index([transactionDatetime, id])
+  @@map("casso_balance_events")
+}
+
+model CassoWebhookLog {
+  id          Int      @id @default(autoincrement())
+  receivedAt  DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+  type        String
+  code        String
+  grantId     String?  @map("grant_id")
+  signatureOk Boolean  @map("signature_ok")
+  statusCode  Int      @map("status_code")
+  rawBody     String?  @map("raw_body") @db.Text
+
+  @@index([receivedAt])
+  @@map("casso_webhook_log")
+}
+
 enum OrderWebhookStatus {
   PENDING
   DELIVERED

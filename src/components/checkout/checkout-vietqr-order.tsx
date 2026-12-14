@@ -135,7 +135,7 @@ export function CheckoutVietQrOrder({ id }: { id: string }) {
             <div className="min-w-0 space-y-4 border-t border-border/70 px-3 py-4 sm:px-5">
               {/* Order items */}
               <div>
-                <h2 className="m-0 mb-2.5 flex items-center gap-1.5 font-sans text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <h2 className="m-0 mb-2.5 flex items-center gap-1.5 font-sans text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground/70">
                   <Package className="size-3.5 shrink-0" aria-hidden="true" />
                   <span>{account("orderItems")}</span>
                 </h2>
@@ -170,12 +170,12 @@ export function CheckoutVietQrOrder({ id }: { id: string }) {
               <div className="grid gap-4 border-t border-border/60 pt-4 sm:grid-cols-2 sm:gap-5">
                 <div className="space-y-2.5 sm:space-y-3">
                   <div>
-                    <h3 className="m-0 mb-1.5 flex items-center gap-1.5 font-sans text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <h3 className="m-0 mb-1.5 flex items-center gap-1.5 font-sans text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground/70">
                       <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
                       <span>{account("shippingAddress")}</span>
                     </h3>
                     <address className="m-0 text-xs leading-relaxed not-italic text-muted-foreground">
-                      <p className="m-0 font-medium text-foreground">{order.customerName} · {order.customerPhone}</p>
+                      <p className="m-0 font-medium text-foreground"><span className="capitalize">{order.customerName}</span> · {order.customerPhone}</p>
                       <p className="m-0 mt-0.5">{[order.address, order.ward, order.district, order.province].filter(Boolean).join(", ")}</p>
                     </address>
                   </div>
@@ -189,7 +189,7 @@ export function CheckoutVietQrOrder({ id }: { id: string }) {
                 </div>
 
                 <div className="border-t border-border/50 pt-3 sm:border-t-0 sm:pt-0">
-                  <h3 className="m-0 mb-1.5 font-sans text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <h3 className="m-0 mb-1.5 font-sans text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground/70">
                     {t("billDetails")}
                   </h3>
                   <dl className="m-0 space-y-1.5 text-xs tabular-nums">

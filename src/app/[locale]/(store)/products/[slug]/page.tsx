@@ -28,7 +28,7 @@ import { cn, formatPrice, formatStorefrontProductName } from "@/lib/utils";
 
 type Props = {
   params: Promise<{ locale: string; slug: string }>;
-  searchParams: Promise<{ preview?: string | string[]; variant?: string | string[] }>;
+  searchParams: Promise<{ preview?: string | string[]; variant?: string | string[]; quickOrder?: string | string[] }>;
 };
 
 async function markdownToPlainText(input?: string | null): Promise<string> {
@@ -144,7 +144,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProductPage({ params, searchParams }: Props) {
   const { locale, slug } = await params;
-  const { preview, variant: variantId } = await searchParams;
+  const { preview, variant: variantId, quickOrder } = await searchParams;
+  const confirmationId = typeof quickOrder === "string" && /^[a-f0-9]{32}$/.test(quickOrder) ? quickOrder : undefined;
   const reviewPreview = process.env.NODE_ENV === "development" && preview !== "off"
     ? createReviewPreview() : undefined;
 
@@ -287,6 +288,8 @@ export default async function ProductPage({ params, searchParams }: Props) {
       <ProductClient
         key={initialVariantId ?? product.id}
         initialVariantId={initialVariantId}
+        signedIn={Boolean(session?.user?.id && session.user.email)}
+        quickOrderConfirmationId={confirmationId}
         promotion={promotion}
         reviewPreview={reviewPreview}
         currency={currency}

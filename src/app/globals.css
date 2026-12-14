@@ -52,9 +52,9 @@
 }
 
 :root {
-  --storefront-blush-start: #fff7f7;
-  --storefront-blush-middle: #fdeeed;
-  --storefront-blush-end: #f7dcdb;
+  --storefront-blush-start: #fdf2f2;
+  --storefront-blush-middle: #fbeaea;
+  --storefront-blush-end: #f7dfdf;
 
   --background: hsl(36, 24%, 98%);
   --foreground: hsl(24, 8%, 14%);
@@ -169,7 +169,7 @@
 }
 
 @utility storefront-blush-gradient {
-  @apply bg-gradient-to-br from-[var(--storefront-blush-start)] via-[var(--storefront-blush-middle)] to-[var(--storefront-blush-end)];
+  @apply bg-gradient-to-b from-[var(--storefront-blush-start)] via-[var(--storefront-blush-middle)] to-[var(--storefront-blush-end)];
 }
 
 @keyframes marquee {

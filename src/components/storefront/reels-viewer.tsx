@@ -87,7 +87,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
   const media = useTranslations("Homepage.media");
   const client = useQueryClient();
   const reactions = useReelLikes(locale);
-  const { source: cartDrawer } = useCartDrawer();
+  const { source: cartDrawer, open: openCartDrawer } = useCartDrawer();
   const playback = useReelPlaybackStore();
   const compactCount = useMemo(() => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }), [locale]);
   const titleId = useId();
@@ -301,6 +301,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
     if (active && productSlug === active.products[0]?.slug) trackReel("reel_featured_add_to_bag", active);
     setSurface(undefined);
     setNotice("addedToCart");
+    openCartDrawer(mode === "standalone" && desktopView ? "header" : "reels");
   }
 
   const exit = onExit ? (

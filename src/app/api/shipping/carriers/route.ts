@@ -1,29 +1,30 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { DEFAULT_TENANT_ID } from "@/lib/store-settings";
+import { DEFAULT_TENANT_ID, getStoreSettings } from "@/lib/store-settings";
 import {
   getCarrierScheduleStatus,
   parseCarrierOperatingSchedule,
 } from "@/lib/shipping/carrier-schedule";
+import { getQuickOrderShippingFee } from "@/lib/shipping/settings";
 import { noStoreHeaders } from "@/lib/storefront-cache";
 
 export async function GET() {
   try {
-    const settings = await prisma.carrierSettings.findMany({
-      where: {
-        tenantId: DEFAULT_TENANT_ID,
-        enabled: true,
-      },
-      select: {
-        carrier: true,
-        senderName: true,
-        serviceType: true,
-        defaultCodAmount: true,
-        defaultDeliverInstruction: true,
-        operatingSchedule: true,
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    const [settings, storeSettings] = await Promise.all([
+      prisma.carrierSettings.findMany({
+        where: { tenantId: DEFAULT_TENANT_ID, enabled: true },
+        select: {
+          carrier: true,
+          senderName: true,
+          serviceType: true,
+          defaultCodAmount: true,
+          defaultDeliverInstruction: true,
+          operatingSchedule: true,
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+      getStoreSettings(),
+    ]);
 
     const now = new Date();
     const activeCarriers = settings.map((s) => {
@@ -45,6 +46,7 @@ export async function GET() {
         name: s.senderName || s.carrier.toUpperCase(),
         serviceType: s.serviceType,
         baseFee: s.defaultCodAmount,
+        quickOrderFee: getQuickOrderShippingFee(s, storeSettings.fallbackShippingFee),
         estimatedDelivery: sla,
         operatingSchedule: schedule,
         isAvailableNow: scheduleStatus.isOpen,

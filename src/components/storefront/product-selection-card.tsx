@@ -6,6 +6,9 @@ import Link from "next/link";
 import { Check, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useCartDrawer } from "@/components/store/cart-drawer-context";
+import { compareSizes, extractConsistentVariantAxes, getColorSwatch } from "@/lib/variant-attributes";
+import { cn } from "@/lib/utils";
 import { useCartStore } from "@/stores/cart-store";
 import { ProductBogoBadge } from "./product-bogo-badge";
 import styles from "./product-selection-card.module.css";
@@ -51,7 +54,9 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
   const t = useTranslations("Homepage.productSelection");
   const tHome = useTranslations("Homepage");
   const tProduct = useTranslations("Product");
+  const tOffer = useTranslations("ProductOffer");
   const tPromotions = useTranslations("Promotions");
+  const { open: openCartDrawer } = useCartDrawer();
   const [color, setColor] = useState<string>();
   const [open, setOpen] = useState(false);
   const [variantId, setVariantId] = useState<string>();
@@ -64,6 +69,47 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
   const singleVariant = product.variants.length === 1 ? product.variants[0] : undefined;
   const canQuickAdd = product.variants.some((variant) => variant.stock > 0);
   const selected = variants.find((variant) => variant.id === variantId);
+  const { parsed: parsedVariants, isConsistent: hasConsistentAxes } = extractConsistentVariantAxes(variants);
+  const structuredVariants = hasConsistentAxes
+    ? variants.map((variant, index) => ({
+      ...variant,
+      parsedColor: parsedVariants[index].color,
+      parsedSize: parsedVariants[index].size,
+      parsedPairCount: parsedVariants[index].pairCount,
+    }))
+    : [];
+  const axisColors = hasConsistentAxes
+    ? [...new Set(structuredVariants.map((variant) => variant.parsedColor).filter((value): value is string => value !== null))]
+    : [];
+  const axisSizes = hasConsistentAxes
+    ? [...new Set(structuredVariants.map((variant) => variant.parsedSize).filter((value): value is string => value !== null))].sort(compareSizes)
+    : [];
+  const axisPairCounts = hasConsistentAxes
+    ? [...new Set(structuredVariants.map((variant) => variant.parsedPairCount).filter((value): value is number => value !== null))].sort((a, b) => a - b)
+    : [];
+  const useAxisPicker = hasConsistentAxes && (axisColors.length > 0 || axisSizes.length > 0 || axisPairCounts.length > 0);
+  const selectedStructured = structuredVariants.find((variant) => variant.id === variantId);
+
+  function pickStructuredVariant(match: { color?: string | null; size?: string | null; pairCount?: number | null }) {
+    const inStock = structuredVariants.filter((variant) => variant.stock > 0);
+    const pool = inStock.filter((variant) =>
+      (match.color === undefined || variant.parsedColor === match.color)
+      && (match.size === undefined || variant.parsedSize === match.size)
+      && (match.pairCount === undefined || variant.parsedPairCount === match.pairCount),
+    );
+    return (
+      pool.find((variant) =>
+        (match.color !== undefined || variant.parsedColor === selectedStructured?.parsedColor)
+        && (match.size !== undefined || variant.parsedSize === selectedStructured?.parsedSize)
+        && (match.pairCount !== undefined || variant.parsedPairCount === selectedStructured?.parsedPairCount),
+      )
+      ?? pool.find((variant) =>
+        (match.size !== undefined || variant.parsedSize === selectedStructured?.parsedSize)
+        && (match.color !== undefined || variant.parsedColor === selectedStructured?.parsedColor),
+      )
+      ?? pool[0]
+    );
+  }
   const selectedQuantity = useCartStore((state) => state.items.find((item) => item.variantId === variantId)?.quantity ?? 0);
   const atStockLimit = Boolean(selected && selectedQuantity >= selected.stock);
   const badge = offerLabel ?? (product.badge ? t(product.badge) : undefined);
@@ -95,6 +141,7 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
     });
     setFeedback({ kind: "added" });
     setOpen(false);
+    openCartDrawer("header");
   }
 
   const quickAddLabel = t("quickAddFor", { product: product.title });
@@ -144,7 +191,23 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
             setOpen(nextOpen);
             if (nextOpen) {
               const preferred = variants.find(variant => variant.id === preferredVariantId && variant.stock > 0);
-              setVariantId(preferred?.id ?? (variants.length === 1 && variants[0].stock > 0 ? variants[0].id : undefined));
+              const firstAvailable = variants.find(variant => variant.stock > 0);
+              let bestDeal: SelectionVariant | undefined;
+              if (useAxisPicker && axisPairCounts.length > 1) {
+                const base = structuredVariants.find(variant => variant.stock > 0);
+                if (base) {
+                  bestDeal = structuredVariants
+                    .filter(variant =>
+                      variant.stock > 0
+                      && variant.parsedColor === base.parsedColor
+                      && variant.parsedSize === base.parsedSize
+                      && variant.parsedPairCount !== null
+                      && variant.parsedPairCount > 0,
+                    )
+                    .sort((a, b) => (a.amount / a.parsedPairCount!) - (b.amount / b.parsedPairCount!))[0];
+                }
+              }
+              setVariantId(preferred?.id ?? (useAxisPicker ? (bestDeal ?? firstAvailable)?.id : (variants.length === 1 && variants[0].stock > 0 ? variants[0].id : undefined)));
             }
           }}>
             <DialogTrigger className={addButton} title={quickAddLabel} aria-label={quickAddLabel}>
@@ -153,26 +216,138 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
             <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] max-w-[calc(100%-2rem)] gap-4 overflow-y-auto rounded-md bg-[#fbf8f3] p-5 sm:max-w-md sm:p-6">
               <div className="pr-8">
                 <DialogTitle className="text-2xl leading-tight text-primary">{product.title}</DialogTitle>
-                <DialogDescription className="mt-1.5">{tProduct("variantLabel")}</DialogDescription>
+                <DialogDescription className="mt-1.5">{selected ? selected.price : tProduct("variantLabel")}</DialogDescription>
               </div>
               <DialogClose render={<button type="button" aria-label={t("closeOptions")} className="absolute top-3 right-3 grid size-10 place-items-center rounded-sm text-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary" />}>
                 <X aria-hidden="true" className="size-4" />
               </DialogClose>
-              <div role="group" aria-label={tProduct("variantLabel")} className="grid gap-2">
-                {variants.map((variant) => (
-                  <button
-                    key={variant.id}
-                    type="button"
-                    aria-pressed={variant.id === variantId}
-                    disabled={variant.stock <= 0}
-                    onClick={() => setVariantId(variant.id)}
-                    className="flex min-h-11 items-center justify-between gap-3 rounded-sm border border-primary/15 px-3 py-2 text-left text-sm text-foreground hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/5 disabled:opacity-55"
-                  >
-                    <span>{variant.name}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-primary">{variant.stock > 0 ? variant.price : tProduct("outOfStock")}</span>
-                  </button>
-                ))}
-              </div>
+              {useAxisPicker ? (
+                <div className="grid gap-3.5">
+                  {axisColors.length > 0 && (
+                    <fieldset className="min-w-0">
+                      <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground/80">
+                        {tOffer("colorChoice")}
+                        {selectedStructured?.parsedColor && (
+                          <span className="font-semibold normal-case tracking-normal text-foreground"> · {selectedStructured.parsedColor}</span>
+                        )}
+                      </legend>
+                      <div className="flex flex-wrap gap-2">
+                        {axisColors.map((optionColor) => {
+                          const next = pickStructuredVariant({ color: optionColor });
+                          const isSelected = selectedStructured?.parsedColor === optionColor;
+                          const swatch = getColorSwatch(optionColor);
+                          return (
+                            <button
+                              key={optionColor}
+                              type="button"
+                              aria-pressed={isSelected}
+                              disabled={!next}
+                              onClick={() => next && setVariantId(next.id)}
+                              className={cn(
+                                "inline-flex min-h-10 items-center gap-2 rounded-lg border-[1.5px] bg-background px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                                isSelected ? "border-primary bg-primary/5 text-primary" : "border-primary/20 text-foreground hover:border-primary/50",
+                                !next && "cursor-not-allowed opacity-45 line-through",
+                              )}
+                            >
+                              {swatch && <span aria-hidden="true" className="size-3.5 shrink-0 rounded-full border border-foreground/20" style={{ backgroundColor: swatch }} />}
+                              <span>{optionColor}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
+                  {axisSizes.length > 0 && (
+                    <fieldset className="min-w-0">
+                      <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground/80">
+                        {tOffer("sizeChoice")}
+                      </legend>
+                      <div className="flex flex-wrap gap-2">
+                        {axisSizes.map((optionSize) => {
+                          const next = pickStructuredVariant({ size: optionSize });
+                          const isSelected = selectedStructured?.parsedSize === optionSize;
+                          return (
+                            <button
+                              key={optionSize}
+                              type="button"
+                              aria-pressed={isSelected}
+                              disabled={!next}
+                              onClick={() => next && setVariantId(next.id)}
+                              className={cn(
+                                "min-h-10 min-w-12 rounded-lg border-[1.5px] bg-background px-3.5 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                                isSelected ? "border-primary bg-primary/5 text-primary" : "border-primary/20 text-foreground hover:border-primary/50",
+                                !next && "cursor-not-allowed opacity-45 line-through",
+                              )}
+                            >
+                              {optionSize}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
+                  {axisPairCounts.length > 0 && (
+                    <fieldset className="min-w-0">
+
+                      <div className={cn("grid gap-2", axisPairCounts.length === 1 ? "grid-cols-1" : axisPairCounts.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
+                        {axisPairCounts.map((count) => {
+                          const match = structuredVariants.find((variant) =>
+                            variant.parsedPairCount === count
+                            && variant.parsedColor === (selectedStructured?.parsedColor ?? null)
+                            && variant.parsedSize === (selectedStructured?.parsedSize ?? null),
+                          );
+                          const isOutOfStock = !match || match.stock <= 0;
+                          const isSelected = selectedStructured?.parsedPairCount === count;
+                          return (
+                            <button
+                              key={count}
+                              type="button"
+                              aria-pressed={isSelected}
+                              disabled={isOutOfStock}
+                              onClick={() => match && setVariantId(match.id)}
+                              className={cn(
+                                "relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-2 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                                isSelected
+                                  ? "border-primary bg-white ring-1 ring-inset ring-primary shadow-[0_5px_14px_-4px_rgba(102,29,49,0.2)]"
+                                  : "border-border/75 bg-white/65 hover:border-primary/45 hover:bg-white",
+                                isOutOfStock && "cursor-not-allowed opacity-40",
+                              )}
+                            >
+                              {isSelected && !isOutOfStock && (
+                                <span aria-hidden="true" className="absolute top-1.5 right-1.5 grid size-4 place-items-center rounded-full bg-primary text-primary-foreground">
+                                  <Check className="size-2.5" strokeWidth={3} />
+                                </span>
+                              )}
+                              <span className={cn("text-xs font-medium", isSelected ? "text-primary/85" : "text-muted-foreground/75")}>
+                                {tOffer("bundleQuantity", { count })}
+                              </span>
+                              <span className={cn("text-sm tabular-nums", isSelected ? "font-bold text-primary" : "font-semibold text-foreground/75")}>
+                                {isOutOfStock ? tProduct("outOfStock") : match.price}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
+                </div>
+              ) : (
+                <div role="group" aria-label={tProduct("variantLabel")} className="grid gap-2">
+                  {variants.map((variant) => (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      aria-pressed={variant.id === variantId}
+                      disabled={variant.stock <= 0}
+                      onClick={() => setVariantId(variant.id)}
+                      className="flex min-h-11 items-center justify-between gap-3 rounded-sm border border-primary/15 px-3 py-2 text-left text-sm text-foreground hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/5 disabled:opacity-55"
+                    >
+                      <span>{variant.name}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-primary">{variant.stock > 0 ? variant.price : tProduct("outOfStock")}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               {atStockLimit && <p role="status" className="text-sm text-muted-foreground">{t("stockLimit")}</p>}
               <button
                 type="button"
@@ -180,7 +355,7 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
                 onClick={() => { if (selected) addVariant(selected); }}
                 className="min-h-11 rounded-sm bg-primary px-4 py-2 font-sans text-sm text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-45"
               >
-                {tProduct("addToBag")}
+                {selected ? `${tProduct("addToBag")} · ${selected.price}` : tProduct("addToBag")}
               </button>
             </DialogContent>
           </Dialog>

@@ -4,14 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import { useFormatter, useTranslations } from "next-intl";
 import { useId, useState } from "react";
-import { LockKeyhole, MapPin, RotateCcw, Truck } from "lucide-react";
+import { Check, ChevronRight, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import type { Location } from "@/components/checkout/address-cascader";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
 import type { PromotionSettings } from "@/lib/product-promotion";
 import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
-import { getCheckoutCarriers, shippingCarriersQueryOptions } from "@/lib/shipping/storefront-carriers";
+import { getCheckoutCarriers, getVisibleShippingCarriers, shippingCarriersQueryOptions, type ShippingCarrier } from "@/lib/shipping/storefront-carriers";
+import { cn } from "@/lib/utils";
 import type { VoucherBenefit } from "@/lib/voucher/calculator";
 import { getBogoVariantIds, isBogoBenefit } from "@/lib/voucher/bogo";
 import type { OverviewCoupon } from "./product-offers-overview";
@@ -86,12 +86,12 @@ const carrierLogos = [
   { id: "spx", src: "/spx-express-logo.svg", width: 75, height: 30 },
 ] as const;
 
-function CarrierLogo({ logo, alt = "" }: { logo: typeof carrierLogos[number]; alt?: string }) {
+function CarrierLogo({ logo }: { logo: typeof carrierLogos[number] }) {
   return (
     <span className="relative grid h-[1.125rem] w-10 shrink-0 place-items-center overflow-hidden">
       <Image
         src={logo.src}
-        alt={alt}
+        alt=""
         width={logo.width}
         height={logo.height}
         unoptimized
@@ -101,21 +101,45 @@ function CarrierLogo({ logo, alt = "" }: { logo: typeof carrierLogos[number]; al
   );
 }
 
-export function ProductDeliveryDetails({ express, returnPolicy, onShowPolicy, open, onOpenChange }: {
-  express?: PromotionSettings["expressShipping"];
+export function ProductPurchaseAssurances({ returnPolicy, onShowPolicy }: {
   returnPolicy?: string;
   onShowPolicy: () => void;
+}) {
+  const t = useTranslations("ProductOffer");
+
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5">
+        <ShieldCheck className="size-3.5" aria-hidden="true" />
+        {t("discreetPackaging")}
+      </span>
+      <span aria-hidden="true">·</span>
+      <a href="#product-shipping" onClick={onShowPolicy} className="inline-flex min-h-8 items-center gap-1.5 underline-offset-4 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+        <RotateCcw className="size-3.5" aria-hidden="true" />
+        {t(!returnPolicy || /\b7\s+ngày\b/iu.test(returnPolicy) ? "sevenDayReturns" : "returnPolicy")}
+      </a>
+    </div>
+  );
+}
+
+export function ProductDeliveryDetails({ express, open, onOpenChange, selectedCarrier, insideQuickOrder, freeShipping, carrierSelection }: {
+  express?: PromotionSettings["expressShipping"];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  selectedCarrier?: ShippingCarrier;
+  insideQuickOrder?: boolean;
+  freeShipping?: boolean;
+  carrierSelection?: { options: ShippingCarrier[]; onSelect: (carrierId: string) => void };
 }) {
   const t = useTranslations("ProductOffer.purchaseBenefits");
   const tOffer = useTranslations("ProductOffer");
   const tCheckout = useTranslations("Checkout");
+  const tQuickOrder = useTranslations("Product.quickOrder");
   const formatter = useFormatter();
   const heading = useId();
   const [provinceId, setProvinceId] = useState("");
   const carriers = useQuery(shippingCarriersQueryOptions);
-  const enabledCarriers = carriers.data ?? [];
+  const enabledCarriers = getVisibleShippingCarriers(carriers.data ?? []);
   const provinces = useQuery({
     queryKey: ["shipping-provinces"],
     queryFn: async ({ signal }): Promise<Location[]> => {
@@ -126,7 +150,7 @@ export function ProductDeliveryDetails({ express, returnPolicy, onShowPolicy, op
       if (!Array.isArray(locations) || !locations.length) throw new Error("Delivery areas unavailable");
       return locations;
     },
-    enabled: open && enabledCarriers.length > 0,
+    enabled: open && !carrierSelection && enabledCarriers.length > 0,
     staleTime: 60 * 60_000,
     refetchOnWindowFocus: false,
   });
@@ -141,77 +165,74 @@ export function ProductDeliveryDetails({ express, returnPolicy, onShowPolicy, op
   }
 
   const selectedProvince = provinces.data?.find(({ location_id }) => location_id === provinceId);
-  const eligibleCarriers = selectedProvince ? getCheckoutCarriers(enabledCarriers, selectedProvince) : enabledCarriers;
-  const grab = eligibleCarriers.find(({ id }) => id === GRAB_CARRIER);
-  const primaryCarrier = grab ?? eligibleCarriers[0];
+  const eligibleCarriers = carrierSelection?.options ?? (selectedProvince ? getCheckoutCarriers(enabledCarriers, selectedProvince) : enabledCarriers);
+  const primaryCarrier = selectedCarrier ?? eligibleCarriers.find(({ id }) => id === GRAB_CARRIER) ?? eligibleCarriers[0];
+  const isGrab = primaryCarrier?.id === GRAB_CARRIER;
   const primaryLogo = carrierLogos.find(({ id }) => id === primaryCarrier?.id);
   const estimate = primaryCarrier?.estimatedDelivery;
   const deliveryTime = estimate ? localizeEstimate(estimate) : undefined;
   const deliveryBadge = primaryCarrier?.isAvailableNow === false
     ? tCheckout("shippingOutsideHours")
-    : deliveryTime ?? (grab ? tCheckout("shippingInstant") : undefined);
-  const deliveryArea = grab ? undefined : selectedProvince?.name;
+    : deliveryTime;
+  const hasFreeShipping = insideQuickOrder && freeShipping && selectedCarrier && carriers.isSuccess;
+  const deliveryAction = carrierSelection ? tCheckout("shippingCarrier") : t("chooseDeliveryArea");
   const shippingDays = express && express.days
     .slice().sort((a, b) => a - b)
     .map((day) => formatter.dateTime(new Date(Date.UTC(2024, 0, 7 + day)), { weekday: "short", timeZone: "UTC" }))
     .join(", ");
-  const trustIcon = "size-3.5 shrink-0 text-muted-foreground";
+  if (!open && !carriers.isError && carriers.data?.length && enabledCarriers.length === 0) return null;
 
   return (
-    <section aria-labelledby={heading} className="min-w-0 rounded-lg border border-primary/15 bg-background p-3 lg:p-4" data-pdp-shipping-card>
-      <h2 id={heading} className="sr-only">{t("deliveryInformation")}</h2>
+    <section aria-labelledby={heading} className="min-w-0 text-center" data-pdp-shipping-card>
+      {insideQuickOrder
+        ? <h3 id={heading} className="m-0 mb-1.5 text-left font-sans text-sm leading-tight font-semibold">{tQuickOrder("shipping")}</h3>
+        : <h2 id={heading} className="sr-only">{t("deliveryInformation")}</h2>}
       <Dialog open={open} onOpenChange={handleDialogChange}>
-        <div className="flex items-center gap-2.5 lg:gap-3" data-pdp-delivery-estimate>
+        <DialogTrigger
+          type="button"
+          aria-label={!carrierSelection && selectedProvince ? `${deliveryAction} · ${selectedProvince.name}` : deliveryAction}
+          aria-describedby={insideQuickOrder ? `${heading}-estimate${hasFreeShipping ? ` ${heading}-savings` : ""}` : undefined}
+          className={cn(
+            "inline-flex max-w-full items-center text-xs text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+            insideQuickOrder
+              ? "min-h-11 w-full gap-2 rounded-xl bg-[#FAF2F0] px-2.5 py-2 text-left hover:bg-primary/10"
+              : "min-h-8 gap-1.5 rounded-sm px-1",
+          )}
+          data-pdp-delivery-estimate
+        >
           {!carriers.isError && primaryLogo ? (
-            <CarrierLogo logo={primaryLogo} alt={grab ? grab.name : ""} />
+            <CarrierLogo logo={primaryLogo} />
           ) : (
-            <span className="grid w-10 shrink-0 place-items-center">
-              <Truck className="size-4 text-muted-foreground" strokeWidth={1.7} aria-hidden="true" />
-            </span>
+            <Truck className="size-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
           )}
-          {carriers.isPending ? (
-            <div role="status" className="min-w-0 flex-1">
-              <span className="sr-only">{t("loadingDelivery")}</span>
-              <Skeleton className="h-4 w-52 max-w-full" />
-            </div>
-          ) : carriers.isError ? (
-            <p role="status" className="m-0 text-xs leading-snug text-muted-foreground">{t("deliveryUnavailable")}</p>
-          ) : primaryCarrier ? (
-            <div className="min-w-0 flex-1">
-              <p className="m-0 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm leading-snug">
-                <strong className="font-semibold">{grab ? t("grabExpressCity") : primaryCarrier.name}</strong>
-                {deliveryBadge && (
-                  <span className="rounded-md bg-muted px-2 py-1 text-xs leading-none font-medium text-foreground">
-                    {deliveryBadge}
-                  </span>
-                )}
-              </p>
-              {deliveryArea && <p className="mt-1 mb-0 text-xs leading-snug text-muted-foreground">{deliveryArea}</p>}
-            </div>
-          ) : (
-            <p className="m-0 text-xs leading-snug text-muted-foreground">{t("noCarrier")}</p>
-          )}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border pt-3 text-xs font-medium text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5 py-1">
-            <LockKeyhole className={trustIcon} strokeWidth={1.7} aria-hidden="true" />
-            {tOffer("discreetPackaging")}
+          <span className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", insideQuickOrder && "flex-1")}>
+            {carriers.isPending ? (
+              <span id={`${heading}-estimate`} role="status" className="min-w-0">
+                <span className="sr-only">{t("loadingDelivery")}</span>
+                <span aria-hidden="true" className="block h-3 w-28 max-w-full rounded-sm bg-muted motion-safe:animate-pulse" />
+              </span>
+            ) : carriers.isError ? (
+              <span id={`${heading}-estimate`} role="status">{t("deliveryUnavailable")}</span>
+            ) : primaryCarrier ? (
+              <span id={`${heading}-estimate`} className={cn("min-w-0 gap-x-1.5", insideQuickOrder ? "grid flex-1 basis-24" : "flex flex-wrap justify-center")}>
+                <strong className="font-semibold text-foreground">{isGrab ? t("grabExpressCity") : primaryCarrier.name}</strong>
+                {deliveryBadge && <>{!insideQuickOrder && <span aria-hidden="true">·</span>}<span>{deliveryBadge}</span></>}
+              </span>
+            ) : (
+              <span id={`${heading}-estimate`}>{t("noCarrier")}</span>
+            )}
+            {hasFreeShipping && (
+              <span id={`${heading}-savings`} className="flex max-w-full items-center gap-1 rounded-md bg-[#E6F2EC] px-1.5 py-1 text-[10px] leading-tight font-semibold text-[#235C49]">
+                <Truck className="size-3 shrink-0" aria-hidden="true" />
+                {t("freeShipping")}
+              </span>
+            )}
           </span>
-          <a href="#product-shipping" onClick={onShowPolicy} className="inline-flex min-h-8 items-center gap-1.5 underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary">
-            <RotateCcw className={trustIcon} strokeWidth={1.7} aria-hidden="true" />
-            {tOffer(!returnPolicy || /\b7\s+ngày\b/iu.test(returnPolicy) ? "sevenDayReturns" : "returnPolicy")}
-          </a>
-          <DialogTrigger
-            aria-label={selectedProvince ? `${t("chooseDeliveryArea")} · ${selectedProvince.name}` : t("chooseDeliveryArea")}
-            className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-left font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <MapPin className={trustIcon} strokeWidth={1.7} aria-hidden="true" />
-            <span className="min-w-0">{t("checkDeliveryArea")}</span>
-          </DialogTrigger>
-        </div>
+          <ChevronRight className={cn("size-3.5 shrink-0", insideQuickOrder && "ml-auto text-primary")} aria-hidden="true" />
+        </DialogTrigger>
         <DialogContent className="max-h-[80dvh] overflow-y-auto p-5 sm:max-w-md">
           <DialogHeader className="pr-6">
-            <DialogTitle className="m-0 font-sans text-lg font-semibold">{t("deliveryInformation")}</DialogTitle>
+            <DialogTitle className="m-0 font-sans text-lg font-semibold">{carrierSelection ? deliveryAction : t("deliveryInformation")}</DialogTitle>
             <DialogDescription>{tOffer("shippingAtCheckout")}</DialogDescription>
           </DialogHeader>
           {carriers.isPending && <p role="status" className="m-0 text-muted-foreground">{t("loadingDelivery")}</p>}
@@ -224,7 +245,7 @@ export function ProductDeliveryDetails({ express, returnPolicy, onShowPolicy, op
           {!carriers.isPending && !carriers.isError && (
             enabledCarriers.length ? (
               <div className="grid gap-3">
-                {provinces.isError ? (
+                {!carrierSelection && (provinces.isError ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <p role="status" className="m-0 text-muted-foreground">{t("deliveryAreasUnavailable")}</p>
                     <Button type="button" variant="outline" size="xs" onClick={() => void provinces.refetch()}>{t("retry")}</Button>
@@ -242,24 +263,48 @@ export function ProductDeliveryDetails({ express, returnPolicy, onShowPolicy, op
                       {provinces.data?.map(({ location_id, name }) => <option key={location_id} value={location_id}>{name}</option>)}
                     </select>
                   </label>
-                )}
+                ))}
                 {eligibleCarriers.length ? (
                   <ul className="grid gap-2">
                     {eligibleCarriers.map((carrier) => {
                       const logo = carrierLogos.find(({ id }) => id === carrier.id);
-                      return (
-                        <li key={carrier.id} className="rounded-lg border border-border px-3 py-2.5">
-                          <div className="flex items-center gap-2">
+                      const selected = carrier.id === selectedCarrier?.id;
+                      const carrierDetails = (
+                        <span className="block min-w-0">
+                          <span className="flex items-center gap-2">
                             {logo && <CarrierLogo logo={logo} />}
                             <span className="font-medium">{carrier.id === GRAB_CARRIER ? t("grabExpress") : carrier.name}</span>
-                          </div>
-                          {carrier.id === GRAB_CARRIER && <p className="mt-1 mb-0 text-xs text-muted-foreground">{t("grabCoverage")}</p>}
+                          </span>
+                          {carrier.id === GRAB_CARRIER && <span className="mt-1 block text-xs text-muted-foreground">{t("grabCoverage")}</span>}
                           {(carrier.estimatedDelivery || carrier.isAvailableNow === false) && (
-                            <p className="mt-1 mb-0 text-xs text-muted-foreground">
+                            <span className="mt-1 block text-xs text-muted-foreground">
                               {carrier.isAvailableNow === false ? tCheckout("shippingOutsideHours") : t("deliveryEstimate", { estimate: localizeEstimate(carrier.estimatedDelivery ?? "") })}
-                            </p>
+                            </span>
                           )}
-                          {carrier.operatingHoursLabel && <p className="mt-1 mb-0 text-xs text-muted-foreground">{t("deliveryHours", { hours: carrier.operatingHoursLabel })}</p>}
+                          {carrier.operatingHoursLabel && <span className="mt-1 block text-xs text-muted-foreground">{t("deliveryHours", { hours: carrier.operatingHoursLabel })}</span>}
+                        </span>
+                      );
+                      return (
+                        <li key={carrier.id}>
+                          {carrierSelection ? (
+                            <button
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => {
+                                carrierSelection.onSelect(carrier.id);
+                                onOpenChange(false);
+                              }}
+                              className={cn(
+                                "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left hover:border-primary/55 focus-visible:outline-2 focus-visible:outline-primary",
+                                selected ? "border-primary bg-[#FCF2F3]" : "border-[#E8D9D7]",
+                              )}
+                            >
+                              {carrierDetails}
+                              {selected && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
+                            </button>
+                          ) : (
+                            <div className="rounded-lg border border-border px-3 py-2.5">{carrierDetails}</div>
+                          )}
                         </li>
                       );
                     })}

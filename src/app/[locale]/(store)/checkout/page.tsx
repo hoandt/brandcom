@@ -15,7 +15,6 @@ import {
   Trash2,
   Banknote,
   ChevronRight,
-  QrCode,
   Ticket,
   MapPin,
   Package,
@@ -31,6 +30,7 @@ import {
 } from "lucide-react";
 import { formatPrice, cn } from "@/lib/utils";
 import { AddressBook } from "@/components/checkout/address-book";
+import { addressBookQueryOptions, checkoutLocationFromAddress } from "@/components/checkout/address-book-query";
 import {
   CheckoutSection as Section,
   CheckoutSectionHeader as SectionHeader,
@@ -40,12 +40,13 @@ import {
 } from "@/components/checkout/checkout-layout";
 import { CheckoutVietQrOrder } from "@/components/checkout/checkout-vietqr-order";
 import type { Address, QuickAddressEdit } from "@/components/checkout/address-book-modal";
-import { LocationMap } from "@/components/checkout/location-map";
+import { StaticLocationMap } from "@/components/checkout/static-location-map";
 import { VoucherPickerDialog } from "@/components/checkout/voucher-picker-dialog";
 import { ZaloLoginDialog } from "@/components/auth/zalo-login-dialog";
 import { productActivityQueryOptions } from "@/components/storefront/product-urgency";
 import { getAuriaRepricedProductSlug } from "@/lib/auria-product-offers";
 import { getCheckoutCarriers, shippingCarriersQueryOptions } from "@/lib/shipping/storefront-carriers";
+import { fetchCheckoutQuote } from "@/lib/shipping/checkout-quote";
 import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
 import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getBestBogoDiscount, getBogoReward } from "@/lib/voucher/bogo";
@@ -71,10 +72,77 @@ const checkoutSchema = z.object({
 type CheckoutFormValues = z.infer<typeof checkoutSchema>;
 type PlacedOrder = { orderId: string; orderNumber: string };
 
-const quantityButton = "grid size-9 place-items-center rounded-full text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
+const quantityButton = "grid size-7 place-items-center rounded-full text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
 
-function CheckoutOption({ icon: Icon, selected, disabled = false, onClick, children, detail }: {
-  icon: React.ElementType;
+function CheckoutItemPrice({ amount, locale, currency }: { amount: number; locale: string; currency?: string }) {
+  const resolvedCurrency = currency || (locale === "vi" ? "VND" : "USD");
+  const parts = new Intl.NumberFormat(locale === "vi" ? "vi-VN" : locale === "th" ? "th-TH" : "en-US", {
+    style: "currency",
+    currency: resolvedCurrency,
+  }).formatToParts(amount);
+
+  return (
+    <span className="inline-flex items-baseline text-[17px] leading-none font-bold tracking-tight text-primary tabular-nums">
+      {parts.map((part, index) =>
+        part.type === "currency" ? (
+          <span
+            key={index}
+            className={cn("text-xs font-medium text-muted-foreground/80", index === 0 ? "mr-0.5" : "ml-0.5")}
+          >
+            {part.value}
+          </span>
+        ) : part.type === "literal" && !part.value.trim() ? null : (
+          <span key={index}>{part.value}</span>
+        ),
+      )}
+    </span>
+  );
+}
+
+const optionLogoTile = "grid h-9 w-12 shrink-0 place-items-center overflow-hidden rounded-[8px] border border-border/70 bg-white px-1.5";
+const optionIconTile = "grid h-9 w-12 shrink-0 place-items-center rounded-[8px] border border-border/60 bg-accent text-accent-foreground";
+
+function renderCarrierLogo(carrierId: string, isInstant: boolean) {
+  const normalized = carrierId.trim().toLowerCase();
+  if (normalized === GRAB_CARRIER) {
+    return (
+      <span className={optionLogoTile} aria-hidden="true">
+        <Image
+          src="/grab-logo.webp"
+          alt=""
+          width={256}
+          height={256}
+          unoptimized
+          className="h-7 w-full object-contain"
+        />
+      </span>
+    );
+  }
+  if (normalized === "spx" || normalized.includes("spx")) {
+    return (
+      <span className={optionLogoTile} aria-hidden="true">
+        <Image
+          src="/spx-express-logo.svg"
+          alt=""
+          width={75}
+          height={30}
+          unoptimized
+          className="h-4 w-full object-contain"
+        />
+      </span>
+    );
+  }
+  const FallbackIcon = isInstant ? Zap : Truck;
+  return (
+    <span className={optionIconTile} aria-hidden="true">
+      <FallbackIcon className="size-4" />
+    </span>
+  );
+}
+
+function CheckoutOption({ icon: Icon, leading, selected, disabled = false, onClick, children, detail }: {
+  icon?: React.ElementType;
+  leading?: React.ReactNode;
   selected: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -102,7 +170,7 @@ function CheckoutOption({ icon: Icon, selected, disabled = false, onClick, child
       )}>
         {selected && !disabled && <span className="size-2 rounded-full bg-primary" />}
       </span>
-      <span className={sectionIcon}><Icon className="size-4" aria-hidden="true" /></span>
+      {leading ?? (Icon ? <span className={sectionIcon}><Icon className="size-4" aria-hidden="true" /></span> : null)}
       <span className="min-w-0 flex-1">{children}</span>
       {detail}
     </button>
@@ -239,18 +307,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
     isError: isAddressQueryError,
     error: addressQueryError,
     refetch: refetchAddresses,
-  } = useQuery<Address[]>({
-    queryKey: ["user-addresses"],
-    queryFn: async () => {
-      const res = await fetch("/api/user/addresses");
-      if (!res.ok) throw new Error(res.status === 401 ? "Unauthorized" : "Failed to fetch");
-      const json = await res.json();
-      return json.data;
-    },
-    retry: false,
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
-  });
+  } = useQuery(addressBookQueryOptions);
   const isAddressUnauthorized =
     isAddressQueryError &&
     addressQueryError instanceof Error &&
@@ -271,7 +328,6 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
-  const storeName = storeSettingsData?.settings.storeName || "Store";
   const currency = storeSettingsData?.settings.currency;
   const fallbackShippingFee = storeSettingsData?.settings.fallbackShippingFee ?? 30000;
 
@@ -378,40 +434,15 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
         return { fee: 0 };
       }
 
-      const res = await fetch("/api/shipping/calculate", {
-        method: "POST",
-        signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          location: {
-            province: locationWatch.province,
-            district: locationWatch.district,
-            ward: locationWatch.ward,
-            provinceId: locationWatch.province?.location_id,
-            districtId: locationWatch.district?.location_id,
-            wardId: locationWatch.ward?.location_id,
-            detailAddress: addressWatch,
-          },
-          items: cartItems,
-          recipient: {
-            name: customerNameWatch,
-            phone: customerPhoneWatch,
-          },
-          carrier: selectedCarrier,
-          isCod,
-          codAmount: subtotal,
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        return { fee: err.fallbackFee ?? selectedCarrierSettings?.baseFee ?? fallbackShippingFee };
-      }
-      const data = await res.json();
-      return {
-        fee: data.fee ?? selectedCarrierSettings?.baseFee ?? fallbackShippingFee,
-        serviceType: data.serviceType,
-        parcel: data.parcel,
-      };
+      return fetchCheckoutQuote({
+        location: locationWatch,
+        address: addressWatch,
+        items: cartItems,
+        recipient: { name: customerNameWatch, phone: customerPhoneWatch },
+        carrier: selectedCarrier,
+        isCod,
+        subtotal,
+      }, selectedCarrierSettings?.baseFee ?? fallbackShippingFee, signal);
     },
     enabled: canCalculateShipping,
     staleTime: 1000 * 60 * 5,
@@ -488,11 +519,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
       setValue("customerName", address.name, { shouldValidate: true });
       setValue("customerPhone", address.phone, { shouldValidate: true });
       setValue("address", address.address, { shouldValidate: true });
-      setValue("location", {
-        province: { location_id: address.provinceId, name: address.provinceName },
-        district: { location_id: address.districtId, name: address.districtName },
-        ward: { location_id: address.wardId, name: address.wardName },
-      }, { shouldValidate: true });
+      setValue("location", checkoutLocationFromAddress(address), { shouldValidate: true });
     },
     [setValue]
   );
@@ -600,17 +627,46 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
 
   const paymentOptions = [
     {
-      id: "cod", value: "Cash on Delivery",
+      id: "cod",
+      value: "Cash on Delivery",
       label: t("cod"),
       discount: codDiscount,
-      icon: Banknote,
       subtitle: t("codDescription"),
+      leading: (
+        <span className={optionIconTile} aria-hidden="true">
+          <Banknote className="size-5" />
+        </span>
+      ),
+      detail: undefined as React.ReactNode,
     },
     {
-      id: "vnpay", value: "VNPAY",
+      id: "vnpay",
+      value: "VNPAY",
       label: "VietQR",
       discount: vietQrDiscount,
-      icon: QrCode,
+      subtitle: undefined as string | undefined,
+      leading: (
+        <span className={cn(optionLogoTile, "px-1")} aria-hidden="true">
+          <Image
+            src="/vietqr-logo.png"
+            alt=""
+            width={52}
+            height={18}
+            unoptimized
+            className="h-4 w-full object-contain"
+          />
+        </span>
+      ),
+      detail: (
+        <Image
+          src="/napas-logo.webp"
+          alt="NAPAS"
+          width={56}
+          height={15}
+          unoptimized
+          className="h-3 w-auto shrink-0 object-contain opacity-85"
+        />
+      ),
     },
   ];
 
@@ -669,7 +725,6 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
 
   const hasAddress = Boolean(watch("customerName") && watch("customerPhone") && watch("address"));
   const selectedAddress = savedAddresses.find(({ id }) => id === selectedAddressId);
-  const hasSelectedAddressPin = selectedAddress?.latitude != null && selectedAddress.longitude != null;
   const addressError = errors.customerName || errors.customerPhone || errors.address || errors.location;
   const needsDeliveryAddress =
     !isLoadingAddresses &&
@@ -776,7 +831,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
 
   return (
     <div className={cn(
-      "min-h-screen bg-muted/65 pb-[calc(9rem+env(safe-area-inset-bottom))] lg:pb-8",
+      "min-h-screen bg-muted/75 pb-[calc(9rem+env(safe-area-inset-bottom))] lg:pb-8",
       checkoutFeedback && "pb-[calc(11rem+env(safe-area-inset-bottom))]",
     )}>
       <form onSubmit={handleSubmit(onSubmit)}>
@@ -813,196 +868,239 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
 
         <div className={checkoutLayout}>
           <div className={checkoutGrid}>
-            <div className="grid min-w-0 gap-4">
+            <div className="grid min-w-0 gap-5">
 
               {/* Step 1: Address */}
-              {isLoadingAddresses ? (
-                <Section>
-                  <div className="space-y-2 p-4 motion-safe:animate-pulse sm:p-5">
-                    <div className="h-3.5 w-32 bg-muted/60 rounded-full" />
-                    <div className="h-3 w-52 bg-muted/40 rounded-full" />
-                  </div>
-                </Section>
-              ) : (
-                <Section>
-                  <button
-                    type="button"
-                    onClick={handleAddressAction}
+              <div>
+                <SectionHeader
+                  label={locale === "vi" ? "Địa chỉ giao hàng" : "Shipping address"}
+                  action={hasAddress && !isLoadingAddresses ? (
+                    <button
+                      type="button"
+                      onClick={handleAddressAction}
+                      className="text-xs font-medium text-primary transition-opacity hover:underline"
+                    >
+                      {locale === "vi" ? "Thay đổi" : "Change"}
+                    </button>
+                  ) : undefined}
+                />
+                {isLoadingAddresses ? (
+                  <Section>
+                    <div className="space-y-2 p-4 motion-safe:animate-pulse sm:p-5">
+                      <div className="h-3.5 w-32 bg-muted/60 rounded-full" />
+                      <div className="h-3 w-52 bg-muted/40 rounded-full" />
+                    </div>
+                  </Section>
+                ) : (
+                  <Section
                     className={cn(
-                      "flex w-full items-start gap-2.5 px-4 pt-3.5 pb-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-5 sm:pt-4",
-                      !hasAddress && "pb-4",
-                      addressError && !hasAddress && "ring-1 ring-inset ring-destructive/40"
+                      hasAddress && selectedAddress?.latitude != null && selectedAddress.longitude != null &&
+                        "grid sm:grid-cols-[minmax(0,1fr)_15rem] md:grid-cols-[minmax(0,1fr)_16.5rem]",
                     )}
                   >
-                    <span className={sectionIcon}><MapPin className="size-4" aria-hidden="true" /></span>
-                    <div className="flex-1 min-w-0">
-                      <p className="mb-0.5 text-[15px] leading-snug font-semibold text-foreground">
-                        {locale === "vi" ? "Địa chỉ giao hàng" : "Shipping address"}
-                      </p>
-                      {hasAddress ? (
-                        <>
-                          <div className="mb-0.5 flex flex-wrap items-baseline gap-x-2">
-                            <span className="text-sm font-medium text-foreground">{watch("customerName")}</span>
-                            <span className="text-xs text-muted-foreground">
-                              {watch("customerPhone")?.startsWith("0") ? `(+84) ${watch("customerPhone").slice(1)}` : watch("customerPhone")}
-                            </span>
-                          </div>
-                          <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                            {Array.from(
-                              new Set(
-                                [
-                                  watch("address"),
-                                  watch("location")?.ward?.name,
-                                  watch("location")?.district?.name,
-                                  watch("location")?.province?.name,
-                                ]
-                                  .map((part) => part?.trim())
-                                  .filter(Boolean)
-                              )
-                            ).join(", ")}
+                    <button
+                      type="button"
+                      onClick={handleAddressAction}
+                      className={cn(
+                        "flex h-full w-full items-center gap-2.5 px-4 py-3.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-5 sm:py-4",
+                        addressError && !hasAddress && "ring-1 ring-inset ring-destructive/40"
+                      )}
+                    >
+                      <span className={sectionIcon}><MapPin className="size-4" aria-hidden="true" /></span>
+                      <div className="flex-1 min-w-0">
+                        {hasAddress ? (
+                          <>
+                            <div className="mb-0.5 flex flex-wrap items-baseline gap-x-2">
+                              <span className="text-sm font-semibold capitalize text-foreground">{watch("customerName")}</span>
+                              <span className="text-xs text-muted-foreground">
+                                {watch("customerPhone")?.startsWith("0") ? `(+84) ${watch("customerPhone").slice(1)}` : watch("customerPhone")}
+                              </span>
+                            </div>
+                            <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">
+                              {Array.from(
+                                new Set(
+                                  [
+                                    watch("address"),
+                                    watch("location")?.ward?.name,
+                                    watch("location")?.district?.name,
+                                    watch("location")?.province?.name,
+                                  ]
+                                    .map((part) => part?.trim())
+                                    .filter(Boolean)
+                                )
+                              ).join(", ")}
+                            </p>
+                          </>
+                        ) : isAddressUnauthorized ? (
+                          <p className="text-sm font-semibold text-primary">
+                            {zaloT("addressPrompt")}
                           </p>
-                        </>
-                      ) : isAddressUnauthorized ? (
-                        <p className="text-sm font-semibold text-primary">
-                          {zaloT("addressPrompt")}
-                        </p>
-                      ) : (
-                        <p className={cn("text-sm font-semibold", addressError ? "text-destructive" : "text-muted-foreground")}>
-                          {locale === "vi" ? "Thêm địa chỉ giao hàng" : "Add an address"}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0 mt-0.5">
-                      {hasAddress && (
-                        <span className="text-xs font-medium text-primary">
-                          {locale === "vi" ? "Thay đổi" : "Change"}
-                        </span>
-                      )}
-                      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-                    </div>
-                  </button>
-                  {hasAddress && selectedAddress && (
-                    hasSelectedAddressPin ? (
-                      <div className="px-4 pb-3.5 sm:px-5 sm:pb-4">
+                        ) : (
+                          <p className={cn("text-sm font-semibold", addressError ? "text-destructive" : "text-muted-foreground")}>
+                            {locale === "vi" ? "Thêm địa chỉ giao hàng" : "Add an address"}
+                          </p>
+                        )}
+                      </div>
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                    {hasAddress && selectedAddress && (
+                      selectedAddress.latitude != null && selectedAddress.longitude != null ? (
                         <div
                           role="region"
                           aria-label={t("deliveryPin")}
-                          className="relative overflow-hidden rounded-[12px] border border-border/80"
+                          className="relative h-32 w-full overflow-hidden border-t border-border/60 sm:h-full sm:min-h-[120px] sm:border-t-0 sm:border-l"
                         >
-                          <LocationMap
-                            key={selectedAddress.id}
-                            initialLat={selectedAddress.latitude ?? undefined}
-                            initialLng={selectedAddress.longitude ?? undefined}
-                            readOnly
-                            className="relative h-32 w-full overflow-hidden rounded-none sm:h-36"
+                          <StaticLocationMap
+                            lat={selectedAddress.latitude}
+                            lng={selectedAddress.longitude}
+                            locale={locale}
+                            alt={t("deliveryPin")}
+                            width={360}
+                            height={180}
+                            className="relative h-full w-full overflow-hidden rounded-none"
                           />
-                          <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5">
+                          <div className="absolute top-2 right-2 z-30 flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => handleQuickAddressEdit(selectedAddress)}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-white px-3 text-xs font-semibold text-primary shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-white/95 px-2.5 text-xs font-semibold text-primary shadow-sm backdrop-blur-xs transition-colors hover:border-primary/40 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                             >
-                              <Pencil className="size-3.5" aria-hidden="true" />
+                              <Pencil className="size-3" aria-hidden="true" />
                               {t("quickEditAddress")}
                             </button>
                             <button
                               type="button"
                               onClick={() => handleQuickAddressEdit(selectedAddress, true)}
                               aria-label={t("expandMap")}
-                              className="inline-flex size-8 items-center justify-center rounded-full border border-border bg-white text-foreground shadow-sm transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:hidden"
+                              className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-white/95 text-foreground shadow-sm backdrop-blur-xs transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:hidden"
                             >
-                              <Maximize2 className="size-3.5" aria-hidden="true" />
+                              <Maximize2 className="size-3" aria-hidden="true" />
                             </button>
                           </div>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="px-4 pb-3 sm:px-5">
-                        <button
-                          type="button"
-                          onClick={() => handleQuickAddressEdit(selectedAddress)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/[0.06] px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
-                        >
-                          <Pencil className="size-3.5" aria-hidden="true" />
-                          {t("quickEditAddress")}
-                        </button>
-                      </div>
-                    )
-                  )}
-                </Section>
-              )}
-
-              <Section>
-                <SectionHeader
-                  icon={Package}
-                  label={locale === "vi" ? "Xem lại sản phẩm" : `Review items (${storeName})`}
-                  action={
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {cartItemCount} {locale === "vi" ? "sp" : cartItemCount === 1 ? "item" : "items"}
-                    </span>
-                  }
-                />
-                <ul className="mx-4 divide-y divide-border/60 sm:mx-5">
-                  {cartItems.map((item) => (
-                    <li key={item.variantId} className="flex items-start gap-3 py-3.5">
-                      <Link href={item.productSlug ? `/${locale}/products/${item.productSlug}` : "#"} className="shrink-0">
-                        <div className="relative size-14 overflow-hidden rounded-[8px] border border-border/60 bg-muted/60 sm:size-16">
-                          {item.image && <Image src={item.image} alt={item.productName} fill sizes="64px" className="object-cover" />}
-                        </div>
-                      </Link>
-                      <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
-                        <div className="min-w-0">
-                          <p className="line-clamp-2 text-sm leading-snug font-semibold text-foreground">{item.productName}</p>
-                          <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere] empty:hidden">
-                            {[item.variantName, item.sku?.trim() && `SKU ${item.sku}`].filter(Boolean).join(" · ")}
-                          </p>
-                          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
-                            <span className="text-sm font-semibold text-foreground">{formatPrice(item.price * item.quantity, locale, currency)}</span>
-                            {item.quantity > 1 && (
-                              <span className="text-xs text-muted-foreground">
-                                {item.quantity} × {formatPrice(item.price, locale, currency)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-1 sm:flex-col sm:items-end sm:justify-start">
-                          <div role="group" aria-label={cartT("quantity")} className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border bg-card">
-                            <button
-                              type="button"
-                              onClick={() => handleDecrement(item.variantId, item.quantity)}
-                              aria-label={cartT("decreaseQuantity")}
-                              className={quantityButton}
-                            >
-                              <Minus className="size-3.5" aria-hidden="true" />
-                            </button>
-                            <span className="min-w-5 text-center text-xs font-semibold tabular-nums">{item.quantity}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleIncrement(item.variantId, item.quantity)}
-                              aria-label={cartT("increaseQuantity")}
-                              className={quantityButton}
-                            >
-                              <Plus className="size-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
+                      ) : (
+                        <div className="px-4 pb-3.5 sm:px-5">
                           <button
                             type="button"
-                            onClick={() => removeItem(item.variantId)}
-                            aria-label={cartT("removeCartItem", { item: item.productName })}
-                            className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/5 hover:text-destructive focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:size-8"
+                            onClick={() => handleQuickAddressEdit(selectedAddress)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/[0.06] px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
                           >
-                            <Trash2 className="size-4" aria-hidden="true" />
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                            {t("quickEditAddress")}
                           </button>
                         </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
+                      )
+                    )}
+                  </Section>
+                )}
+              </div>
 
-              <Section>
-                <SectionHeader icon={Truck} label={t("shippingCarrier")} />
-                <div role="group" aria-label={t("shippingCarrier")} className="space-y-2 px-4 pb-4 sm:px-5">
+              <div>
+                <SectionHeader
+                  label={
+                    locale === "vi"
+                      ? `Xem lại sản phẩm (${cartItemCount} sp)`
+                      : `Review items (${cartItemCount} ${cartItemCount === 1 ? "item" : "items"})`
+                  }
+                />
+                <Section>
+                  <ul className="divide-y divide-border/50 px-3.5 sm:px-4">
+                    {cartItems.map((item) => {
+                      const productHref = item.productSlug ? `/${locale}/products/${item.productSlug}` : "#";
+                      const sku = item.sku?.trim();
+                      const hasMeta = Boolean(item.variantName || sku);
+                      return (
+                        <li key={item.variantId} className="flex items-start gap-3 py-3 sm:items-center">
+                          <Link href={productHref} className="shrink-0">
+                            <div className="relative size-[60px] overflow-hidden rounded-[6px] border border-border/60 bg-muted/60">
+                              {item.image && <Image src={item.image} alt={item.productName} fill sizes="60px" className="object-cover" />}
+                            </div>
+                          </Link>
+                          <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                            <div className="min-w-0 flex-1">
+                              <Link
+                                href={productHref}
+                                className="block w-fit max-w-full rounded-sm text-[15px] leading-[1.3] font-semibold text-foreground/85 transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                              >
+                                <span className="line-clamp-2">{item.productName}</span>
+                              </Link>
+                              {hasMeta && (
+                                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground/75">
+                                  {item.variantName && (
+                                    <span className="inline-flex max-w-full items-center truncate rounded-[4px] bg-muted px-1.5 py-0.5 text-[11px] leading-tight font-medium text-foreground/70">
+                                      {item.variantName}
+                                    </span>
+                                  )}
+                                  {item.variantName && sku && (
+                                    <span aria-hidden="true" className="text-muted-foreground/45">·</span>
+                                  )}
+                                  {sku && (
+                                    <span className="truncate text-[11.5px] leading-tight text-muted-foreground/75 tabular-nums">
+                                      SKU {sku}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              <div className="mt-2 hidden flex-wrap items-baseline gap-x-2 tabular-nums sm:flex">
+                                <CheckoutItemPrice amount={item.price * item.quantity} locale={locale} currency={currency} />
+                                {item.quantity > 1 && (
+                                  <span className="text-[11px] text-muted-foreground/75">
+                                    {item.quantity} × {formatPrice(item.price, locale, currency)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 sm:shrink-0 sm:justify-end sm:gap-2.5">
+                              <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums sm:hidden">
+                                <CheckoutItemPrice amount={item.price * item.quantity} locale={locale} currency={currency} />
+                                {item.quantity > 1 && (
+                                  <span className="text-[11px] text-muted-foreground/75">
+                                    {item.quantity} × {formatPrice(item.price, locale, currency)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+                                <div role="group" aria-label={cartT("quantity")} className="inline-flex shrink-0 items-center rounded-full border border-border bg-card p-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDecrement(item.variantId, item.quantity)}
+                                    aria-label={cartT("decreaseQuantity")}
+                                    className={quantityButton}
+                                  >
+                                    <Minus className="size-3" aria-hidden="true" />
+                                  </button>
+                                  <span className="min-w-5 text-center text-xs font-semibold tabular-nums">{item.quantity}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleIncrement(item.variantId, item.quantity)}
+                                    aria-label={cartT("increaseQuantity")}
+                                    className={quantityButton}
+                                  >
+                                    <Plus className="size-3" aria-hidden="true" />
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removeItem(item.variantId)}
+                                  aria-label={cartT("removeCartItem", { item: item.productName })}
+                                  className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground/55 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </Section>
+              </div>
+
+              <div>
+                <SectionHeader label={t("shippingCarrier")} />
+                <Section>
+                  <div role="group" aria-label={t("shippingCarrier")} className="space-y-2 p-3 sm:p-3.5">
                   {isLoadingCarriers ? (
                     <div className="h-16 rounded-[10px] bg-muted/70 motion-safe:animate-pulse" />
                   ) : isCarrierError ? (
@@ -1035,7 +1133,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                     return (
                       <CheckoutOption
                         key={carrier.id}
-                        icon={isInstant ? Zap : Truck}
+                        leading={renderCarrierLogo(carrier.id, isInstant)}
                         selected={isActive}
                         disabled={isUnavailable}
                         onClick={() => {
@@ -1071,16 +1169,19 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                       </CheckoutOption>
                     );
                   })}
-                </div>
-              </Section>
+                  </div>
+                </Section>
+              </div>
 
-              <Section aria-label={t("paymentMethod")}>
-                <SectionHeader icon={QrCode} label={t("paymentMethod")} />
-                <div role="group" aria-label={t("paymentMethod")} className="space-y-2 px-4 pb-4 sm:px-5">
+              <div>
+                <SectionHeader label={t("paymentMethod")} />
+                <Section aria-label={t("paymentMethod")}>
+                  <div role="group" aria-label={t("paymentMethod")} className="space-y-2 p-3 sm:p-3.5">
                   {paymentOptions.map((option) => (
                     <div key={option.id}>
                       <CheckoutOption
-                        icon={option.icon}
+                        leading={option.leading}
+                        detail={option.detail}
                         selected={currentPaymentMethod === option.value}
                         onClick={() => setValue("paymentMethod", option.value, { shouldValidate: true, shouldDirty: true })}
                       >
@@ -1101,18 +1202,17 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                       <button type="button" onClick={() => void paymentOffersQuery.refetch()} className="font-medium text-primary underline underline-offset-2">{t("retryBundlePrices")}</button>
                     </p>
                   )}
-                </div>
-                <input type="hidden" value={currentPaymentMethod} {...register("paymentMethod")} />
-              </Section>
+                  </div>
+                  <input type="hidden" value={currentPaymentMethod} {...register("paymentMethod")} />
+                </Section>
+              </div>
             </div>
 
-            <Section className="min-w-0 lg:sticky lg:top-24">
-              <div className="grid gap-4 p-4 sm:p-5">
-                <h2 className="m-0 font-sans text-base leading-snug font-semibold tracking-normal text-foreground">
-                  {locale === "vi" ? "Tóm tắt đơn hàng" : "Order summary"}
-                </h2>
-
-                <dl className="space-y-2.5 border-t border-border/65 pt-4 text-sm">
+            <div className="min-w-0 lg:sticky lg:top-24">
+              <SectionHeader label={locale === "vi" ? "Tóm tắt đơn hàng" : "Order summary"} />
+              <Section className="min-w-0">
+                <div className="grid gap-4 p-4 sm:p-5">
+                  <dl className="space-y-2.5 text-sm">
                   <div className="flex items-baseline justify-between gap-3">
                     <dt className="text-muted-foreground">{t("itemsTotal")}</dt>
                     <dd className="shrink-0 font-medium tabular-nums">{formatPrice(subtotal, locale, currency)}</dd>
@@ -1210,7 +1310,8 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                   </p>
                 </div>
               </div>
-            </Section>
+              </Section>
+            </div>
           </div>
         </div>
       </form>

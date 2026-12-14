@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { Check, ChevronRight, Loader2, X, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -50,28 +50,28 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
 
   const [activeTab, setActiveTab] = useState<"province" | "child">("province");
   const [searchQuery, setSearchQuery] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const [tempProvince, setTempProvince] = useState<Location | undefined>(value?.province);
 
   // We use one 'tempChild' to represent Ward
   const [tempChild, setTempChild] = useState<Location | undefined>(value?.ward);
 
-  useEffect(() => {
-    if (open) {
+  function changeTab(tab: "province" | "child") {
+    setActiveTab(tab);
+    setSearchQuery("");
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }
+
+  function changeOpen(nextOpen: boolean) {
+    if (nextOpen) {
       setTempProvince(value?.province);
       setTempChild(value?.ward);
-      if (!value?.province) setActiveTab("province");
-      else setActiveTab("child");
+      changeTab(value?.province ? "child" : "province");
     }
-  }, [open, value]);
-
-  useEffect(() => {
-    setSearchQuery("");
-    setTimeout(() => {
-      inputRef.current?.focus();
-    }, 0);
-  }, [activeTab]);
+    setOpen(nextOpen);
+  }
 
   const fetchLocations = async (parentId: string | number) => {
     const res = await fetch(`/api/locations?parent_id=${parentId}`);
@@ -97,9 +97,10 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
   });
 
   const handleProvinceSelect = (province: Location) => {
+    popupRef.current?.focus({ preventScroll: true });
     setTempProvince(province);
     setTempChild(undefined);
-    setActiveTab("child");
+    changeTab("child");
   };
 
   const handleChildSelect = (child: Location) => {
@@ -120,8 +121,9 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
     .join(" / ");
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger
+        type="button"
         className={cn(
           "flex w-full items-center justify-between h-12 border-0 bg-transparent px-0 text-[15px] font-normal transition-colors outline-none focus:ring-0 focus:outline-none ring-0 shadow-none",
           !displayValue && "text-muted-foreground/60",
@@ -144,20 +146,27 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
           <ChevronRight className="ml-2 h-4 w-4 shrink-0 text-muted-foreground/50" />
         )}
       </PopoverTrigger>
-      <PopoverContent className={cn("w-[340px] p-0 gap-0 border-0 ring-1 ring-black/5 dark:ring-white/10 shadow-2xl overflow-hidden bg-background", square ? "rounded-none" : "rounded-2xl")} align="start">
-        <div className="flex border-b border-border">
+      <PopoverContent
+        ref={popupRef}
+        positionMethod="fixed"
+        align="start"
+        className={cn("w-[340px] max-w-(--available-width) max-h-(--available-height) p-0 gap-0 border-0 ring-1 ring-black/5 dark:ring-white/10 shadow-2xl overflow-hidden bg-background", square ? "rounded-none" : "rounded-2xl")}
+      >
+        <div className="flex shrink-0 border-b border-border">
           <button
+            type="button"
             className={cn(
               "flex-1 text-xs py-4 text-center border-b-2 transition-colors",
               activeTab === "province"
                 ? "border-primary font-medium"
                 : "border-transparent text-muted-foreground hover:text-foreground"
             )}
-            onClick={() => setActiveTab("province")}
+            onClick={() => changeTab("province")}
           >
             Tỉnh / TP
           </button>
           <button
+            type="button"
             className={cn(
               "flex-1 text-xs py-2 text-center border-b-2 transition-colors",
               activeTab === "child"
@@ -165,17 +174,16 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
                 : "border-transparent text-muted-foreground hover:text-foreground",
               !tempProvince && "opacity-50 cursor-not-allowed"
             )}
-            onClick={() => tempProvince && setActiveTab("child")}
+            onClick={() => changeTab("child")}
             disabled={!tempProvince}
           >
             Phường / Xã
           </button>
         </div>
-        <div className="p-2 border-b border-border">
+        <div className="shrink-0 p-2 border-b border-border">
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <input
-              ref={inputRef}
               type="text"
               placeholder="Tìm kiếm..."
               value={searchQuery}
@@ -185,7 +193,7 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
           </div>
         </div>
 
-        <div className="h-[260px] overflow-y-auto p-1 scrollbar-thin">
+        <div ref={listRef} className="h-[260px] min-h-0 overflow-y-auto overscroll-contain p-1 scrollbar-thin">
           {activeTab === "province" && (
             <div className="space-y-1">
               {loadingProvinces ? (
@@ -200,6 +208,7 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
                   .map((province) => (
                     <button
                       key={province.location_id}
+                      type="button"
                       onClick={() => handleProvinceSelect(province)}
                       className={cn("flex w-full items-center justify-between px-3 py-2 text-sm hover:bg-secondary/80 transition-colors", square ? "rounded-none" : "rounded-md")}
                     >
@@ -227,6 +236,7 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
                   .map((child) => (
                     <button
                       key={child.location_id}
+                      type="button"
                       onClick={() => handleChildSelect(child)}
                       className={cn("flex w-full items-center justify-between px-3 py-2 text-sm hover:bg-secondary/80 transition-colors", square ? "rounded-none" : "rounded-md")}
                     >

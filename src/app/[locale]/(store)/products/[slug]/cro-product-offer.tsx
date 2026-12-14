@@ -5,6 +5,14 @@ import { useTranslations } from "next-intl";
 import { Check, CheckCircle2 } from "lucide-react";
 import { cn, formatPrice } from "@/lib/utils";
 import type { PromotionSettings } from "@/lib/product-promotion";
+import {
+  compareSizes,
+  extractConsistentVariantAxes,
+  getColorSwatch,
+  parseVariantAttributes,
+} from "@/lib/variant-attributes";
+
+export { parseVariantAttributes };
 
 export type CroVariant = {
   id: string;
@@ -14,20 +22,8 @@ export type CroVariant = {
   stock: number;
 };
 
-function getBundleQuantity(name: string) {
-  const match = name.trim().match(/^(?:combo\s+)?([1-9]\d{0,2})\s*cặp$/iu);
-  return match ? Number(match[1]) : null;
-}
-
-const bundleSizes = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "5XL", "6XL"];
-
-function getBundleOptions(name: string) {
-  const [size, quantity, ...rest] = name.trim().toUpperCase().split(/\s*\/\s*/);
-  const sizedPairs = quantity && !rest.length && bundleSizes.includes(size) ? getBundleQuantity(quantity) : null;
-  return sizedPairs === null ? { size: null, pairCount: getBundleQuantity(name) } : { size, pairCount: sizedPairs };
-}
-
 export type OfferVariant = CroVariant & {
+  color: string | null;
   size: string | null;
   pairCount: number | null;
   perPair: number | null;
@@ -47,7 +43,7 @@ export function OfferPrice({ offer, locale, currency }: {
     <span className="flex flex-wrap items-baseline gap-x-2.5 text-foreground">
       <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
         <span className="text-[clamp(1.625rem,4vw,2rem)] font-semibold leading-none tracking-tight tabular-nums">{formatPrice(price, locale, currency)}</span>
-        {pairCount !== null && <span className="text-sm text-muted-foreground">/ {t("bundleQuantity", { count: pairCount })}</span>}
+        {pairCount !== null && <span className="text-xs font-medium text-muted-foreground">/ {t("bundleQuantity", { count: pairCount })}</span>}
       </span>
       {referencePrice !== null && (
         <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums">
@@ -60,24 +56,26 @@ export function OfferPrice({ offer, locale, currency }: {
 }
 
 export function getVariantOffers<T extends CroVariant>(variants: T[]) {
-  const options = variants.map((variant) => getBundleOptions(variant.name));
-  const isPairBundle = variants.length > 1
-    && options.every((option) => option.pairCount !== null && Boolean(option.size) === Boolean(options[0].size))
-    && new Set(options.map((option) => `${option.size}:${option.pairCount}`)).size === variants.length;
-  const singles = new Map<string | null, number>();
+  const { parsed, isConsistent: hasConsistentAxes } = extractConsistentVariantAxes(variants);
+
+  const isPairBundle = hasConsistentAxes && parsed[0].pairCount !== null;
+  const singles = new Map<string, number>();
   if (isPairBundle) {
-    options.forEach(({ size, pairCount }, index) => {
-      if (pairCount === 1) singles.set(size, variants[index].price);
+    parsed.forEach(({ color, size, pairCount }, index) => {
+      if (pairCount === 1) singles.set(`${color ?? ""}:${size ?? ""}`, variants[index].price);
     });
   }
 
   const offers = variants.map((variant, index): T & OfferVariant => {
-    const { size, pairCount } = isPairBundle ? options[index] : { size: null, pairCount: null };
+    const { color, size, pairCount } = hasConsistentAxes
+      ? parsed[index]
+      : { color: null, size: null, pairCount: null };
     const comparePrice = variant.comparePrice && variant.comparePrice > variant.price ? variant.comparePrice : null;
-    const singlesPrice = pairCount && pairCount > 1 ? (singles.get(size) ?? 0) * pairCount : 0;
+    const singlesPrice = pairCount && pairCount > 1 ? (singles.get(`${color ?? ""}:${size ?? ""}`) ?? 0) * pairCount : 0;
     const referencePrice = singlesPrice > variant.price ? singlesPrice : comparePrice;
     return {
       ...variant,
+      color,
       size,
       pairCount,
       perPair: pairCount ? variant.price / pairCount : null,
@@ -85,14 +83,16 @@ export function getVariantOffers<T extends CroVariant>(variants: T[]) {
       savings: referencePrice === null ? 0 : referencePrice - variant.price,
     };
   });
-  return isPairBundle ? offers.sort((a, b) => (a.pairCount ?? 0) - (b.pairCount ?? 0)) : offers;
+  return isPairBundle
+    ? offers.sort((a, b) => (a.pairCount ?? 0) - (b.pairCount ?? 0) || compareSizes(a.size ?? "", b.size ?? ""))
+    : offers;
 }
 
 export function getUpgradeOffer<T extends OfferVariant>(offers: T[], selected: OfferVariant, cartQuantity: (id: string) => number) {
   const { pairCount, perPair } = selected;
   if (pairCount === null || perPair === null) return undefined;
   return offers.find((offer) =>
-    offer.size === selected.size && offer.price > selected.price && offer.pairCount !== null && offer.pairCount > pairCount &&
+    offer.color === selected.color && offer.size === selected.size && offer.price > selected.price && offer.pairCount !== null && offer.pairCount > pairCount &&
     offer.perPair !== null && offer.perPair < perPair &&
     offer.stock > cartQuantity(offer.id),
   );
@@ -105,11 +105,11 @@ export function getOverviewBundle(
   buyXGetY: PromotionSettings["buyXGetY"],
   threePairGift?: string,
 ) {
-  const sameSize = offers.filter((offer) => offer.size === selected.size && offer.pairCount !== null);
-  const available = sameSize.filter((offer) => offer.stock > cartQuantity(offer.id) || (offer.id === selected.id && offer.stock > 0));
+  const sameOption = offers.filter((offer) => offer.color === selected.color && offer.size === selected.size && offer.pairCount !== null);
+  const available = sameOption.filter((offer) => offer.stock > cartQuantity(offer.id) || (offer.id === selected.id && offer.stock > 0));
   let freePairsBundle: OfferVariant | undefined;
   if (buyXGetY) {
-    const paid = sameSize.find((offer) => offer.pairCount === buyXGetY.buyPairs);
+    const paid = sameOption.find((offer) => offer.pairCount === buyXGetY.buyPairs);
     if (paid) {
       freePairsBundle = available.find((offer) =>
         offer.pairCount === buyXGetY.buyPairs + buyXGetY.giftPairs && offer.price === paid.price
@@ -127,14 +127,6 @@ export function getOverviewBundle(
 
   return { id: bundle.id, pairs, paidPairs, giftName, selected: bundle.id === selected.id };
 }
-
-const variantSwatches = new Map(Object.entries({
-  da: "#d8b597", "màu da": "#d8b597", nude: "#d8b597",
-  đen: "#252120", black: "#252120",
-  kem: "#e9dec8", cream: "#e9dec8",
-  trắng: "#faf8f1", white: "#faf8f1",
-  nâu: "#825b46", brown: "#825b46",
-}));
 
 export function BundleSelector({
   variants,
@@ -159,42 +151,110 @@ export function BundleSelector({
 }) {
   const groupName = useId();
   const t = useTranslations("ProductOffer");
+  const selected = variants.find((variant) => variant.id === selectedVariantId) ?? variants[0];
   const isBundle = variants.some((variant) => variant.pairCount !== null);
-  const swatches = variants.map(({ name }) => variantSwatches.get(name.trim().normalize("NFC").toLocaleLowerCase("vi")));
-  const useSwatches = !isBundle && swatches.every(Boolean) && new Set(swatches).size === swatches.length;
-  const selected = variants.find((variant) => variant.id === selectedVariantId);
+  const colors = [...new Set(variants.map((variant) => variant.color).filter((color): color is string => color !== null))];
+  const sizes = [...new Set(variants.map((variant) => variant.size).filter((size): size is string => size !== null))].sort(compareSizes);
+  const hasStructuredAxes = isBundle || colors.length > 0 || sizes.length > 0;
 
-  if (isBundle) {
-    const sizes = bundleSizes.filter((size) => variants.some((variant) => variant.size === size));
-    const sizeVariants = variants.filter((variant): variant is OfferVariant & { pairCount: number } =>
-      variant.pairCount !== null && variant.size === (selected?.size ?? null));
-    const availableBundles = sizeVariants.filter(({ stock }) => stock > 0);
+  const pickByColor = (color: string) => {
+    const inColor = variants.filter((variant) => variant.color === color && variant.stock > 0);
+    return (
+      inColor.find((variant) => variant.size === selected?.size && variant.pairCount === selected?.pairCount)
+      ?? inColor.find((variant) => variant.size === selected?.size)
+      ?? inColor.find((variant) => variant.pairCount === selected?.pairCount)
+      ?? inColor[0]
+    );
+  };
+
+  const pickBySize = (size: string) => {
+    const inSize = variants.filter((variant) => variant.size === size && variant.stock > 0);
+    return (
+      inSize.find((variant) => variant.color === selected?.color && variant.pairCount === selected?.pairCount)
+      ?? inSize.find((variant) => variant.color === selected?.color)
+      ?? inSize.find((variant) => variant.pairCount === selected?.pairCount)
+      ?? inSize[0]
+    );
+  };
+
+  if (hasStructuredAxes) {
+    const bundleVariants = isBundle
+      ? variants.filter((variant): variant is OfferVariant & { pairCount: number } =>
+        variant.pairCount !== null
+        && variant.color === (selected?.color ?? null)
+        && variant.size === (selected?.size ?? null))
+      : [];
+    const availableBundles = bundleVariants.filter(({ stock }) => stock > 0);
     const hasBundleBadges = availableBundles.some(({ id }) => id === bestVariantId || id === suggestedVariantId);
     const qualifiesForFreeShipping = ({ price }: OfferVariant) => shippingMinimum !== undefined && price >= shippingMinimum;
     const showShippingOnCards = availableBundles.some(qualifiesForFreeShipping)
       && !availableBundles.every(qualifiesForFreeShipping);
 
     return (
-      <div className="grid gap-3">
+      <div className="grid gap-3.5">
+        {colors.length > 0 && (
+          <fieldset className="min-w-0">
+            <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+              {t("colorChoice")}
+              {selected?.color && <span className="font-semibold normal-case tracking-normal text-foreground"> · {selected.color}</span>}
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              {colors.map((color) => {
+                const next = pickByColor(color);
+                const isSelected = selected?.color === color;
+                const swatch = getColorSwatch(color);
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    aria-pressed={isSelected}
+                    disabled={!next}
+                    onClick={() => next && onSelect(next.id)}
+                    className={cn(
+                      "inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                      isSelected
+                        ? "border-primary bg-white font-semibold text-primary ring-1 ring-inset ring-primary shadow-[0_3px_10px_-3px_rgba(102,29,49,0.22)]"
+                        : "border-border/75 bg-white/65 font-medium text-foreground/75 hover:border-primary/45 hover:bg-white",
+                      !next && "cursor-not-allowed opacity-40 line-through",
+                    )}
+                  >
+                    {swatch && (
+                      <span
+                        aria-hidden="true"
+                        className="size-4 shrink-0 rounded-full border border-foreground/20"
+                        style={{ backgroundColor: swatch }}
+                      />
+                    )}
+                    <span>{color}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+
         {sizes.length > 0 && (
           <fieldset className="min-w-0">
-            <legend className="mb-2 text-sm font-semibold text-primary/80">{t("sizeChoice")}</legend>
+            <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+              {t("sizeChoice")}
+            </legend>
             <div className="flex flex-wrap gap-2">
               {sizes.map((size) => {
-                const available = variants.filter((variant) => variant.size === size && variant.stock > 0);
-                const next = available.find((variant) => variant.pairCount === selected?.pairCount) ?? available[0];
+                const next = pickBySize(size);
+                const isSelected = selected?.size === size;
                 return (
                   <button
                     key={size}
                     type="button"
-                    aria-pressed={selected?.size === size}
+                    aria-pressed={isSelected}
                     disabled={!next}
                     onClick={() => next && onSelect(next.id)}
                     className={cn(
-                      "min-h-11 min-w-11 rounded-lg border-[1.5px] bg-background px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50",
-                      selected?.size === size
-                        ? "border-[var(--pdp-bundle-accent)]"
-                        : "border-primary/25 hover:border-primary/60",
+                      "min-h-10 min-w-12 rounded-xl border px-3.5 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                      isSelected
+                        ? "border-primary bg-white font-semibold text-primary ring-1 ring-inset ring-primary shadow-[0_3px_10px_-3px_rgba(102,29,49,0.22)]"
+                        : "border-border/75 bg-white/65 font-medium text-foreground/75 hover:border-primary/45 hover:bg-white",
+                      !next && "cursor-not-allowed opacity-40 line-through",
                     )}
                   >
                     {size}
@@ -204,88 +264,112 @@ export function BundleSelector({
             </div>
           </fieldset>
         )}
-        <fieldset role="radiogroup" aria-labelledby={`${groupName}-label`} className="min-w-0">
-          <legend id={`${groupName}-label`} className="sr-only">{t("bundleChoice")}</legend>
-          <div className={cn("grid items-stretch gap-1.5 lg:gap-x-3", sizeVariants.length === 1 ? "grid-cols-1" : sizeVariants.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
-            {sizeVariants.map((variant) => {
-              const count = variant.pairCount;
-              const isSelected = selectedVariantId === variant.id;
-              const isOutOfStock = variant.stock <= 0;
-              const badge = variant.id === bestVariantId ? t("bestValue") : variant.id === suggestedVariantId ? t("recommended") : null;
-              const pricePerPair = variant.perPair ?? variant.price;
-              const compactUnitPrice = Math.round(pricePerPair / 100) / 10;
-              const unitPrice = locale === "vi" && currency === "VND" && pricePerPair >= 1000
-                ? `${compactUnitPrice * 1000 === Math.round(pricePerPair) ? "" : "≈"}${compactUnitPrice.toLocaleString(locale)}k`
-                : formatPrice(pricePerPair, locale, currency);
-              const showFreeShipping = showShippingOnCards && qualifiesForFreeShipping(variant);
-              const perk = perks[variant.id];
 
-              return (
-                <label key={variant.id} className="relative block min-w-0">
-                  <input type="radio" name={groupName} value={variant.id} checked={isSelected} disabled={isOutOfStock}
-                    onChange={() => onSelect(variant.id)} className="peer sr-only" />
-                  <span className={cn(
-                    "flex h-full cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 text-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-50 lg:px-2.5 lg:py-2",
-                    isSelected
-                      ? "border-[var(--pdp-bundle-accent)] bg-[var(--pdp-bundle-tint)]"
-                      : "border-border bg-background hover:border-primary/40",
-                  )}>
-                    {hasBundleBadges && (
-                      <span className="mb-0.5 flex h-4 w-full shrink-0 items-center justify-center">
-                        {!isOutOfStock && badge && (
-                          <span className="max-w-full truncate rounded-full bg-primary/8 px-1.5 py-0.5 text-[0.625rem] leading-none font-semibold text-primary" title={badge}>
-                            {badge}
-                          </span>
-                        )}
+        {isBundle && bundleVariants.length > 0 && (
+          <fieldset role="radiogroup" aria-labelledby={`${groupName}-label`} className="min-w-0">
+
+            <div className={cn("grid items-stretch gap-2 lg:gap-x-3", bundleVariants.length === 1 ? "grid-cols-1" : bundleVariants.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
+              {bundleVariants.map((variant) => {
+                const count = variant.pairCount;
+                const isSelected = selectedVariantId === variant.id;
+                const isOutOfStock = variant.stock <= 0;
+                const isBestValue = variant.id === bestVariantId;
+                const badge = isBestValue ? t("bestValue") : variant.id === suggestedVariantId ? t("recommended") : null;
+                const pricePerPair = variant.perPair ?? variant.price;
+                const compactUnitPrice = Math.round(pricePerPair / 100) / 10;
+                const unitPrice = locale === "vi" && currency === "VND" && pricePerPair >= 1000
+                  ? `${compactUnitPrice * 1000 === Math.round(pricePerPair) ? "" : "≈"}${compactUnitPrice.toLocaleString(locale)}k`
+                  : formatPrice(pricePerPair, locale, currency);
+                const showFreeShipping = showShippingOnCards && qualifiesForFreeShipping(variant);
+                const perk = perks[variant.id];
+
+                return (
+                  <label key={variant.id} className={cn("relative block min-w-0", isSelected && "z-10")}>
+                    <input type="radio" name={groupName} value={variant.id} checked={isSelected} disabled={isOutOfStock}
+                      onChange={() => onSelect(variant.id)} className="peer sr-only" />
+                    <span className={cn(
+                      "relative flex h-full min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 py-2.5 text-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-45 sm:px-3 sm:py-3",
+                      isSelected
+                        ? "border-primary bg-[#FCF2F3] ring-1 ring-inset ring-primary shadow-[0_4px_12px_-5px_rgba(102,29,49,0.30)]"
+                        : "border-[#E8D9D7] bg-white shadow-[0_2px_6px_-3px_rgba(74,21,33,0.14)] hover:border-primary/45",
+                    )}>
+                      {isSelected && !isOutOfStock && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-2 right-2 grid size-3.5 place-items-center rounded-full bg-primary text-primary-foreground sm:size-4"
+                        >
+                          <Check className="size-2.5" strokeWidth={3} />
+                        </span>
+                      )}
+                      {hasBundleBadges && (
+                        <span className={cn("flex min-h-4 w-full shrink-0 items-center justify-center", isSelected && "pr-3")}>
+                          {!isOutOfStock && badge && (
+                            <span
+                              className={cn(
+                                "max-w-full rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-semibold sm:px-2",
+                                isBestValue ? "bg-primary text-primary-foreground" : "bg-[#FCE3DA] text-[#8B3524]",
+                              )}
+                              title={badge}
+                            >
+                              {badge}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      <span className="text-sm leading-tight font-medium text-foreground">
+                        {t("bundleQuantity", { count })}
                       </span>
-                    )}
-                    <span className={cn("grid min-h-5 w-full grid-cols-[1fr_auto_1fr] items-center text-xs font-semibold sm:text-sm", isSelected && "text-primary")}>
-                      {isSelected && <Check className="mr-1 size-3.5 justify-self-end" strokeWidth={2.5} aria-hidden="true" />}
-                      <span className="col-start-2">{t("bundleQuantity", { count })}</span>
+                      <span className={cn(
+                        "max-w-full text-[clamp(0.875rem,3.8vw,1.125rem)] leading-tight font-bold tracking-tight tabular-nums",
+                        isSelected ? "text-primary" : "text-foreground",
+                      )}>
+                        {formatPrice(variant.price, locale, currency)}
+                      </span>
+                      <span className="min-h-3.5 text-[11px] leading-tight text-muted-foreground tabular-nums">
+                        {count > 1 ? t("pricePerPair", { price: unitPrice }) : null}
+                      </span>
+                      {!isOutOfStock && showShippingOnCards && !showFreeShipping && (
+                        <span className="sr-only">{t("shippingIneligibleShort")}</span>
+                      )}
+                      {(isOutOfStock || showFreeShipping || perk) && (
+                        <span className="mt-auto grid w-full gap-0.5 pt-1 text-[11px] leading-tight text-muted-foreground sm:flex sm:flex-wrap sm:justify-center sm:gap-x-2">
+                          {isOutOfStock ? (
+                            <span className="text-muted-foreground">{t("outOfStock")}</span>
+                          ) : (
+                            <>
+                              {showFreeShipping && (
+                                <span className={cn(
+                                  "inline-flex items-center justify-center gap-1 whitespace-nowrap",
+                                  isSelected ? "font-medium text-primary/90" : "text-muted-foreground",
+                                )}>
+                                  <Check className={cn("size-3 shrink-0", isSelected ? "text-primary" : "text-muted-foreground")} strokeWidth={1.8} aria-hidden="true" />
+                                  <span aria-hidden="true">{t("freeShippingShort")}</span>
+                                  <span className="sr-only">{t("shippingEligibleShort")}</span>
+                                </span>
+                              )}
+                              {perk && <span className="text-muted-foreground">{perk}</span>}
+                            </>
+                          )}
+                        </span>
+                      )}
                     </span>
-                    <span className="max-w-full text-[clamp(0.75rem,3.75vw,0.875rem)] leading-tight font-semibold whitespace-nowrap tabular-nums sm:text-base">{formatPrice(variant.price, locale, currency)}</span>
-                    {count > 1 && (
-                      <span className="text-[0.6875rem] leading-tight text-muted-foreground tabular-nums">{t("pricePerPair", { price: unitPrice })}</span>
-                    )}
-                    {!isOutOfStock && showShippingOnCards && !showFreeShipping && (
-                      <span className="sr-only">{t("shippingIneligibleShort")}</span>
-                    )}
-                    {(isOutOfStock || showFreeShipping || perk) && (
-                      <span className="mt-auto grid w-full gap-0.5 pt-0.5 text-[0.6875rem] leading-tight text-muted-foreground sm:flex sm:flex-wrap sm:justify-center sm:gap-x-2">
-                        {isOutOfStock ? (
-                          <span className="text-muted-foreground">{t("outOfStock")}</span>
-                        ) : (
-                          <>
-                            {showFreeShipping && (
-                              <span className="inline-flex items-center justify-center gap-1 whitespace-nowrap text-foreground">
-                                <Check className="size-3 shrink-0 text-muted-foreground" strokeWidth={1.7} aria-hidden="true" />
-                                <span aria-hidden="true">{t("freeShippingShort")}</span>
-                                <span className="sr-only">{t("shippingEligibleShort")}</span>
-                              </span>
-                            )}
-                            {perk && <span className="text-muted-foreground">{perk}</span>}
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
       </div>
     );
   }
 
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-2 text-sm font-medium text-foreground">
-        {t(useSwatches ? "colorChoice" : "variantChoice")}
-        {useSwatches && selected && <span className="text-muted-foreground"> · {selected.name}</span>}
+      <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+        {t("variantChoice")}
       </legend>
       <div className="flex flex-wrap gap-2">
-        {variants.map((variant, index) => {
+        {variants.map((variant) => {
           const isSelected = selectedVariantId === variant.id;
           const isOutOfStock = variant.stock <= 0;
           return (
@@ -297,23 +381,14 @@ export function BundleSelector({
               aria-label={`${variant.name}${isOutOfStock ? ` · ${t("outOfStock")}` : ""}`}
               aria-pressed={isSelected}
               className={cn(
-                "flex min-h-11 min-w-11 items-center justify-center rounded-sm border px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                isSelected ? "border-primary bg-[var(--pdp-bundle-tint)] font-medium text-foreground" : "border-border text-foreground hover:border-foreground/35",
-                isOutOfStock && "cursor-not-allowed opacity-45",
+                "flex min-h-10 min-w-11 items-center justify-center rounded-xl border px-3.5 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                isSelected
+                  ? "border-primary bg-white font-semibold text-primary ring-1 ring-inset ring-primary shadow-[0_3px_10px_-3px_rgba(102,29,49,0.22)]"
+                  : "border-border/75 bg-white/65 font-medium text-foreground/75 hover:border-primary/45 hover:bg-white",
+                isOutOfStock && "cursor-not-allowed opacity-40",
               )}
             >
-              {useSwatches ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "relative size-5 rounded-full border border-foreground/15",
-                    isOutOfStock && "after:absolute after:left-0 after:top-1/2 after:h-px after:w-full after:-rotate-45 after:bg-current",
-                  )}
-                  style={{ backgroundColor: swatches[index] }}
-                />
-              ) : (
-                <span className={cn("break-words", isOutOfStock && "line-through")}>{variant.name}</span>
-              )}
+              <span className={cn("break-words", isOutOfStock && "line-through")}>{variant.name}</span>
             </button>
           );
         })}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Minus, Plus, ShoppingBag, Star } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Minus, Plus, ShoppingBag, Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -131,7 +131,21 @@ function PurchaseOptions({ data, related, locale, onAdded }: {
   const { variants, groups } = getReelVariantOptions(product.variants);
   const available = (variant: ReelVariant) => Math.max(0, variant.stock - (cart.find((item) => item.variantId === variant.id)?.quantity ?? 0));
   const canAdd = (variant: ReelVariant) => available(variant) > 0;
-  const selected = variants.find(({ id }) => id === selectedId) ?? variants.find(canAdd) ?? variants[0];
+  const packGroupIndex = groups.findIndex(({ kind }) => kind === "pack");
+  const firstAvailableVariant = variants.find(canAdd) ?? variants[0];
+  const bestDealVariant = packGroupIndex !== -1 && firstAvailableVariant
+    ? variants
+      .filter((variant) =>
+        canAdd(variant)
+        && variant.options.every((opt, idx) => idx === packGroupIndex || opt === firstAvailableVariant.options[idx]),
+      )
+      .sort((a, b) => {
+        const countA = Number(/^(\d+)/.exec(a.options[packGroupIndex])?.[1]) || 1;
+        const countB = Number(/^(\d+)/.exec(b.options[packGroupIndex])?.[1]) || 1;
+        return (a.price / countA) - (b.price / countB);
+      })[0]
+    : undefined;
+  const selected = variants.find(({ id }) => id === selectedId) ?? bestDealVariant ?? firstAvailableVariant;
   const maxQuantity = selected ? available(selected) : 0;
   const selectedQuantity = Math.max(1, Math.min(quantity, maxQuantity));
   const formatName = (name: string) => formatStorefrontProductName(name, locale);
@@ -229,36 +243,127 @@ function PurchaseOptions({ data, related, locale, onAdded }: {
         </div>
         {groups.map(({ kind, values }, group) => values.length > 0 && (
           <fieldset key={group} className="space-y-1.5" disabled={add.isPending}>
-            <legend className="w-full text-xs font-medium text-muted-foreground">
+            <legend className="w-full text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground/75">
               <span className="flex items-center gap-2">
-                <span>{kind === "variant" ? productT("variantLabel") : t(kind)}</span>
+                <span>
+                  {kind === "variant" ? productT("variantLabel") : t(kind)}
+                  {kind === "tone" && selected?.options[group] && (
+                    <span className="font-medium normal-case tracking-normal text-foreground/85"> · {selected.options[group]}</span>
+                  )}
+                </span>
                 {kind === "size" && <ReelSizeGuide entries={data.sizeGuide ?? []} name={formatName(product.name)} href={href} />}
               </span>
             </legend>
-            <div className="flex flex-wrap gap-1.5">
-              {values.map((value) => {
-                const next = variantFor(group, value);
-                const active = selected?.options[group] === value;
-                const saving = next && kind === "pack" && value === values.at(-1) ? getReelPackSavings(next, group, variants) : undefined;
-                return (
-                  <button key={value} type="button" aria-pressed={active} disabled={!next}
-                    title={saving ? t("packSavingsBasis", saving) : undefined}
-                    className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40", active ? "border-primary bg-primary/5 text-primary" : "border-border")}
-                    onClick={() => { if (next) { setSelectedId(next.id); setQuantity(1); add.reset(); } }}>
-                    {kind === "tone" && <span className="size-3.5 rounded-full border border-foreground/20" style={{ backgroundColor: getReelSwatch(value) }} aria-hidden />}
-                    {value}
-                    {saving && (
-                      <>
-                        <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary" aria-hidden>
-                          {t("packSavingsBadge", { percent: saving.percent })}
+            {kind === "pack" ? (
+              <div className={cn("grid items-stretch gap-1.5", values.length === 1 ? "grid-cols-1" : values.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
+                {values.map((value) => {
+                  const next = variantFor(group, value);
+                  const active = selected?.options[group] === value;
+                  const saving = next ? getReelPackSavings(next, group, variants) : undefined;
+                  const count = Number(/^(\d+)/.exec(value)?.[1]) || 1;
+                  const perPair = next && count > 1 ? next.price / count : undefined;
+                  const compactUnitPrice = perPair ? Math.round(perPair / 100) / 10 : undefined;
+                  const unitPrice = perPair && compactUnitPrice !== undefined
+                    ? (locale === "vi" && currency === "VND" && perPair >= 1000
+                      ? `${compactUnitPrice * 1000 === Math.round(perPair) ? "" : "≈"}${compactUnitPrice.toLocaleString(locale)}k`
+                      : money(perPair))
+                    : undefined;
+                  const hasAnySaving = values.some((candidate) => {
+                    const candidateVariant = variantFor(group, candidate);
+                    return Boolean(candidateVariant && getReelPackSavings(candidateVariant, group, variants));
+                  });
+
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={!next}
+                      title={saving ? t("packSavingsBasis", saving) : undefined}
+                      onClick={() => { if (next) { setSelectedId(next.id); setQuantity(1); add.reset(); } }}
+                      className={cn(
+                        "relative flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-2 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40",
+                        active
+                          ? "z-10 border-primary bg-white ring-1 ring-inset ring-primary shadow-[0_5px_14px_-4px_rgba(102,29,49,0.22)]"
+                          : "border-border/75 bg-muted/40 hover:border-primary/45 hover:bg-white",
+                      )}
+                    >
+                      {active && next && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1 right-1 grid size-3.5 place-items-center rounded-full bg-primary text-primary-foreground"
+                        >
+                          <Check className="size-2.5" strokeWidth={3} />
                         </span>
-                        <span className="sr-only">{t("packSavingsBasis", saving)}</span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                      )}
+                      {hasAnySaving && (
+                        <span className="flex h-3.5 w-full shrink-0 items-center justify-center">
+                          {saving && (
+                            <>
+                              <span
+                                className={cn(
+                                  "max-w-full truncate rounded-full px-1.5 py-0.5 text-[9.5px] leading-none font-medium",
+                                  active ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground",
+                                )}
+                                aria-hidden
+                              >
+                                {t("packSavingsBadge", { percent: saving.percent })}
+                              </span>
+                              <span className="sr-only">{t("packSavingsBasis", saving)}</span>
+                            </>
+                          )}
+                        </span>
+                      )}
+                      <span className={cn(
+                        "text-[11px] leading-snug font-medium",
+                        active ? "text-primary/85" : "text-muted-foreground/75",
+                      )}>
+                        {value}
+                      </span>
+                      <span className={cn(
+                        "max-w-full text-xs leading-tight tracking-tight whitespace-nowrap tabular-nums",
+                        active ? "font-bold text-primary" : "font-semibold text-foreground/75",
+                      )}>
+                        {next ? money(next.price) : productT("outOfStock")}
+                      </span>
+                      {unitPrice && (
+                        <span className={cn(
+                          "text-[10px] leading-tight tabular-nums",
+                          active ? "text-primary/70" : "text-muted-foreground/65",
+                        )}>
+                          {offerT("pricePerPair", { price: unitPrice })}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {values.map((value) => {
+                  const next = variantFor(group, value);
+                  const active = selected?.options[group] === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={!next}
+                      className={cn(
+                        "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:line-through",
+                        active
+                          ? "border-primary bg-white font-semibold text-primary ring-1 ring-inset ring-primary shadow-[0_3px_10px_-3px_rgba(102,29,49,0.2)]"
+                          : "border-border/75 bg-muted/40 font-medium text-foreground/75 hover:border-primary/45 hover:bg-white",
+                      )}
+                      onClick={() => { if (next) { setSelectedId(next.id); setQuantity(1); add.reset(); } }}
+                    >
+                      {kind === "tone" && <span className="size-3.5 shrink-0 rounded-full border border-foreground/20" style={{ backgroundColor: getReelSwatch(value) }} aria-hidden />}
+                      <span>{value}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </fieldset>
         ))}
         <div className="flex items-center justify-between gap-2">

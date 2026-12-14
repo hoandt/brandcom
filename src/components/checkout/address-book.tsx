@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { BookUser } from "lucide-react";
 import { AddressBookModal, type Address, type QuickAddressEdit } from "./address-book-modal";
+import { addressBookQueryOptions } from "./address-book-query";
 
 type AddressBookProps = {
   onSelectAddress: (address: Address | null) => void;
@@ -30,18 +31,7 @@ export function AddressBook({
   const isOpen = externalOpen !== undefined ? externalOpen : internalOpen;
   const setIsOpen = externalOnOpenChange || setInternalOpen;
 
-  const { data: addresses, isError, error } = useQuery<Address[]>({
-    queryKey: ["user-addresses"],
-    queryFn: async () => {
-      const res = await fetch("/api/user/addresses");
-      if (!res.ok) {
-        throw new Error(res.status === 401 ? "Unauthorized" : "Failed to fetch");
-      }
-      const json = await res.json();
-      return json.data;
-    },
-    retry: false,
-  });
+  const { data: addresses, isError, error } = useQuery(addressBookQueryOptions);
 
   // Automatically select address or clear selection
   useEffect(() => {

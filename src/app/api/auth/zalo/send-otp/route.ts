@@ -32,49 +32,63 @@ function getIpRateLimitConfig() {
   };
 }
 
+async function timeStep<T>(
+  headers: Headers,
+  name: string,
+  run: () => Promise<T>,
+) {
+  const start = performance.now();
+  try {
+    return await run();
+  } finally {
+    const duration = (performance.now() - start).toFixed(1);
+    headers.append("Server-Timing", `${name};dur=${duration}`);
+  }
+}
+
 export async function POST(request: Request) {
+  const headers = new Headers();
+
   try {
     const body = (await request.json()) as { phone?: unknown };
-    if (typeof body.phone !== "string") {
+    const phone = body.phone;
+    if (typeof phone !== "string") {
       return NextResponse.json(
         { success: false, code: "INVALID_PHONE" },
-        { status: 400 },
+        { status: 400, headers },
       );
     }
 
-    normalizeVietnamesePhone(body.phone);
+    normalizeVietnamesePhone(phone);
 
     const { limit, windowSeconds } = getIpRateLimitConfig();
-    const rateLimit = await consumeRateLimit({
-      namespace: "zalo-otp-send-ip",
-      identifier: getClientIp(request),
-      limit,
-      windowMs: windowSeconds * 1000,
-    });
-    const rateLimitHeaders = {
-      "RateLimit-Limit": String(rateLimit.limit),
-      "RateLimit-Remaining": String(rateLimit.remaining),
-      "RateLimit-Reset": String(Math.ceil(rateLimit.resetAt.getTime() / 1000)),
-    };
+    const rateLimit = await timeStep(headers, "rate-limit", () =>
+      consumeRateLimit({
+        namespace: "zalo-otp-send-ip",
+        identifier: getClientIp(request),
+        limit,
+        windowMs: windowSeconds * 1000,
+      }),
+    );
+    headers.set("RateLimit-Limit", String(rateLimit.limit));
+    headers.set("RateLimit-Remaining", String(rateLimit.remaining));
+    headers.set("RateLimit-Reset", String(Math.ceil(rateLimit.resetAt.getTime() / 1000)));
 
     if (!rateLimit.allowed) {
+      headers.set("Retry-After", String(rateLimit.retryAfterSeconds));
       return NextResponse.json(
         {
           success: false,
           code: "RATE_LIMITED",
           retryAfterSeconds: rateLimit.retryAfterSeconds,
         },
-        {
-          status: 429,
-          headers: {
-            ...rateLimitHeaders,
-            "Retry-After": String(rateLimit.retryAfterSeconds),
-          },
-        },
+        { status: 429, headers },
       );
     }
 
-    const challenge = await requestZaloOtp(body.phone);
+    const challenge = await timeStep(headers, "otp-provider", () =>
+      requestZaloOtp(phone),
+    );
 
     return NextResponse.json(
       {
@@ -85,7 +99,7 @@ export async function POST(request: Request) {
           resendAfterSeconds: challenge.resendAfterSeconds,
         },
       },
-      { headers: rateLimitHeaders },
+      { headers },
     );
   } catch (error) {
     if (error instanceof PhoneOtpError) {
@@ -94,7 +108,7 @@ export async function POST(request: Request) {
           success: false,
           code: error.code,
         },
-        { status: 400 },
+        { status: 400, headers },
       );
     }
 
@@ -106,31 +120,30 @@ export async function POST(request: Request) {
       });
 
       if (error.code === "RATE_LIMITED") {
+        if (error.retryAfterSeconds) {
+          headers.set("Retry-After", String(error.retryAfterSeconds));
+        }
+
         return NextResponse.json(
           {
             success: false,
             code: "RATE_LIMITED",
             retryAfterSeconds: error.retryAfterSeconds,
           },
-          {
-            status: 429,
-            headers: error.retryAfterSeconds
-              ? { "Retry-After": String(error.retryAfterSeconds) }
-              : undefined,
-          },
+          { status: 429, headers },
         );
       }
 
       return NextResponse.json(
         { success: false, code: "OTP_DELIVERY_UNAVAILABLE" },
-        { status: 503 },
+        { status: 503, headers },
       );
     }
 
     console.error("[ZALO_OTP_SEND]", error);
     return NextResponse.json(
       { success: false, code: "OTP_DELIVERY_UNAVAILABLE" },
-      { status: 500 },
+      { status: 500, headers },
     );
   }
 }

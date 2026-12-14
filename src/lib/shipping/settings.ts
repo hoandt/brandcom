@@ -52,8 +52,34 @@ export function getEnabledCarrier(carrier: string, tenantId = DEFAULT_TENANT_ID)
       defaultCodAmount: true,
       serviceType: true,
       operatingSchedule: true,
+      minimumParcelWeight: true,
+      parcelWeightPerItem: true,
+      parcelLength: true,
+      parcelWidth: true,
+      parcelHeight: true,
+      parcelItemName: true,
     },
   });
+}
+
+export function getQuickOrderShippingFee(
+  carrier: { carrier: string; defaultCodAmount: number },
+  fallbackShippingFee: number,
+) {
+  return carrier.carrier === SPX_CARRIER ? fallbackShippingFee : carrier.defaultCodAmount;
+}
+
+export function getSPXParcel(settings: Pick<typeof DEFAULT_SPX_SETTINGS,
+  "minimumParcelWeight" | "parcelWeightPerItem" | "parcelLength" | "parcelWidth" | "parcelHeight" | "parcelItemName"
+>, quantity: number) {
+  return {
+    weight: Math.max(settings.minimumParcelWeight, quantity * settings.parcelWeightPerItem),
+    length: settings.parcelLength,
+    width: settings.parcelWidth,
+    height: settings.parcelHeight,
+    itemName: settings.parcelItemName,
+    itemQuantity: quantity,
+  };
 }
 
 export async function getSPXSettings(tenantId = DEFAULT_TENANT_ID) {

@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronLeft, CreditCard, MapPin, Package } from "lucide-react";
+import { ChevronLeft, Package } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { BuyAgainButton } from "@/components/account/buy-again-button";
 import { OrderCancelButton } from "@/components/account/order-cancel-button";
 import { OrderProgress } from "@/components/account/order-progress";
+import { CheckoutSection, CheckoutSectionHeader } from "@/components/checkout/checkout-layout";
 import { PaymentSupportButton } from "@/components/checkout/payment-support-button";
 import { VietQrPayment } from "@/components/checkout/vietqr-payment";
 import { VietQrReportTime } from "@/components/checkout/vietqr-report-time";
@@ -15,8 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { isPendingVietQrOrder, useStorefrontOrder } from "@/lib/storefront-order-query";
 import { formatPrice } from "@/lib/utils";
 
-const panel = "rounded-xl border border-border/75 bg-card";
-const sectionTitle = "m-0 font-sans text-sm leading-snug font-bold tracking-normal text-foreground";
+const panel = "rounded-[14px] border border-border/65 bg-card";
 
 export function OrderDetailsClient({ id, locale }: { id: string; locale: string }) {
   const t = useTranslations("Account");
@@ -81,7 +81,7 @@ export function OrderDetailsClient({ id, locale }: { id: string; locale: string 
   }));
 
   return (
-    <div className="space-y-3 pb-6 text-left font-sans sm:pb-0">
+    <div className="space-y-4 pb-6 text-left font-sans sm:pb-0">
       <header className={`${panel} flex items-center gap-2 px-3 py-2.5 sm:px-4`}>
         <Button variant="ghost" size="icon" className="-ml-1 shrink-0 rounded-full" render={<Link href={ordersHref} />}>
           <ChevronLeft aria-hidden="true" />
@@ -105,93 +105,95 @@ export function OrderDetailsClient({ id, locale }: { id: string; locale: string 
         </section>
       )}
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <section className={`${panel} space-y-2.5 p-3 sm:p-4`}>
-          <div className="flex items-center gap-2">
-            <MapPin aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <h2 className={sectionTitle}>{t("shippingAddress")}</h2>
-          </div>
-          <address className="space-y-0.5 break-words text-sm leading-relaxed not-italic">
-            <div className="font-medium">{order.customerName}</div>
-            <div className="text-muted-foreground">{order.customerPhone}</div>
-            <div className="text-muted-foreground">{order.address}</div>
-          </address>
-        </section>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <CheckoutSectionHeader label={t("shippingAddress")} />
+          <CheckoutSection className="p-3.5 sm:p-4">
+            <address className="space-y-0.5 break-words text-sm leading-relaxed not-italic">
+              <div className="font-medium capitalize text-foreground">{order.customerName}</div>
+              <div className="text-muted-foreground">{order.customerPhone}</div>
+              <div className="text-muted-foreground">{order.address}</div>
+            </address>
+          </CheckoutSection>
+        </div>
 
-        <section className={`${panel} space-y-2.5 p-3 sm:p-4`}>
-          <div className="flex items-center gap-2">
-            <CreditCard aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <h2 className={sectionTitle}>{t("paymentMethod")}</h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-            <p className="font-medium">{paymentMethod}</p>
-            <span className={`px-2 py-1 text-xs leading-none font-medium ${order.paymentStatus === "PAID" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
-              {canPay && order.transferReportedAt ? t("orderVietQrReviewPending") : paymentStatuses[order.paymentStatus] ?? order.paymentStatus}
-            </span>
-          </div>
-          {!canPay && order.transferReportedAt && <VietQrReportTime reportedAt={order.transferReportedAt} />}
-        </section>
+        <div>
+          <CheckoutSectionHeader label={t("paymentMethod")} />
+          <CheckoutSection className="space-y-2 p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+              <p className="m-0 font-medium text-foreground">{paymentMethod}</p>
+              <span className={`rounded-sm px-2 py-1 text-xs leading-none font-medium ${order.paymentStatus === "PAID" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+                {canPay && order.transferReportedAt ? t("orderVietQrReviewPending") : paymentStatuses[order.paymentStatus] ?? order.paymentStatus}
+              </span>
+            </div>
+            {!canPay && order.transferReportedAt && <VietQrReportTime reportedAt={order.transferReportedAt} />}
+          </CheckoutSection>
+        </div>
       </div>
 
-      <section className={panel}>
-        <h2 className={`${sectionTitle} border-b border-border px-3 py-2.5 sm:px-4`}>{t("orderItems")}</h2>
-        <ul className="divide-y divide-border/70">
-          {items.map((item) => (
-            <li key={item.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 p-3 sm:px-4">
-              <div className="relative grid size-14 place-items-center overflow-hidden border border-border/70 bg-muted sm:size-16">
-                {item.image ? (
-                  <Image src={item.image} alt="" fill sizes="(min-width: 640px) 64px, 56px" className="object-cover" />
-                ) : (
-                  <Package aria-hidden="true" className="size-5 text-muted-foreground" />
-                )}
-              </div>
-              <div className="grid min-w-0 gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <div className="min-w-0 space-y-1">
-                  <h3 className="m-0 break-words font-sans text-sm leading-snug font-medium tracking-normal text-foreground">{item.productName}</h3>
-                  {item.variantName && <p className="break-words text-xs text-muted-foreground">{item.variantName}</p>}
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                    {item.sku && (
-                      <span className="max-w-full break-words">
-                        <span className="text-muted-foreground">{t("orderSku")} </span>
-                        <span className="font-medium tabular-nums">{item.sku}</span>
-                      </span>
-                    )}
-                    <span className="text-muted-foreground tabular-nums">{t("orderQuantity", { count: item.quantity })}</span>
+      <div>
+        <CheckoutSectionHeader label={t("orderItems")} />
+        <CheckoutSection>
+          <ul className="divide-y divide-border/70">
+            {items.map((item) => (
+              <li key={item.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 p-3.5 sm:px-4">
+                <div className="relative grid size-14 place-items-center overflow-hidden rounded-[8px] border border-border/70 bg-muted sm:size-16">
+                  {item.image ? (
+                    <Image src={item.image} alt="" fill sizes="(min-width: 640px) 64px, 56px" className="object-cover" />
+                  ) : (
+                    <Package aria-hidden="true" className="size-5 text-muted-foreground" />
+                  )}
+                </div>
+                <div className="grid min-w-0 gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto]">
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="m-0 break-words font-sans text-sm leading-snug font-medium tracking-normal text-foreground">{item.productName}</h3>
+                    {item.variantName && <p className="break-words text-xs text-muted-foreground">{item.variantName}</p>}
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                      {item.sku && (
+                        <span className="max-w-full break-words">
+                          <span className="text-muted-foreground">{t("orderSku")} </span>
+                          <span className="font-medium tabular-nums">{item.sku}</span>
+                        </span>
+                      )}
+                      <span className="text-muted-foreground tabular-nums">{t("orderQuantity", { count: item.quantity })}</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums sm:flex-col sm:items-end sm:text-right">
+                    <span className="text-sm font-medium">{price(item.price * item.quantity)}</span>
+                    {item.quantity > 1 && <span className="text-xs text-muted-foreground">{t("orderUnitPrice", { price: price(item.price) })}</span>}
                   </div>
                 </div>
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums sm:flex-col sm:items-end sm:text-right">
-                  <span className="text-sm font-medium">{price(item.price * item.quantity)}</span>
-                  {item.quantity > 1 && <span className="text-xs text-muted-foreground">{t("orderUnitPrice", { price: price(item.price) })}</span>}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+              </li>
+            ))}
+          </ul>
+        </CheckoutSection>
+      </div>
 
-      <section className={`${panel} space-y-2.5 p-3 sm:p-4`}>
-        <h2 className={sectionTitle}>{t("orderSummary")}</h2>
-        <dl className="space-y-1.5 text-sm tabular-nums">
-          <div className="flex justify-between gap-3 text-muted-foreground">
-            <dt>{t("subtotal")}</dt>
-            <dd>{price(order.subtotal)}</dd>
-          </div>
-          <div className="flex justify-between gap-3 text-muted-foreground">
-            <dt>{t("shippingFee")}</dt>
-            <dd>{price(order.shippingFee)}</dd>
-          </div>
-          {Number(order.discount) > 0 && (
+      <div>
+        <CheckoutSectionHeader label={t("orderSummary")} />
+        <CheckoutSection className="p-3.5 sm:p-4">
+          <dl className="space-y-1.5 text-sm tabular-nums">
             <div className="flex justify-between gap-3 text-muted-foreground">
-              <dt>{t("discount")}</dt>
-              <dd>{price(-Number(order.discount))}</dd>
+              <dt>{t("subtotal")}</dt>
+              <dd>{price(order.subtotal)}</dd>
             </div>
-          )}
-          <div className="flex items-baseline justify-between gap-3 border-t border-border pt-2">
-            <dt className="font-bold">{t("orderTotal")}</dt>
-            <dd className="text-lg font-bold text-primary">{price(order.totalAmount)}</dd>
-          </div>
-        </dl>
-      </section>
+            <div className="flex justify-between gap-3 text-muted-foreground">
+              <dt>{t("shippingFee")}</dt>
+              <dd>{price(order.shippingFee)}</dd>
+            </div>
+            {Number(order.discount) > 0 && (
+              <div className="flex justify-between gap-3 text-muted-foreground">
+                <dt>{t("discount")}</dt>
+                <dd>{price(-Number(order.discount))}</dd>
+              </div>
+            )}
+            <div className="flex items-baseline justify-between gap-3 border-t border-border/70 pt-2.5">
+              <dt className="font-semibold text-foreground">{t("orderTotal")}</dt>
+              <dd className="text-lg font-bold text-primary">{price(order.totalAmount)}</dd>
+            </div>
+          </dl>
+        </CheckoutSection>
+      </div>
 
       {(canCancel || isCompleted || isCancelled) && (
         <div className="flex flex-wrap justify-end gap-2">
