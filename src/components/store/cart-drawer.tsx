@@ -14,6 +14,7 @@ import type { CartItem } from "@/stores/cart-store";
 import palette from "@/components/storefront/product-palette.module.css";
 import { getBestBogoDiscount, getBogoReward } from "@/lib/voucher/bogo";
 import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
+import { getAutomaticShippingDiscount } from "@/lib/voucher/shipping-discount";
 import { CartPromotions } from "./cart-promotions";
 import { CartDiscoveryPanel } from "./cart-discovery-panel";
 
@@ -50,6 +51,7 @@ export function CartDrawer({
   onRemove: (variantId: string) => void;
 }) {
   const t = useTranslations("ProductOffer");
+  const checkoutT = useTranslations("Checkout");
   const locale = useLocale();
   const dealT = useTranslations("Promotions");
   const discoveryT = useTranslations("CartDiscovery");
@@ -62,9 +64,14 @@ export function CartDrawer({
     ...cartDiscoveryQueryOptions(items),
     enabled: open && items.length > 0,
   });
+  const activeCartVouchers = cartPromotions.isError ? [] : cartPromotions.data ?? [];
   const { discount: bogoDiscount, offer: appliedBogo } = getBestBogoDiscount(
-    cartPromotions.isError ? [] : cartPromotions.data ?? [], items, subtotal,
+    activeCartVouchers, items, subtotal,
   );
+  const autoFreeShipping = getAutomaticShippingDiscount(activeCartVouchers, {
+    subtotal,
+    shippingFee: 1,
+  }).benefit?.type === "free_shipping";
   const money = (amount: number) => formatPrice(amount, locale, currency);
   const scrollArea = useRef<HTMLDivElement>(null);
   const reserveFooterSpace = useCallback((footer: HTMLDivElement | null) => {
@@ -230,6 +237,12 @@ export function CartDrawer({
             <div className="flex items-baseline justify-between gap-3 text-sm text-primary">
               <span>{getBogoReward(appliedBogo?.benefit) ? dealT("rewardDiscount") : dealT("bogo")}</span>
               <span className="whitespace-nowrap tabular-nums">−{money(bogoDiscount)}</span>
+            </div>
+          )}
+          {autoFreeShipping && (
+            <div className="flex items-baseline justify-between gap-3 text-sm text-primary">
+              <span>{checkoutT("deliveryCharge")}</span>
+              <span className="font-medium">{checkoutT("free")}</span>
             </div>
           )}
           <div className="flex items-baseline justify-between gap-3 text-lg font-semibold" aria-live="polite">

@@ -1128,6 +1128,11 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                     const service = t(isInstant ? "shippingInstant" : carrier.serviceType === 3 ? "shippingEconomy" : "shippingStandard");
                     const estimate = carrier.estimatedDelivery === "1-3 business days" ? t("shippingStandardEstimate") : carrier.estimatedDelivery;
                     const fee = isActive ? baseShippingFee : carrier.baseFee;
+                    const carrierAutoShipping = getAutomaticShippingDiscount(paymentOffers, {
+                      subtotal,
+                      shippingFee: fee,
+                    });
+                    const effectiveCarrierFee = Math.max(0, fee - carrierAutoShipping.discount);
                     const nextOpenLabel = isUnavailable && carrier.nextOpenTime
                       ? carrier.nextOpenIsToday
                         ? t("shippingOpensToday", { time: carrier.nextOpenTime })
@@ -1154,8 +1159,18 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                               <span className="text-muted-foreground">—</span>
                             ) : isActive && isCalculatingShipping ? (
                               <span role="status" aria-label={t("shippingCalculating")} className="inline-block size-3 animate-spin rounded-full border-2 border-primary border-r-transparent" />
-                            ) : fee === 0 ? (
-                              <span className="text-primary">{t("free")}</span>
+                            ) : effectiveCarrierFee === 0 ? (
+                              <span className="inline-flex items-baseline gap-1.5">
+                                {fee > 0 && (
+                                  <del className="text-[11px] font-normal text-muted-foreground/70">{formatPrice(fee, locale, currency)}</del>
+                                )}
+                                <span className="text-primary">{t("free")}</span>
+                              </span>
+                            ) : carrierAutoShipping.discount > 0 ? (
+                              <span className="inline-flex items-baseline gap-1.5">
+                                <del className="text-[11px] font-normal text-muted-foreground/70">{formatPrice(fee, locale, currency)}</del>
+                                <span className="text-primary">{formatPrice(effectiveCarrierFee, locale, currency)}</span>
+                              </span>
                             ) : (
                               formatPrice(fee, locale, currency)
                             )}
@@ -1234,16 +1249,21 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                     <dd className="shrink-0 font-medium tabular-nums">
                       {isCalculatingShipping ? (
                         <span role="status" aria-label={t("shippingCalculating")} className="inline-block size-3 animate-spin rounded-full border-2 border-primary border-r-transparent" />
-                      ) : baseShippingFee === 0 && selectedCarrierSettings ? (
-                        <span className="text-primary">{t("free")}</span>
                       ) : !selectedCarrierSettings ? (
                         <span className="text-xs text-muted-foreground">{locale === "vi" ? "Chưa tính" : "Not calculated"}</span>
+                      ) : baseShippingFee === 0 ? (
+                        <span className="text-primary">{t("free")}</span>
+                      ) : automaticShipping.discount > 0 && shippingFee === 0 ? (
+                        <span className="inline-flex items-baseline gap-1.5">
+                          <del className="text-xs font-normal text-muted-foreground/70">{formatPrice(baseShippingFee, locale, currency)}</del>
+                          <span className="text-primary">{t("free")}</span>
+                        </span>
                       ) : (
                         formatPrice(baseShippingFee, locale, currency)
                       )}
                     </dd>
                   </div>
-                  {selectedCarrierSettings && !isCalculatingShipping && automaticShipping.discount > 0 && (
+                  {selectedCarrierSettings && !isCalculatingShipping && automaticShipping.discount > 0 && shippingFee > 0 && (
                     <div className="flex items-baseline justify-between gap-3">
                       <dt className="text-muted-foreground">
                         {t(automaticShipping.benefit?.type === "free_shipping" ? "freeShippingDiscount" : "shippingDiscount")}
@@ -1293,8 +1313,18 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                     <span className="block text-sm font-medium text-foreground">
                       {locale === "vi" ? "Voucher & Ưu đãi" : "Deals & Vouchers"}
                     </span>
-                    {appliedCoupons.length > 0 && (
+                    {(appliedCoupons.length > 0 || automaticShipping.discount > 0) && (
                       <span className="mt-1 flex flex-wrap gap-1">
+                        {automaticShipping.discount > 0 && (
+                          <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                            <Truck className="size-3 shrink-0" aria-hidden="true" />
+                            <span className="truncate">
+                              {automaticShipping.benefit?.type === "free_shipping"
+                                ? t("freeShippingAutoPill")
+                                : t("shippingDiscount")}
+                            </span>
+                          </span>
+                        )}
                         {appliedCoupons.map((coupon) => (
                           <span key={coupon.code} className="inline-flex max-w-full items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
                             <Tag className="size-3 shrink-0" aria-hidden="true" />

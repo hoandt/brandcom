@@ -109,7 +109,7 @@ export default function AdminNewVoucherPage() {
       setIsAutomatic(true);
     } else {
       setType("free_shipping");
-      setIsAutomatic(false);
+      setIsAutomatic(true);
     }
   };
 

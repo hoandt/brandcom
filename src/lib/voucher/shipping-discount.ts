@@ -22,7 +22,7 @@ export function getAutomaticShippingBenefit(value: unknown): ShippingBenefit | u
   if (!value || typeof value !== "object") return;
 
   const benefit = value as Partial<ShippingBenefit>;
-  if (benefit.scope !== "shipping" || benefit.isAutomatic !== true) return;
+  if (benefit.scope !== "shipping" || benefit.isAutomatic === false) return;
   if (benefit.type === "free_shipping") return benefit as ShippingBenefit;
   if (
     benefit.type === "fixed_amount" &&

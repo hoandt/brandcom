@@ -9,14 +9,14 @@ import {
 const EVERGREEN_ENDS_AT = "2099-12-31T16:59:59.000Z";
 const NOW = new Date("2026-12-15T10:00:00.000Z").getTime();
 
-test("getAutomaticShippingBenefit only accepts shipping benefits explicitly marked automatic", () => {
+test("getAutomaticShippingBenefit auto-applies shipping benefits unless explicitly disabled", () => {
   assert.equal(
     isAutomaticShippingBenefit({ scope: "shipping", type: "free_shipping", isAutomatic: true }),
     true,
   );
   assert.equal(
     isAutomaticShippingBenefit({ scope: "shipping", type: "free_shipping" }),
-    false,
+    true,
   );
   assert.equal(
     isAutomaticShippingBenefit({ scope: "shipping", type: "free_shipping", isAutomatic: false }),
@@ -65,7 +65,7 @@ test("getAutomaticShippingDiscount ignores manual, expired, or zero-fee cases an
     {
       id: "manual-free",
       code: "MANUALFREE",
-      benefit: { scope: "shipping", type: "free_shipping" },
+      benefit: { scope: "shipping", type: "free_shipping", isAutomatic: false },
       minimumCartSubtotal: 0,
       endsAt: EVERGREEN_ENDS_AT,
     },

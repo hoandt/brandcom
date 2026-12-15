@@ -184,7 +184,9 @@ export function CheckoutVietQrOrder({ id }: { id: string }) {
                       <Truck className="size-3.5 shrink-0" aria-hidden="true" />
                       <span>{order.shippingCarrier || t("shippingCarrier")}</span>
                     </span>
-                    <span className="font-medium tabular-nums text-foreground">{price(order.shippingFee)}</span>
+                    <span className={cn("font-medium tabular-nums", Number(order.shippingFee) === 0 ? "text-primary" : "text-foreground")}>
+                      {Number(order.shippingFee) === 0 ? t("free") : price(order.shippingFee)}
+                    </span>
                   </div>
                 </div>
 
@@ -199,7 +201,9 @@ export function CheckoutVietQrOrder({ id }: { id: string }) {
                     </div>
                     <div className="flex justify-between gap-2 text-muted-foreground">
                       <dt>{t("deliveryCharge")}</dt>
-                      <dd className="m-0 text-foreground">{price(order.shippingFee)}</dd>
+                      <dd className={cn("m-0", Number(order.shippingFee) === 0 ? "font-medium text-primary" : "text-foreground")}>
+                        {Number(order.shippingFee) === 0 ? t("free") : price(order.shippingFee)}
+                      </dd>
                     </div>
                     {Number(order.discount) > 0 && (
                       <div className="flex justify-between gap-2 text-muted-foreground">

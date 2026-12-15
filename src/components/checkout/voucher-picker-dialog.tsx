@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { formatPrice } from "@/lib/utils";
 import { Ticket, X, Tag, Truck, AlertCircle, Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ type VoucherBenefit = {
   type: "fixed_amount" | "percentage" | "free_shipping";
   value?: number;
   maxDiscountAmount?: number;
+  isAutomatic?: boolean;
   canCombine?: boolean;
 };
 
@@ -74,19 +75,24 @@ function VoucherCard({
   voucher,
   isSelected,
   isApplied,
+  isAutomatic,
   isEligible,
   isCombinationBlocked,
+  subtotal,
   locale,
   onSelect,
 }: {
   voucher: ActiveVoucher;
   isSelected: boolean;
   isApplied: boolean;
+  isAutomatic?: boolean;
   isEligible: boolean;
   isCombinationBlocked: boolean;
+  subtotal: number;
   locale: string;
   onSelect: () => void;
 }) {
+  const tCheckout = useTranslations("Checkout");
   const isShipping = voucher.benefit.scope === "shipping";
   const endsAt = new Date(voucher.endsAt);
   const daysLeft = Math.max(
@@ -96,18 +102,25 @@ function VoucherCard({
   const expiringSoon = daysLeft <= 3;
   const benefitText = formatBenefit(voucher.benefit, locale);
   const isActive = isSelected || isApplied;
+  const canInteract = !isAutomatic && (isEligible || isApplied);
+  const remainingSubtotal =
+    voucher.minimumCartSubtotal !== null
+      ? Math.max(0, voucher.minimumCartSubtotal - subtotal)
+      : 0;
 
   return (
     <button
       type="button"
-      onClick={isEligible || isApplied ? onSelect : undefined}
+      onClick={canInteract ? onSelect : undefined}
+      disabled={isAutomatic}
       className={cn(
         "w-full flex items-stretch text-left transition-all rounded-xl border overflow-hidden",
         isActive
           ? "border-primary bg-primary/[0.04] ring-1 ring-primary/30"
           : isEligible
           ? "border-border/60 bg-white dark:bg-neutral-900 hover:border-primary/40 hover:shadow-sm cursor-pointer"
-          : "border-border/30 bg-muted/30 opacity-50 cursor-not-allowed"
+          : "border-border/30 bg-muted/30 opacity-60 cursor-not-allowed",
+        isAutomatic && isActive && "cursor-default opacity-100"
       )}
     >
       {/* Left accent strip */}
@@ -149,17 +162,23 @@ function VoucherCard({
             {formatPrice(voucher.minimumCartSubtotal, locale)}
           </p>
         )}
-        <div className="flex items-center gap-1.5 mt-0.5">
-          <span
-            className={cn(
-              "text-[10px] font-mono font-bold tracking-widest px-1.5 py-0.5 rounded-sm",
-              isActive
-                ? "bg-primary/10 text-primary"
-                : "bg-muted/60 text-foreground/60"
-            )}
-          >
-            {voucher.code}
-          </span>
+        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+          {isAutomatic ? (
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
+              {tCheckout("autoAppliedBadge")}
+            </span>
+          ) : (
+            <span
+              className={cn(
+                "text-[10px] font-mono font-bold tracking-widest px-1.5 py-0.5 rounded-sm",
+                isActive
+                  ? "bg-primary/10 text-primary"
+                  : "bg-muted/60 text-foreground/60"
+              )}
+            >
+              {voucher.code}
+            </span>
+          )}
           {expiringSoon && (
             <span className="text-[9px] font-semibold text-destructive/80">
               {daysLeft === 0
@@ -167,16 +186,18 @@ function VoucherCard({
                 : locale === "vi" ? `Còn ${daysLeft} ngày` : `${daysLeft}d left`}
             </span>
           )}
-          {voucher.benefit.canCombine && (
-            <span className="text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
+          {!isAutomatic && voucher.benefit.canCombine && (
+            <span className="text-[9px] font-semibold text-primary">
               {locale === "vi" ? "Dùng cùng voucher khác" : "Stackable"}
             </span>
           )}
         </div>
         {!isEligible && (
-          <p className="text-[10px] text-muted-foreground/60 flex items-center gap-1 mt-0.5">
+          <p className="text-[10px] text-muted-foreground/75 flex items-center gap-1 mt-0.5">
             <AlertCircle className="w-2.5 h-2.5 shrink-0" />
-            {isCombinationBlocked
+            {isAutomatic && remainingSubtotal > 0
+              ? tCheckout("shippingSpendMore", { amount: formatPrice(remainingSubtotal, locale) })
+              : isCombinationBlocked
               ? locale === "vi"
                 ? "Không thể dùng cùng voucher đang chọn"
                 : "Cannot combine with the selected voucher"
@@ -218,10 +239,12 @@ export function VoucherPickerDialog({
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const sortedCartVariantIds = [...new Set(cartVariantIds)].sort();
   const { data: rawVouchers, isLoading } = useQuery<{ vouchers: ActiveVoucher[] } | ActiveVoucher[]>({
-    queryKey: ["active-vouchers"],
+    queryKey: ["active-vouchers", sortedCartVariantIds],
     queryFn: async () => {
-      const response = await fetch("/api/vouchers/active");
+      const params = new URLSearchParams(sortedCartVariantIds.map((id) => ["cartVariantId", id]));
+      const response = await fetch(`/api/vouchers/active${params.size ? `?${params}` : ""}`);
       if (!response.ok) throw new Error("Failed to load vouchers");
       const data = await response.json();
       return data.vouchers || [];
@@ -245,13 +268,17 @@ export function VoucherPickerDialog({
     setError("");
   }, [open]);
 
-  const shippingVouchers = vouchersList.filter((v) => v.benefit?.scope === "shipping" && !isAutomaticShippingBenefit(v.benefit));
+  const shippingVouchers = vouchersList.filter((v) => v.benefit?.scope === "shipping");
   const discountVouchers = vouchersList.filter((v) => v.benefit?.scope === "cart");
 
-  const isAppliedFn = (code: string) => appliedCoupons.some((c) => c.code === code);
+  const isAppliedFn = (v: ActiveVoucher) =>
+    isAutomaticShippingBenefit(v.benefit)
+      ? v.minimumCartSubtotal === null || subtotal >= v.minimumCartSubtotal
+      : appliedCoupons.some((c) => c.code === v.code);
   const isCombinationBlocked = (v: ActiveVoucher) =>
+    !isAutomaticShippingBenefit(v.benefit) &&
     appliedCoupons.length > 0 &&
-    !isAppliedFn(v.code) &&
+    !appliedCoupons.some((c) => c.code === v.code) &&
     (v.benefit.canCombine !== true || appliedCoupons.some((coupon) => !coupon.canCombine));
   const isEligible = (v: ActiveVoucher) => {
     if (v.minimumCartSubtotal !== null && subtotal < v.minimumCartSubtotal) return false;
@@ -263,7 +290,7 @@ export function VoucherPickerDialog({
     const codeToApply = manualCode.trim().toUpperCase() || selectedCode;
     if (!codeToApply) return;
 
-    if (isAppliedFn(codeToApply)) {
+    if (appliedCoupons.some((c) => c.code === codeToApply)) {
       onRemove(codeToApply);
       setSelectedCode(null);
       onClose();
@@ -308,7 +335,7 @@ export function VoucherPickerDialog({
   const handleSelectVoucher = (code: string) => {
     setManualCode("");
     setError("");
-    if (isAppliedFn(code)) {
+    if (appliedCoupons.some((c) => c.code === code)) {
       onRemove(code);
       setSelectedCode(null);
       return;
@@ -413,18 +440,23 @@ export function VoucherPickerDialog({
                       {locale === "vi" ? "Ưu Đãi Vận Chuyển" : "Shipping Discounts"}
                     </p>
                   </div>
-                  {shippingVouchers.map((v) => (
-                    <VoucherCard
-                      key={v.id}
-                      voucher={v}
-                      isSelected={selectedCode === v.code}
-                      isApplied={isAppliedFn(v.code)}
-                      isEligible={isEligible(v)}
-                      isCombinationBlocked={isCombinationBlocked(v)}
-                      locale={locale}
-                      onSelect={() => handleSelectVoucher(v.code)}
-                    />
-                  ))}
+                  {shippingVouchers.map((v) => {
+                    const isAutomatic = isAutomaticShippingBenefit(v.benefit);
+                    return (
+                      <VoucherCard
+                        key={v.id}
+                        voucher={v}
+                        isSelected={!isAutomatic && selectedCode === v.code}
+                        isApplied={isAppliedFn(v)}
+                        isAutomatic={isAutomatic}
+                        isEligible={isEligible(v)}
+                        isCombinationBlocked={isCombinationBlocked(v)}
+                        subtotal={subtotal}
+                        locale={locale}
+                        onSelect={() => handleSelectVoucher(v.code)}
+                      />
+                    );
+                  })}
                 </div>
               )}
 
@@ -441,9 +473,10 @@ export function VoucherPickerDialog({
                       key={v.id}
                       voucher={v}
                       isSelected={selectedCode === v.code}
-                      isApplied={isAppliedFn(v.code)}
+                      isApplied={isAppliedFn(v)}
                       isEligible={isEligible(v)}
                       isCombinationBlocked={isCombinationBlocked(v)}
+                      subtotal={subtotal}
                       locale={locale}
                       onSelect={() => handleSelectVoucher(v.code)}
                     />

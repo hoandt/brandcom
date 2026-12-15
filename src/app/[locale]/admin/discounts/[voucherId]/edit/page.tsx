@@ -135,7 +135,11 @@ export default function AdminEditVoucherPage() {
       setScope(benefit.scope);
       setType(benefit.type);
       if (benefit.paymentMethod) setPaymentMethod(benefit.paymentMethod);
-      setIsAutomatic(typeof benefit.isAutomatic === "boolean" ? benefit.isAutomatic : benefit.scope === "payment");
+      setIsAutomatic(
+        typeof benefit.isAutomatic === "boolean"
+          ? benefit.isAutomatic
+          : benefit.scope === "payment" || benefit.scope === "shipping"
+      );
       setBenefitValue(benefit.value ? String(benefit.value) : "");
       setMaxDiscountAmount(benefit.maxDiscountAmount ? String(benefit.maxDiscountAmount) : "");
       setCanCombine(benefit.canCombine === true);
@@ -173,7 +177,7 @@ export default function AdminEditVoucherPage() {
       setIsAutomatic(true);
     } else {
       setType("free_shipping");
-      setIsAutomatic(false);
+      setIsAutomatic(true);
     }
   };
 
