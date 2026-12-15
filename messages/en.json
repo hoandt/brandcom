@@ -816,6 +816,8 @@
     "shippingRateChanged": "The shipping fee changed. Review your total.",
     "paymentOptionSavings": "Save {amount}",
     "vietQrDiscount": "VietQR discount",
+    "freeShippingDiscount": "Free shipping",
+    "shippingDiscount": "Shipping discount",
     "placeOrder": "Place order",
     "checkVietQrPayment": "Check payment status",
     "checkingVietQrPayment": "Checking…",
@@ -1287,7 +1289,8 @@
       "spendMore": "Add {amount} more to unlock this offer",
       "shopMore": "Shop more",
       "useCode": "Use code <voucher>{code}</voucher> at checkout",
-      "automaticAtCheckout": "Applies automatically when you choose this payment method."
+      "automaticAtCheckout": "Applies automatically when you choose this payment method.",
+      "automaticShippingAtCheckout": "Applies automatically at checkout."
     },
     "quantity": "Quantity in bag",
     "decreaseQuantity": "Decrease quantity",

@@ -51,6 +51,7 @@ import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
 import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getBestBogoDiscount, getBogoReward } from "@/lib/voucher/bogo";
 import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
+import { getAutomaticShippingDiscount } from "@/lib/voucher/shipping-discount";
 import { bankCheckoutCookie, bankCheckoutReceiptSchema, checkoutPaymentPath, vietQrCheckoutKeyStorage } from "@/lib/vietqr-checkout-navigation";
 
 const checkoutSchema = z.object({
@@ -485,6 +486,14 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
       effectiveDiscount,
     };
   });
+
+  const automaticShipping = getAutomaticShippingDiscount(paymentOffers, {
+    subtotal,
+    shippingFee: currentShippingFee,
+  });
+  if (automaticShipping.discount > 0) {
+    currentShippingFee = Math.max(0, currentShippingFee - automaticShipping.discount);
+  }
 
   const shippingFee = currentShippingFee;
   const discount = cartDiscount;
@@ -1234,6 +1243,16 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                       )}
                     </dd>
                   </div>
+                  {selectedCarrierSettings && !isCalculatingShipping && automaticShipping.discount > 0 && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-muted-foreground">
+                        {t(automaticShipping.benefit?.type === "free_shipping" ? "freeShippingDiscount" : "shippingDiscount")}
+                      </dt>
+                      <dd className="shrink-0 font-medium text-primary tabular-nums">
+                        −{formatPrice(automaticShipping.discount, locale, currency)}
+                      </dd>
+                    </div>
+                  )}
                   {bogoDiscount > 0 && (
                     <div className="flex items-baseline justify-between gap-3">
                       <dt className="text-muted-foreground">{getBogoReward(appliedBogo?.benefit) ? dealsT("rewardDiscount") : dealsT("bogo")}</dt>

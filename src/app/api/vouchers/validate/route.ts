@@ -1,4 +1,5 @@
 import { isBogoBenefit } from "@/lib/voucher/bogo";
+import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
 import { NextResponse } from "next/server";
 import { validateVoucher } from "@/lib/voucher/validator";
 import { calculateDiscount } from "@/lib/voucher/calculator";
@@ -38,6 +39,9 @@ export async function POST(req: Request) {
       : voucher.benefit;
     if (isBogoBenefit(benefit)) {
       return NextResponse.json({ valid: false, error: "Buy 1 Get 1 applies automatically." });
+    }
+    if (isAutomaticShippingBenefit(benefit)) {
+      return NextResponse.json({ valid: false, error: "Shipping discount applies automatically." });
     }
 
     const discountResult = calculateDiscount({

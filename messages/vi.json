@@ -816,6 +816,8 @@
     "shippingRateChanged": "Phí giao hàng đã thay đổi. Vui lòng kiểm tra tổng tiền.",
     "paymentOptionSavings": "Giảm {amount}",
     "vietQrDiscount": "Ưu đãi VietQR",
+    "freeShippingDiscount": "Miễn phí vận chuyển",
+    "shippingDiscount": "Ưu đãi vận chuyển",
     "placeOrder": "Đặt hàng",
     "checkVietQrPayment": "Kiểm tra thanh toán",
     "checkingVietQrPayment": "Đang kiểm tra…",
@@ -1175,6 +1177,8 @@
       "shippingBundleQualifies": "Bộ này đủ điều kiện miễn phí vận chuyển",
       "shippingSelectionQualifies": "Lựa chọn này đủ điều kiện miễn phí vận chuyển",
       "redeemCode": "Chọn mã <voucher>{code}</voucher> khi thanh toán từ giỏ hàng",
+      "redeemAutomatic": "Tự động áp dụng khi thanh toán",
+      "automaticBadge": "Tự động",
       "shippingDiscount": "Giảm {amount} phí vận chuyển",
       "requiresProduct": "Giỏ hàng cần có sản phẩm áp dụng",
       "bundleLabel": "Ưu đãi mua theo bộ",
@@ -1341,7 +1345,8 @@
       "spendMore": "Thêm {amount} để nhận ưu đãi",
       "shopMore": "Mua thêm",
       "useCode": "Dùng mã <voucher>{code}</voucher> khi thanh toán",
-      "automaticAtCheckout": "Tự động áp dụng khi chọn phương thức này."
+      "automaticAtCheckout": "Tự động áp dụng khi chọn phương thức này.",
+      "automaticShippingAtCheckout": "Tự động áp dụng khi thanh toán."
     },
     "quantity": "Số lượng trong giỏ",
     "decreaseQuantity": "Giảm số lượng",

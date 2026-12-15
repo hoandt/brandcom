@@ -816,6 +816,8 @@
     "shippingRateChanged": "ค่าจัดส่งเปลี่ยนแปลง โปรดตรวจสอบยอดรวม",
     "paymentOptionSavings": "ลด {amount}",
     "vietQrDiscount": "ส่วนลด VietQR",
+    "freeShippingDiscount": "จัดส่งฟรี",
+    "shippingDiscount": "ส่วนลดค่าจัดส่ง",
     "placeOrder": "สั่งซื้อ",
     "checkVietQrPayment": "ตรวจสอบการชำระเงิน",
     "checkingVietQrPayment": "กำลังตรวจสอบ…",
@@ -1278,7 +1280,8 @@
       "spendMore": "ซื้อเพิ่มอีก {amount} เพื่อรับข้อเสนอนี้",
       "shopMore": "เลือกซื้อเพิ่ม",
       "useCode": "ใช้รหัส <voucher>{code}</voucher> ตอนชำระเงิน",
-      "automaticAtCheckout": "ใช้ส่วนลดอัตโนมัติเมื่อเลือกวิธีชำระเงินนี้"
+      "automaticAtCheckout": "ใช้ส่วนลดอัตโนมัติเมื่อเลือกวิธีชำระเงินนี้",
+      "automaticShippingAtCheckout": "ใช้สิทธิ์อัตโนมัติตอนชำระเงิน"
     },
     "quantity": "จำนวนในตะกร้า",
     "decreaseQuantity": "ลดจำนวน",

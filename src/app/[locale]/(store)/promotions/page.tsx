@@ -10,6 +10,7 @@ import { storefrontAlternates } from "@/lib/storefront-seo";
 import { cn, formatPrice } from "@/lib/utils";
 import { getBogoDiscount, getBogoReward, getBogoVariantIds, isBogoBenefit } from "@/lib/voucher/bogo";
 import type { VoucherBenefit } from "@/lib/voucher/calculator";
+import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
 import { getBogoCardVariants, getPublicOffers } from "@/lib/voucher/public-offers.server";
 import { PromotionItemsButton } from "@/components/store/promotion-items-button";
 import { ProductSelectionCard } from "@/components/storefront/product-selection-card";
@@ -145,7 +146,7 @@ export default async function PromotionsPage({ params, searchParams }: Props) {
   function campaignTerms(campaign: (typeof campaigns)[number]) {
     if (campaign.reward) return t("rewardPerItem");
     if (campaign.bogo) return t("bogoRule");
-    if (campaign.benefit.scope === "payment") return benefitLabel(campaign.benefit);
+    if (campaign.benefit.scope === "payment" || isAutomaticShippingBenefit(campaign.benefit)) return benefitLabel(campaign.benefit);
     return (
       <>
         {campaign.flash && <span className="mr-1 font-medium text-primary">{benefitLabel(campaign.benefit)} ·</span>}

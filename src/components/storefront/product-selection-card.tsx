@@ -288,7 +288,9 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
                   )}
                   {axisPairCounts.length > 0 && (
                     <fieldset className="min-w-0">
-
+                      <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground/70">
+                        {tOffer("bundleChoice")}
+                      </legend>
                       <div className={cn("grid gap-2", axisPairCounts.length === 1 ? "grid-cols-1" : axisPairCounts.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
                         {axisPairCounts.map((count) => {
                           const match = structuredVariants.find((variant) =>
@@ -365,16 +367,16 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
         </span>
       </div>
 
-      <div className="mt-4 flex flex-1 flex-col lg:mt-5">
+      <div className="mt-4 flex flex-1 flex-col px-1 lg:mt-5">
         <Link href={href} title={product.name} className="block min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-          <h3 className="m-0 line-clamp-2 break-words font-sans text-[13px] leading-5 font-normal text-foreground hover:text-primary sm:text-sm">
+          <h3 className="m-0 line-clamp-2 break-words font-sans text-[15px] leading-[1.35] font-medium text-foreground transition-colors hover:text-primary">
             {product.title}
           </h3>
-          {product.details && <p title={product.details} className="mt-1.5 truncate text-xs leading-[1.4] text-muted-foreground">{product.details}</p>}
+          {product.details && <p title={product.details} className="mt-1.5 truncate text-xs leading-relaxed text-muted-foreground">{product.details}</p>}
         </Link>
 
         {product.swatches.length > 1 && (
-          <div role="group" aria-label={t("colorsLabel")} className="mt-1 flex flex-wrap gap-x-0.5">
+          <div role="group" aria-label={t("colorsLabel")} className="mt-2.5 flex flex-wrap gap-1">
             {product.swatches.map((swatch) => (
               <button
                 key={swatch.id}
@@ -385,13 +387,13 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
                 onClick={() => setColor(color === swatch.id ? undefined : swatch.id)}
                 className="grid size-7 place-items-center rounded-full border border-transparent focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-primary/70"
               >
-                <span aria-hidden="true" className="size-3 rounded-full border border-foreground/15" style={{ backgroundColor: swatch.hex }} />
+                <span aria-hidden="true" className="size-3.5 rounded-full border border-foreground/15" style={{ backgroundColor: swatch.hex }} />
               </button>
             ))}
           </div>
         )}
 
-        <p className="mt-auto pt-3 font-sans text-sm leading-5 font-[300] tabular-nums text-[#642b43]">{product.price}</p>
+        <p className="mt-auto pt-3.5 font-sans text-[15px] leading-5 font-semibold tracking-tight tabular-nums text-primary">{product.price}</p>
       </div>
     </li>
   );

@@ -31,11 +31,13 @@ export type VoucherBenefit =
       scope: "shipping";
       type: "fixed_amount";
       value: number;
+      isAutomatic?: boolean;
       canCombine?: boolean;
     }
   | {
       scope: "shipping";
       type: "free_shipping";
+      isAutomatic?: boolean;
       canCombine?: boolean;
     }
   | {

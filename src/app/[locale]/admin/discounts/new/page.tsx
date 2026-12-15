@@ -106,8 +106,10 @@ export default function AdminNewVoucherPage() {
       setType("fixed_amount");
     } else if (val === "payment") {
       setType("percentage");
+      setIsAutomatic(true);
     } else {
       setType("free_shipping");
+      setIsAutomatic(false);
     }
   };
 
@@ -167,6 +169,9 @@ export default function AdminNewVoucherPage() {
     }
     if (scope === "payment") {
       benefit.paymentMethod = paymentMethod;
+      benefit.isAutomatic = isAutomatic;
+    }
+    if (scope === "shipping") {
       benefit.isAutomatic = isAutomatic;
     }
     if (type !== "free_shipping" && type !== "cheapest_free") {
@@ -321,6 +326,22 @@ export default function AdminNewVoucherPage() {
               <input type="checkbox" className="accent-primary" checked={isFlashSale} onChange={(event) => setIsFlashSale(event.target.checked)} />
               Feature as a Flash Sale
             </label>
+          )}
+          {scope === "shipping" && (
+            <div className="flex flex-col justify-center gap-1 border-t border-border/40 pt-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isAutomatic}
+                  onChange={(e) => setIsAutomatic(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                <span className="text-xs font-bold uppercase">Apply automatically</span>
+              </label>
+              <span className="text-[10px] text-muted-foreground">
+                Applies automatically at checkout once the order meets the minimum subtotal, without requiring a voucher code.
+              </span>
+            </div>
           )}
           {scope === "payment" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-border/40 pt-3">

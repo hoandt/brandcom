@@ -217,6 +217,10 @@ Set the server-only `FINANCE_PIN` to unlock the Finance section after signing in
 
 **Admin → Finance → Bank app returns** shows redirects from `/api/checkout/bank/return`, including the destination and the order when it can be matched. Auria writes the log to PostgreSQL after sending the redirect. Apply the bank app return log migration before deploying this page.
 
+## Casso Balance Hook
+
+Casso can send signed balance changes to Auria. Saved incoming transfers can confirm pending VietQR orders and are available to internal systems through the balance events API. [Set up the webhooks and test delivery](docs/casso-balance-hook.md).
+
 ## Inbound VietQR payment callback
 
 For a payment system you operate, use `POST /api/payments/vietqr/callback` on the public HTTPS Auria server. Apply the VietQR receipt migration, regenerate Prisma Client, and set the same dedicated `VIETQR_CALLBACK_SECRET` on both servers. Generate it with `openssl rand -hex 32` and keep it in server-side secret storage.

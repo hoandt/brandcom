@@ -12,6 +12,7 @@ import { AURIA_REPRICED_PRODUCT_SLUGS } from "@/lib/auria-product-offers";
 import { getBogoDiscount, isBogoBenefit } from "@/lib/voucher/bogo";
 import { getBogoCartEligibility } from "@/lib/voucher/product-scope.server";
 import { getAutomaticPaymentBenefit, getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
+import { getAutomaticShippingBenefit, getAutomaticShippingDiscount } from "@/lib/voucher/shipping-discount";
 import { GRAB_CARRIER, isCarrierAvailableForProvince } from "@/lib/shipping/carrier-availability";
 import { isCarrierOpenNow } from "@/lib/shipping/carrier-schedule";
 import { getEnabledCarrier, getQuickOrderShippingFee, getSPXParcel, SPX_CARRIER } from "@/lib/shipping/settings";
@@ -157,6 +158,7 @@ export async function POST(req: Request) {
       }
     }
     const orderCarrier = carrierSettings?.carrier ?? (validatedData.shippingCarrier || "SPX Express");
+    const initialShippingFee = finalShippingFee;
     let finalDiscount = 0;
     let finalTotalAmount = validatedData.subtotal + finalShippingFee;
     const validVoucherIds: string[] = [];
@@ -196,6 +198,7 @@ export async function POST(req: Request) {
         if (
           !voucher ||
           isBogoBenefit(voucher.benefit) ||
+          getAutomaticShippingBenefit(voucher.benefit) ||
           voucher.status !== "active" ||
           now < voucher.startsAt ||
           now > voucher.endsAt ||
@@ -257,6 +260,23 @@ export async function POST(req: Request) {
 
       // Cap discount to subtotal
       if (finalDiscount > validatedData.subtotal) finalDiscount = validatedData.subtotal;
+    }
+
+    // Apply automatic shipping discounts created via /admin/discounts (scope: "shipping", isAutomatic: true)
+    const shippingOffers = activeVouchers.filter((voucher) =>
+      (voucher.totalUsageLimit === null || voucher.consumedQuantity < voucher.totalUsageLimit)
+      && getAutomaticShippingBenefit(voucher.benefit)
+    );
+    const eligibleShippingOffers = shippingOffers.filter(({ productIds }) =>
+      !productIds.length || productIds.some((id) => cartProductIds.has(id))
+    );
+    const automaticShipping = getAutomaticShippingDiscount(eligibleShippingOffers, {
+      subtotal: validatedData.subtotal,
+      shippingFee: finalShippingFee,
+      now: now.getTime(),
+    });
+    if (automaticShipping.discount > 0) {
+      finalShippingFee = Math.max(0, finalShippingFee - automaticShipping.discount);
     }
 
     // Apply automatic payment method discounts created via /admin/discounts (scope: "payment")
@@ -367,6 +387,7 @@ export async function POST(req: Request) {
           voucherCode: appliedVoucherCode,
           voucherName: appliedVoucherName,
           cartDiscount: finalDiscount,
+          shippingDiscount: Math.max(0, initialShippingFee - finalShippingFee),
         },
       });
 

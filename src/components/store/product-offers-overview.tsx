@@ -6,6 +6,7 @@ import { Check, Copy, Gift, Package, Ticket, Truck } from "lucide-react";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { formatPrice } from "@/lib/utils";
 import type { VoucherBenefit } from "@/lib/voucher/calculator";
+import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
 import { offerCopy as t } from "@/lib/voucher/overview-copy";
 import { OfferCountdown } from "./offer-countdown";
 
@@ -119,6 +120,7 @@ export function ProductOffersOverview({
           : null;
         const eligibility = eligibilityText(coupon);
         const Icon = benefit.scope === "shipping" ? Truck : Ticket;
+        const isAutomatic = isAutomaticShippingBenefit(benefit);
         const copied = copyStatus?.code === code && copyStatus.copied;
         const CopyIcon = copied ? Check : Copy;
 
@@ -144,10 +146,12 @@ export function ProductOffersOverview({
                   ) : null}
                   {eligibility && <p className="m-0 text-muted-foreground" aria-live="polite">{eligibility}</p>}
                   <p className="m-0 text-muted-foreground">
-                    {t.rich("redeemCode", {
-                      code,
-                      voucher: (text) => <code className="select-all [overflow-wrap:anywhere] font-semibold text-foreground">{text}</code>,
-                    })}
+                    {isAutomatic
+                      ? t("redeemAutomatic")
+                      : t.rich("redeemCode", {
+                        code,
+                        voucher: (text) => <code className="select-all [overflow-wrap:anywhere] font-semibold text-foreground">{text}</code>,
+                      })}
                   </p>
                 </PopoverContent>
               </Popover>
@@ -155,17 +159,23 @@ export function ProductOffersOverview({
                 <OfferCountdown key={countdown.endsAt} endsAt={countdown.endsAt} onExpire={countdown.onExpire} />
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => void copyCode(code)}
-              aria-label={t("copyCodeLabel", { code })}
-              className="inline-flex min-h-9 max-w-[64%] shrink-0 items-center gap-1.5 rounded-sm border border-primary/20 bg-primary/5 px-1.5 py-1 text-left text-xs leading-snug font-medium text-primary transition-colors hover:border-primary/55 focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <code className="min-w-0 [overflow-wrap:anywhere] font-semibold">{code}</code>
-              <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
-                <CopyIcon className="size-3.5" />
+            {isAutomatic ? (
+              <span className="inline-flex min-h-7 shrink-0 items-center rounded-sm bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                {t("automaticBadge")}
               </span>
-            </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void copyCode(code)}
+                aria-label={t("copyCodeLabel", { code })}
+                className="inline-flex min-h-9 max-w-[64%] shrink-0 items-center gap-1.5 rounded-sm border border-primary/20 bg-primary/5 px-1.5 py-1 text-left text-xs leading-snug font-medium text-primary transition-colors hover:border-primary/55 focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <code className="min-w-0 [overflow-wrap:anywhere] font-semibold">{code}</code>
+                <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">
+                  <CopyIcon className="size-3.5" />
+                </span>
+              </button>
+            )}
           </li>
         );
       })}

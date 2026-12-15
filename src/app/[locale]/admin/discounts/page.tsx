@@ -141,11 +141,12 @@ export default function AdminDiscountsPage() {
         return `${benefit.value}% off${cap}`;
       }
     } else if (benefit.scope === "shipping") {
+      const autoLabel = benefit.isAutomatic === true ? " (Tự động)" : "";
       if (benefit.type === "fixed_amount") {
-        return `Freeship max ${(benefit.value || 0).toLocaleString()} đ`;
+        return `Freeship max ${(benefit.value || 0).toLocaleString()} đ${autoLabel}`;
       }
       if (benefit.type === "free_shipping") {
-        return "Free shipping";
+        return `Free shipping${autoLabel}`;
       }
     } else if (benefit.scope === "payment") {
       const pmLabel = benefit.paymentMethod === "vnpay" ? "VNPAY/QR" : benefit.paymentMethod === "cod" ? "COD" : "Online/QR";

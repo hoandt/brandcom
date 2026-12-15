@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Copy, Lightbulb, Ticket } from "lucide-react";
+import { ArrowRight, Check, Copy, Lightbulb, Ticket, Truck } from "lucide-react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +11,7 @@ import type { CartVoucher } from "@/lib/voucher/cart-vouchers";
 import { getBogoReward, isBogoBenefit } from "@/lib/voucher/bogo";
 import type { VoucherBenefit } from "@/lib/voucher/calculator";
 import { getAutomaticPaymentBenefit, getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
+import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
 
 type ManualBenefit = Extract<VoucherBenefit, { scope: "cart" | "shipping" }>;
 type ManualVoucher = CartVoucher & { benefit: ManualBenefit };
@@ -132,6 +133,8 @@ export function CartPromotions({ query, bogoDiscount, subtotal, currency, onCont
   }
 
   const copied = copyResult?.code === unlocked?.code ? copyResult?.copied : undefined;
+  const unlockedIsAutomatic = Boolean(unlocked && isAutomaticShippingBenefit(unlocked.benefit));
+  const UnlockedIcon = unlocked?.benefit.scope === "shipping" ? Truck : Ticket;
 
   return (
     <section aria-label={t("title")} className={panelClassName} data-cart-promotions>
@@ -167,21 +170,25 @@ export function CartPromotions({ query, bogoDiscount, subtotal, currency, onCont
       )}
       {unlocked && (
         <div className="flex items-start gap-2.5 py-3.5">
-          <Ticket className="mt-0.5 size-[1.125rem] shrink-0 text-primary" aria-hidden="true" />
+          <UnlockedIcon className="mt-0.5 size-[1.125rem] shrink-0 text-primary" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <p aria-live="polite" className="text-base leading-snug font-semibold min-[400px]:text-[1.0625rem]">{benefitLabel(unlocked.benefit)}</p>
             <p className="mt-1.5 text-sm leading-snug text-muted-foreground">
-              {t.rich("useCode", { code: unlocked.code, voucher: (value) => <code className="select-all font-semibold wrap-anywhere text-foreground">{value}</code> })}
+              {unlockedIsAutomatic
+                ? t("automaticShippingAtCheckout")
+                : t.rich("useCode", { code: unlocked.code, voucher: (value) => <code className="select-all font-semibold wrap-anywhere text-foreground">{value}</code> })}
             </p>
-            {copied === false && <p role="status" className="mt-1 text-xs text-muted-foreground">{benefits("copyFailed")}</p>}
-            {copied && <span role="status" className="sr-only">{benefits("codeCopied", { code: unlocked.code })}</span>}
+            {!unlockedIsAutomatic && copied === false && <p role="status" className="mt-1 text-xs text-muted-foreground">{benefits("copyFailed")}</p>}
+            {!unlockedIsAutomatic && copied && <span role="status" className="sr-only">{benefits("codeCopied", { code: unlocked.code })}</span>}
           </div>
-          <button type="button" onClick={() => void copyCode(unlocked.code)}
-            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-primary/30 bg-background text-primary hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
-            aria-label={copied ? benefits("copied") : `${benefits("copyCode")} ${unlocked.code}`}
-            title={copied ? benefits("copied") : benefits("copyCode")}>
-            {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
-          </button>
+          {!unlockedIsAutomatic && (
+            <button type="button" onClick={() => void copyCode(unlocked.code)}
+              className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-primary/30 bg-background text-primary hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+              aria-label={copied ? benefits("copied") : `${benefits("copyCode")} ${unlocked.code}`}
+              title={copied ? benefits("copied") : benefits("copyCode")}>
+              {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+            </button>
+          )}
         </div>
       )}
       {paymentOffers.length > 0 && (

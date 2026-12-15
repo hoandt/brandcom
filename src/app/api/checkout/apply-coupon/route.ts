@@ -1,4 +1,5 @@
 import { isBogoBenefit } from "@/lib/voucher/bogo";
+import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_TENANT_ID } from "@/lib/store-settings";
@@ -92,6 +93,9 @@ export async function POST(req: Request) {
 
     if (isBogoBenefit(voucher.benefit)) {
       return NextResponse.json({ success: false, message: "Buy 1 Get 1 applies automatically." }, { status: 400 });
+    }
+    if (isAutomaticShippingBenefit(voucher.benefit)) {
+      return NextResponse.json({ success: false, message: "Shipping discount applies automatically." }, { status: 400 });
     }
     const benefit = voucher.benefit as unknown as VoucherBenefit;
 

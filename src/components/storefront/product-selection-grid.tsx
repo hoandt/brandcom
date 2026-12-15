@@ -24,11 +24,11 @@ export function ProductSelectionGrid({
   const visibleProducts = filter === "all" ? products : products.filter((product) => product.groups.includes(filter));
 
   return (
-    <section id="san-pham-auria" aria-labelledby="auria-products-title" className="storefront-container scroll-mt-6 py-10 lg:py-14">
+    <section id="san-pham-auria" aria-labelledby="auria-products-title" className="storefront-container scroll-mt-6 py-12 lg:py-20">
       <h2 id="auria-products-title" className="m-0 text-[2rem] leading-tight text-[#472132] lg:text-[2.75rem]">
         {t("title")}
       </h2>
-      <div role="group" aria-label={t("filterLabel")} className="mt-3 flex flex-wrap gap-x-4 border-b border-[#e3d9d5] sm:gap-x-6">
+      <div role="group" aria-label={t("filterLabel")} className="mt-4 flex flex-wrap gap-x-6 border-b border-[#e3d9d5] sm:gap-x-8">
         {filters.map(({ id, label }) => (
           <button
             key={id}
@@ -42,9 +42,9 @@ export function ProductSelectionGrid({
           </button>
         ))}
       </div>
-      <div id="auria-product-grid" className="mt-6">
+      <div id="auria-product-grid" className="mt-8 lg:mt-10">
         {visibleProducts.length > 0 ? (
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-7 sm:gap-x-6 lg:grid-cols-4 lg:gap-x-8 lg:gap-y-9">
+          <ul className="grid grid-cols-2 gap-x-5 gap-y-10 sm:gap-x-7 sm:gap-y-12 lg:grid-cols-4 lg:gap-x-9 lg:gap-y-14">
             {visibleProducts.map((product) => (
               <ProductSelectionCard key={product.id} product={product} locale={locale} />
             ))}
@@ -54,7 +54,7 @@ export function ProductSelectionGrid({
         )}
       </div>
 
-      <div className="mt-8 flex justify-center lg:mt-10">
+      <div className="mt-10 flex justify-center lg:mt-14">
         <StorefrontArrowLink href={`/${locale}/collections/all`}>
           {t("viewAllProducts")}
         </StorefrontArrowLink>

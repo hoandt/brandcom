@@ -7,6 +7,7 @@ import { formatPrice } from "@/lib/utils";
 import { Ticket, X, Tag, Truck, AlertCircle, Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
 
 type VoucherBenefit = {
   scope: "cart" | "shipping";
@@ -244,7 +245,7 @@ export function VoucherPickerDialog({
     setError("");
   }, [open]);
 
-  const shippingVouchers = vouchersList.filter((v) => v.benefit?.scope === "shipping");
+  const shippingVouchers = vouchersList.filter((v) => v.benefit?.scope === "shipping" && !isAutomaticShippingBenefit(v.benefit));
   const discountVouchers = vouchersList.filter((v) => v.benefit?.scope === "cart");
 
   const isAppliedFn = (code: string) => appliedCoupons.some((c) => c.code === code);

@@ -19,6 +19,7 @@ import { checkoutPaymentPath } from "@/lib/vietqr-checkout-navigation";
 import { getBogoDiscount } from "@/lib/voucher/bogo";
 import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
+import { getAutomaticShippingDiscount } from "@/lib/voucher/shipping-discount";
 import type { CartItem } from "@/stores/cart-store";
 import {
   clearQuickOrderConfirmation,
@@ -171,11 +172,17 @@ export function QuickOrderForm({
     .filter(({ isAvailableNow }) => isAvailableNow !== false);
   const preferredCarrier = carrierChoice?.provinceId === address?.provinceId ? carrierChoice?.carrierId : undefined;
   const carrier = availableCarriers.find(({ id }) => id === preferredCarrier) ?? availableCarriers[0];
-  const shippingFee = canShip ? carrier?.quickOrderFee : undefined;
+  const baseShippingFee = canShip ? carrier?.quickOrderFee : undefined;
 
   const voucherOptions = cartVouchersQueryOptions([item.variantId]);
   const offers = useQuery({ ...voucherOptions, enabled: stock > 0, refetchInterval: false });
   const eligibleOffers = offers.data ?? [];
+  const automaticShipping = baseShippingFee !== undefined
+    ? getAutomaticShippingDiscount(eligibleOffers, { subtotal, shippingFee: baseShippingFee })
+    : { discount: 0 };
+  const shippingFee = baseShippingFee !== undefined
+    ? Math.max(0, baseShippingFee - automaticShipping.discount)
+    : undefined;
   const bogo = getBogoDiscount(eligibleOffers, items, subtotal);
   const discountSubtotal = { subtotal, remainingSubtotal: subtotal - bogo };
   const codSavings = getAutomaticPaymentDiscount(eligibleOffers, { ...discountSubtotal, method: "cod" });
@@ -282,12 +289,12 @@ export function QuickOrderForm({
   const canSubmit = shippingFee !== undefined && !orderVerification && !isSubmittingOrder
     && !carriers.isError && !carriers.isFetching && !offers.isFetching;
 
-  const selection = useMemo<Selection | undefined>(() => address && carrier && shippingFee !== undefined && total !== undefined
+  const selection = useMemo<Selection | undefined>(() => address && carrier && baseShippingFee !== undefined && total !== undefined
     ? {
       productSlug, variantId: item.variantId, quantity, address, carrierId: carrier.id,
-      paymentMethod: payment, currency, subtotal, shippingFee, total,
+      paymentMethod: payment, currency, subtotal, shippingFee: baseShippingFee, total,
     }
-    : undefined, [address, carrier, currency, item.variantId, payment, productSlug, quantity, shippingFee, subtotal, total]);
+    : undefined, [address, baseShippingFee, carrier, currency, item.variantId, payment, productSlug, quantity, subtotal, total]);
   const payload = useMemo(() => selection && location && carrier && {
     customerName: selection.address.name,
     customerPhone: selection.address.phone,
@@ -474,7 +481,7 @@ export function QuickOrderForm({
                 {...deliveryDetails}
                 insideQuickOrder
                 selectedCarrier={canShip ? carrier : undefined}
-                freeShipping={!carriers.isError && !carriers.isFetching && shippingFee === 0}
+                freeShipping={!carriers.isError && !carriers.isFetching && offers.isSuccess && shippingFee === 0}
                 carrierSelection={canShip && address && availableCarriers.length > 1 ? {
                   options: availableCarriers,
                   onSelect: (carrierId) => setCarrierChoice({ provinceId: address.provinceId, carrierId }),
@@ -540,7 +547,9 @@ export function QuickOrderForm({
             {shippingFee !== undefined && total !== undefined && (
               <div className="flex items-baseline justify-between gap-2">
                 <dt className="text-muted-foreground">{checkout("deliveryCharge")}</dt>
-                <dd className="m-0 shrink-0">{price(shippingFee)}</dd>
+                <dd className="m-0 shrink-0">
+                  {shippingFee === 0 ? <span className="font-medium text-primary">{checkout("free")}</span> : price(shippingFee)}
+                </dd>
               </div>
             )}
             {discount > 0 && (

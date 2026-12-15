@@ -267,7 +267,12 @@ export function BundleSelector({
 
         {isBundle && bundleVariants.length > 0 && (
           <fieldset role="radiogroup" aria-labelledby={`${groupName}-label`} className="min-w-0">
-
+            <legend
+              id={`${groupName}-label`}
+              className="mb-2.5 text-sm font-bold uppercase tracking-[0.04em] text-[#4A1521]"
+            >
+              {t("bundleChoice")}
+            </legend>
             <div className={cn("grid items-stretch gap-2 lg:gap-x-3", bundleVariants.length === 1 ? "grid-cols-1" : bundleVariants.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
               {bundleVariants.map((variant) => {
                 const count = variant.pairCount;

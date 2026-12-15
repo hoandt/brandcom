@@ -1,16 +1,22 @@
 .frame {
   position: relative;
   isolation: isolate;
-  aspect-ratio: 1;
-  border: 1px solid rgb(71 33 50 / 0.06);
-  border-radius: 6px;
-  background: #fef2f2;
+  aspect-ratio: 4 / 4.35;
+  border: 1px solid rgb(71 33 50 / 0.07);
+  border-radius: 14px;
+  background: #fdf4f4;
 }
 
-.imageLink,
-.imageLayer {
+.imageLink {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.imageLayer {
+  position: absolute;
+  inset: 7%;
   overflow: hidden;
   border-radius: inherit;
 }
@@ -46,8 +52,8 @@
 
 .quickAdd {
   position: absolute;
-  right: 0.5rem;
-  bottom: 0.5rem;
+  right: 0.75rem;
+  bottom: 0.75rem;
   z-index: 1;
 }
 
