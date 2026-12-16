@@ -6,6 +6,7 @@ import { ArrowRight, Check, Copy, Lightbulb, Ticket, Truck } from "lucide-react"
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Skeleton } from "@/components/ui/skeleton";
+import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
 import { formatPrice } from "@/lib/utils";
 import type { CartVoucher } from "@/lib/voucher/cart-vouchers";
 import { getBogoReward, isBogoBenefit } from "@/lib/voucher/bogo";
@@ -114,6 +115,11 @@ export function CartPromotions({ query, bogoDiscount, subtotal, currency, onCont
 
   function benefitLabel(benefit: ManualBenefit) {
     if (benefit.type === "free_shipping") return benefits("freeShipping");
+    if (benefit.scope === "shipping" && benefit.type === "flat_rate") {
+      return benefit.carrier?.trim().toLowerCase() === GRAB_CARRIER
+        ? benefits("grabFlatShipping", { value: money(benefit.value) })
+        : benefits("flatShipping", { value: money(benefit.value) });
+    }
     if (benefit.scope === "shipping") return benefits("shippingSavings", { value: money(benefit.value) });
     if (benefit.type === "fixed_amount") return benefits("savings", { value: money(benefit.value) });
     const percent = format.number(benefit.value / 100, { style: "percent", maximumFractionDigits: 2 });

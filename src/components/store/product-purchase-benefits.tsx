@@ -195,7 +195,7 @@ export function ProductDeliveryDetails({ express, open, onOpenChange, selectedCa
           className={cn(
             "inline-flex max-w-full items-center text-xs text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
             insideQuickOrder
-              ? "min-h-11 w-full gap-2 rounded-xl bg-[#FAF2F0] px-2.5 py-2 text-left hover:bg-primary/10"
+              ? "min-h-11 w-full gap-2 rounded-[10px] border border-[#eae8e9] bg-[#f7f6f6] px-2.5 py-2 text-left hover:border-[#d4d0d2] hover:bg-[#f1f0f0]"
               : "min-h-8 gap-1.5 rounded-sm px-1",
           )}
           data-pdp-delivery-estimate
@@ -222,7 +222,7 @@ export function ProductDeliveryDetails({ express, open, onOpenChange, selectedCa
               <span id={`${heading}-estimate`}>{t("noCarrier")}</span>
             )}
             {hasFreeShipping && (
-              <span id={`${heading}-savings`} className="flex max-w-full items-center gap-1 rounded-md bg-[#E6F2EC] px-1.5 py-1 text-[10px] leading-tight font-semibold text-[#235C49]">
+              <span id={`${heading}-savings`} className="flex max-w-full items-center gap-1 rounded-md bg-[#f1f0f0] px-1.5 py-1 text-[10px] leading-tight font-semibold text-primary">
                 <Truck className="size-3 shrink-0" aria-hidden="true" />
                 {t("freeShipping")}
               </span>

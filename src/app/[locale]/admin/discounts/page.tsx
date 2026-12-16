@@ -18,7 +18,8 @@ import { useLocale, useTranslations } from "next-intl";
 
 interface VoucherBenefit {
   scope: "cart" | "shipping" | "payment" | "bogo";
-  type: "fixed_amount" | "percentage" | "free_shipping" | "cheapest_free" | "reward_percentage";
+  type: "fixed_amount" | "percentage" | "free_shipping" | "flat_rate" | "cheapest_free" | "reward_percentage";
+  carrier?: string;
   paymentMethod?: string;
   isAutomatic?: boolean;
   value?: number;
@@ -142,11 +143,15 @@ export default function AdminDiscountsPage() {
       }
     } else if (benefit.scope === "shipping") {
       const autoLabel = benefit.isAutomatic !== false ? " (Tự động)" : "";
+      const carrierLabel = benefit.carrier ? ` (${benefit.carrier.toUpperCase()})` : "";
+      if (benefit.type === "flat_rate") {
+        return `Flat ${(benefit.value || 0).toLocaleString()} đ${carrierLabel}${autoLabel}`;
+      }
       if (benefit.type === "fixed_amount") {
-        return `Freeship max ${(benefit.value || 0).toLocaleString()} đ${autoLabel}`;
+        return `Freeship max ${(benefit.value || 0).toLocaleString()} đ${carrierLabel}${autoLabel}`;
       }
       if (benefit.type === "free_shipping") {
-        return `Free shipping${autoLabel}`;
+        return `Free shipping${carrierLabel}${autoLabel}`;
       }
     } else if (benefit.scope === "payment") {
       const pmLabel = benefit.paymentMethod === "vnpay" ? "VNPAY/QR" : benefit.paymentMethod === "cod" ? "COD" : "Online/QR";

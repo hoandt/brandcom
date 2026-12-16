@@ -31,12 +31,22 @@ export type VoucherBenefit =
       scope: "shipping";
       type: "fixed_amount";
       value: number;
+      carrier?: string;
+      isAutomatic?: boolean;
+      canCombine?: boolean;
+    }
+  | {
+      scope: "shipping";
+      type: "flat_rate";
+      value: number;
+      carrier?: string;
       isAutomatic?: boolean;
       canCombine?: boolean;
     }
   | {
       scope: "shipping";
       type: "free_shipping";
+      carrier?: string;
       isAutomatic?: boolean;
       canCombine?: boolean;
     }
@@ -89,6 +99,8 @@ export function calculateDiscount({
   } else if (benefit.scope === "shipping") {
     if (benefit.type === "fixed_amount") {
       shippingDiscount = Math.min(benefit.value, shippingFee);
+    } else if (benefit.type === "flat_rate") {
+      shippingDiscount = Math.max(0, shippingFee - benefit.value);
     } else if (benefit.type === "free_shipping") {
       shippingDiscount = shippingFee;
     }

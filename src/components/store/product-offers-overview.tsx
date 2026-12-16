@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Check, Copy, Gift, Package, Ticket, Truck } from "lucide-react";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
 import { formatPrice } from "@/lib/utils";
 import type { VoucherBenefit } from "@/lib/voucher/calculator";
 import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
@@ -76,6 +77,11 @@ export function ProductOffersOverview({
 
   function benefitText(benefit: OverviewCoupon["benefit"]) {
     if (benefit.type === "free_shipping") return t("freeShipping");
+    if (benefit.scope === "shipping" && benefit.type === "flat_rate") {
+      return benefit.carrier?.trim().toLowerCase() === GRAB_CARRIER
+        ? t("grabFlatShipping", { amount: money(benefit.value) })
+        : t("flatShipping", { amount: money(benefit.value) });
+    }
     if (benefit.scope === "shipping") return t("shippingDiscount", { amount: money(benefit.value) });
     if (benefit.type === "fixed_amount") return t("discount", { amount: money(benefit.value) });
     return t("discount", { amount: percentFormat.format(benefit.value / 100) });

@@ -16,8 +16,10 @@ import { ProductBogoCarousel } from "@/components/store/product-bogo-carousel";
 import { cartDiscoveryQueryOptions } from "@/lib/cart-discovery";
 import { recordProductView } from "@/lib/recent-products";
 import type { ProductPromotion } from "@/lib/product-promotion";
+import { getBogoVariantIds } from "@/lib/voucher/bogo";
 import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
+import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
 import { hasLiveBundlePrices } from "@/lib/auria-product-offers";
 import { ProductRatingInline, ProductReviews } from "@/components/storefront/product-reviews";
 import palette from "@/components/storefront/product-palette.module.css";
@@ -104,6 +106,7 @@ export function ProductClient({
   const t = useTranslations("Product");
   const tOffer = useTranslations("ProductOffer");
   const tBenefits = useTranslations("ProductOffer.purchaseBenefits");
+  const tPromotions = useTranslations("Promotions");
   const router = useRouter();
   const activePromotion = promotion?.enabled ? promotion : null;
   const cartDrawerEnabled = activePromotion?.cartDrawer ?? false;
@@ -251,9 +254,17 @@ export function ProductClient({
   const giftQuantity = giftName
     ? offers.reduce((sum, offer) => sum + (offer.pairCount === 3 ? getCartQuantity(offer.id) : 0), 0)
     : 0;
+  const bogoVariantIds = purchaseOffers.bogoOffer ? getBogoVariantIds(purchaseOffers.bogoOffer.benefit) : undefined;
   const bundlePerks: Record<string, string> = {};
   for (const offer of offers) {
-    if (giftName && offer.pairCount === 3) bundlePerks[offer.id] = tOffer("giftIncluded", { name: giftName });
+    const offerPerks: string[] = [];
+    if (purchaseOffers.bogoOffer && (!bogoVariantIds || bogoVariantIds.includes(offer.id))) {
+      offerPerks.push(tPromotions("bogo"));
+    }
+    if (giftName && offer.pairCount === 3) {
+      offerPerks.push(tOffer("giftIncluded", { name: giftName }));
+    }
+    if (offerPerks.length > 0) bundlePerks[offer.id] = offerPerks.join(" · ");
   }
   const cartUpgradePerk = cartUpgradeOffer && [
     bundlePerks[cartUpgradeOffer.id],
@@ -268,9 +279,9 @@ export function ProductClient({
     ? tOffer(selectedVariant?.pairCount ? "stockNote" : "availableStock", { count: displayStock })
     : undefined;
   const showOffersOverview = activePromotion && activePromotion.offerSpotlight !== false;
-  const shippingMinimums = showOffersOverview
-    ? purchaseOffers.coupons.filter(({ benefit }) => benefit.type === "free_shipping").map(({ minimumCartSubtotal }) => minimumCartSubtotal ?? 0)
-    : [];
+  const shippingMinimums = purchaseOffers.coupons
+    .filter(({ benefit }) => benefit.type === "free_shipping")
+    .map(({ minimumCartSubtotal }) => minimumCartSubtotal ?? 0);
   const overviewBundle = showOffersOverview && selectedVariant
     ? getOverviewBundle(offers, selectedVariant, getCartQuantity, activePromotion.buyXGetY, giftName)
     : undefined;
@@ -423,7 +434,7 @@ export function ProductClient({
             price: selectedVariant.price,
             isBundle: (selectedVariant.pairCount ?? 0) > 1,
           } : undefined}
-          coupons={purchaseOffers.coupons}
+          coupons={purchaseOffers.coupons.filter(({ benefit }) => !isAutomaticShippingBenefit(benefit))}
           bundle={overviewBundle ? {
             ...overviewBundle,
             select: () => selectVariant(overviewBundle.id),
@@ -451,7 +462,7 @@ export function ProductClient({
       size="sm"
       onClick={handlePurchase}
       disabled={purchaseDisabled}
-      className="h-auto min-h-11 w-full gap-2 rounded-xl border-primary px-3 py-2 text-center text-sm font-semibold tracking-normal"
+      className="h-auto min-h-11 w-full gap-2 rounded-[10px] border-primary bg-white px-3 py-2 text-center text-sm font-semibold tracking-normal hover:bg-[#fdf6f8]"
     >
       <ShoppingCart className="size-4 shrink-0" aria-hidden="true" />
       {purchaseLabel}
@@ -461,7 +472,7 @@ export function ProductClient({
   const buyBox = (
     <div className={cn(
       palette.buyBox,
-      "flex min-w-0 flex-col max-lg:bg-[#FAF0EE]",
+      "flex min-w-0 flex-col max-lg:bg-[#faf8f6]",
       desktopWithVideo ? "gap-3 py-3" : "gap-3 p-3 sm:p-4 lg:gap-4",
     )} data-pdp-buy-box>
       <div className="flex min-w-0 flex-col gap-2 lg:gap-2.5">

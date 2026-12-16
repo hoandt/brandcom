@@ -12,7 +12,12 @@ import { AURIA_REPRICED_PRODUCT_SLUGS } from "@/lib/auria-product-offers";
 import { getBogoDiscount, isBogoBenefit } from "@/lib/voucher/bogo";
 import { getBogoCartEligibility } from "@/lib/voucher/product-scope.server";
 import { getAutomaticPaymentBenefit, getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
-import { getAutomaticShippingBenefit, getAutomaticShippingDiscount } from "@/lib/voucher/shipping-discount";
+import {
+  getAutomaticShippingBenefit,
+  getAutomaticShippingDiscount,
+  isInstantShipping,
+  matchesShippingCarrier,
+} from "@/lib/voucher/shipping-discount";
 import { GRAB_CARRIER, isCarrierAvailableForProvince } from "@/lib/shipping/carrier-availability";
 import { isCarrierOpenNow } from "@/lib/shipping/carrier-schedule";
 import { getEnabledCarrier, getQuickOrderShippingFee, getSPXParcel, SPX_CARRIER } from "@/lib/shipping/settings";
@@ -138,6 +143,7 @@ export async function POST(req: Request) {
     const vietQrPayment = vietQr?.configured && transferContent ? { ...vietQr.config, transferContent } : undefined;
 
     let finalShippingFee = validatedData.shippingFee;
+    let resolvedServiceType = carrierSettings?.serviceType;
     if (quickOrderKey || requestedGrab) {
       if (!carrierSettings || !isCarrierOpenNow(carrierSettings.operatingSchedule, now)) {
         return NextResponse.json({ success: false, code: "SHIPPING_CARRIER_UNAVAILABLE" }, { status: 409 });
@@ -151,13 +157,22 @@ export async function POST(req: Request) {
     } else if (requestedCarrier) {
       const carrierRow = await prisma.carrierSettings.findUnique({
         where: { tenantId_carrier: { tenantId: DEFAULT_TENANT_ID, carrier: requestedCarrier } },
-        select: { enabled: true, operatingSchedule: true },
+        select: { enabled: true, operatingSchedule: true, serviceType: true },
       });
       if (carrierRow && (!carrierRow.enabled || !isCarrierOpenNow(carrierRow.operatingSchedule, now))) {
         return NextResponse.json({ success: false, code: "SHIPPING_CARRIER_UNAVAILABLE" }, { status: 409 });
       }
+      resolvedServiceType = carrierRow?.serviceType;
     }
     const orderCarrier = carrierSettings?.carrier ?? (validatedData.shippingCarrier || "SPX Express");
+    const shippingParamServiceType =
+      typeof validatedData.shippingParams?.serviceType === "number"
+        ? validatedData.shippingParams.serviceType
+        : undefined;
+    const isInstantOrder = isInstantShipping({
+      carrier: orderCarrier,
+      serviceType: resolvedServiceType ?? shippingParamServiceType,
+    });
     const initialShippingFee = finalShippingFee;
     let finalDiscount = 0;
     let finalTotalAmount = validatedData.subtotal + finalShippingFee;
@@ -221,7 +236,8 @@ export async function POST(req: Request) {
 
         const benefit = voucher.benefit as {
           scope: "cart" | "shipping";
-          type: "fixed_amount" | "percentage" | "free_shipping";
+          type: "fixed_amount" | "percentage" | "free_shipping" | "flat_rate";
+          carrier?: string;
           value?: number;
           maxDiscountAmount?: number;
           canCombine?: boolean;
@@ -237,8 +253,21 @@ export async function POST(req: Request) {
             finalDiscount += disc;
           }
         } else if (benefit.scope === "shipping") {
+          if (
+            !matchesShippingCarrier(
+              { type: benefit.type as "fixed_amount" | "free_shipping" | "flat_rate", carrier: benefit.carrier },
+              { carrier: orderCarrier, serviceType: resolvedServiceType ?? shippingParamServiceType, isInstant: isInstantOrder },
+            )
+          ) {
+            return NextResponse.json(
+              { success: false, message: "This shipping voucher does not apply to the selected delivery method" },
+              { status: 400 }
+            );
+          }
           if (benefit.type === "free_shipping") {
             finalShippingFee = 0;
+          } else if (benefit.type === "flat_rate") {
+            finalShippingFee = Math.min(finalShippingFee, Math.max(0, benefit.value ?? 0));
           } else if (benefit.type === "fixed_amount") {
             finalShippingFee = Math.max(0, finalShippingFee - (benefit.value ?? 0));
           }
@@ -273,6 +302,9 @@ export async function POST(req: Request) {
     const automaticShipping = getAutomaticShippingDiscount(eligibleShippingOffers, {
       subtotal: validatedData.subtotal,
       shippingFee: finalShippingFee,
+      carrier: orderCarrier,
+      serviceType: resolvedServiceType ?? shippingParamServiceType,
+      isInstant: isInstantOrder,
       now: now.getTime(),
     });
     if (automaticShipping.discount > 0) {

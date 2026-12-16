@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { PRODUCT_PROMOTION_CODE, validateProductPromotion } from "@/lib/product-promotion";
 import { DEFAULT_STORE_SETTINGS, DEFAULT_TENANT_ID } from "@/lib/store-settings";
 import { storefrontAlternates } from "@/lib/storefront-seo";
+import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
 import { cn, formatPrice } from "@/lib/utils";
 import { getBogoDiscount, getBogoReward, getBogoVariantIds, isBogoBenefit } from "@/lib/voucher/bogo";
 import type { VoucherBenefit } from "@/lib/voucher/calculator";
@@ -138,6 +139,11 @@ export default async function PromotionsPage({ params, searchParams }: Props) {
       return benefit.value === 100 ? t("chooseGift") : t("chooseDiscountedReward", { percent: benefit.value });
     }
     if (benefit.type === "free_shipping") return t("freeShipping");
+    if (benefit.scope === "shipping" && benefit.type === "flat_rate") {
+      return benefit.carrier?.trim().toLowerCase() === GRAB_CARRIER
+        ? t("grabFlatShipping", { amount: money(benefit.value) })
+        : t("flatShipping", { amount: money(benefit.value) });
+    }
     const amount = benefit.type === "percentage" ? `${benefit.value}%` : money(benefit.value);
     if (benefit.scope === "payment") return t(benefit.paymentMethod === "cod" ? "codOffer" : "qrOffer", { amount });
     return t("save", { amount });

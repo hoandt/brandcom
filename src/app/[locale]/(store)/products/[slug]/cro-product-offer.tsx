@@ -48,7 +48,7 @@ export function OfferPrice({ offer, locale, currency }: {
       {referencePrice !== null && (
         <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums">
           <s className="whitespace-nowrap text-sm text-muted-foreground">{formatPrice(referencePrice, locale, currency)}</s>
-          {percent > 0 && <span className="rounded-full bg-[#F5DCE1] px-2 py-0.5 leading-4 font-semibold text-[#781D32]">−{percent}%</span>}
+          {percent > 0 && <span className="rounded-full bg-[#f1f0f0] px-2 py-0.5 leading-4 font-semibold text-primary">−{percent}%</span>}
         </span>
       )}
     </span>
@@ -187,89 +187,108 @@ export function BundleSelector({
     const availableBundles = bundleVariants.filter(({ stock }) => stock > 0);
     const hasBundleBadges = availableBundles.some(({ id }) => id === bestVariantId || id === suggestedVariantId);
     const qualifiesForFreeShipping = ({ price }: OfferVariant) => shippingMinimum !== undefined && price >= shippingMinimum;
-    const showShippingOnCards = availableBundles.some(qualifiesForFreeShipping)
-      && !availableBundles.every(qualifiesForFreeShipping);
+    const showShippingOnCards = availableBundles.some(qualifiesForFreeShipping);
+    const hasColors = colors.length > 0;
+    const hasSizes = sizes.length > 0;
+    const showSideBySide = hasColors && hasSizes && colors.length <= 3 && sizes.length <= 3;
 
     return (
       <div className="grid gap-3.5">
-        {colors.length > 0 && (
-          <fieldset className="min-w-0">
-            <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
-              {t("colorChoice")}
-              {selected?.color && <span className="font-semibold normal-case tracking-normal text-foreground"> · {selected.color}</span>}
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {colors.map((color) => {
-                const next = pickByColor(color);
-                const isSelected = selected?.color === color;
-                const swatch = getColorSwatch(color);
-                return (
-                  <button
-                    key={color}
-                    type="button"
-                    aria-pressed={isSelected}
-                    disabled={!next}
-                    onClick={() => next && onSelect(next.id)}
-                    className={cn(
-                      "inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                      isSelected
-                        ? "border-primary bg-white font-semibold text-primary ring-1 ring-inset ring-primary shadow-[0_3px_10px_-3px_rgba(102,29,49,0.22)]"
-                        : "border-border/75 bg-white/65 font-medium text-foreground/75 hover:border-primary/45 hover:bg-white",
-                      !next && "cursor-not-allowed opacity-40 line-through",
-                    )}
-                  >
-                    {swatch && (
-                      <span
-                        aria-hidden="true"
-                        className="size-4 shrink-0 rounded-full border border-foreground/20"
-                        style={{ backgroundColor: swatch }}
-                      />
-                    )}
-                    <span>{color}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-        )}
+        {(hasColors || hasSizes) && (
+          <div
+            className={cn(
+              "rounded-2xl border border-black/[0.07] bg-white p-3 shadow-[0_1px_4px_rgba(0,0,0,0.04)] sm:p-3.5",
+              showSideBySide ? "grid grid-cols-2 items-start gap-3 sm:gap-4" : "grid gap-3",
+            )}
+          >
+            {hasColors && (
+              <fieldset className="min-w-0">
+                <legend className="mb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#5f5a5c]">
+                  {t("colorChoice")}
+                  {selected?.color && <span className="font-semibold normal-case tracking-normal text-foreground"> · {selected.color}</span>}
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  {colors.map((color) => {
+                    const next = pickByColor(color);
+                    const isSelected = selected?.color === color;
+                    const swatch = getColorSwatch(color);
+                    return (
+                      <button
+                        key={color}
+                        type="button"
+                        aria-pressed={isSelected}
+                        disabled={!next}
+                        onClick={() => next && onSelect(next.id)}
+                        className={cn(
+                          "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[13px] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                          isSelected
+                            ? "border-primary bg-[#fdf6f8] font-semibold text-primary ring-1 ring-inset ring-primary"
+                            : "border-black/[0.09] bg-white font-medium text-[#4a4547] hover:border-primary/45",
+                          !next && "cursor-not-allowed opacity-40 line-through",
+                        )}
+                      >
+                        {swatch && (
+                          <span
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 rounded-full border border-foreground/20"
+                            style={{ backgroundColor: swatch }}
+                          />
+                        )}
+                        <span>{color}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
 
-        {sizes.length > 0 && (
-          <fieldset className="min-w-0">
-            <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
-              {t("sizeChoice")}
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {sizes.map((size) => {
-                const next = pickBySize(size);
-                const isSelected = selected?.size === size;
-                return (
-                  <button
-                    key={size}
-                    type="button"
-                    aria-pressed={isSelected}
-                    disabled={!next}
-                    onClick={() => next && onSelect(next.id)}
-                    className={cn(
-                      "min-h-10 min-w-12 rounded-xl border px-3.5 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                      isSelected
-                        ? "border-primary bg-white font-semibold text-primary ring-1 ring-inset ring-primary shadow-[0_3px_10px_-3px_rgba(102,29,49,0.22)]"
-                        : "border-border/75 bg-white/65 font-medium text-foreground/75 hover:border-primary/45 hover:bg-white",
-                      !next && "cursor-not-allowed opacity-40 line-through",
-                    )}
-                  >
-                    {size}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
+            {hasSizes && (
+              <fieldset
+                className={cn(
+                  "min-w-0",
+                  showSideBySide
+                    ? "border-l border-black/[0.07] pl-3 sm:pl-4"
+                    : hasColors && "border-t border-black/[0.07] pt-3",
+                )}
+              >
+                <legend className="mb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#5f5a5c]">
+                  {t("sizeChoice")}
+                  {selected?.size && <span className="font-semibold normal-case tracking-normal text-foreground"> · {selected.size}</span>}
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  {sizes.map((size) => {
+                    const next = pickBySize(size);
+                    const isSelected = selected?.size === size;
+                    return (
+                      <button
+                        key={size}
+                        type="button"
+                        aria-pressed={isSelected}
+                        disabled={!next}
+                        onClick={() => next && onSelect(next.id)}
+                        className={cn(
+                          "inline-flex min-h-9 min-w-11 items-center justify-center rounded-xl border px-3 py-1.5 text-[13px] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                          isSelected
+                            ? "border-primary bg-[#fdf6f8] font-semibold text-primary ring-1 ring-inset ring-primary"
+                            : "border-black/[0.09] bg-white font-medium text-[#4a4547] hover:border-primary/45",
+                          !next && "cursor-not-allowed opacity-40 line-through",
+                        )}
+                      >
+                        {size}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+          </div>
         )}
 
         {isBundle && bundleVariants.length > 0 && (
           <fieldset role="radiogroup" aria-labelledby={`${groupName}-label`} className="min-w-0">
             <legend
               id={`${groupName}-label`}
-              className="mb-2.5 text-sm font-bold uppercase tracking-[0.04em] text-[#4A1521]"
+              className="mb-2.5 text-xs font-semibold uppercase tracking-[0.04em] text-[#4a4547]"
             >
               {t("bundleChoice")}
             </legend>
@@ -295,8 +314,8 @@ export function BundleSelector({
                     <span className={cn(
                       "relative flex h-full min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 py-2.5 text-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-45 sm:px-3 sm:py-3",
                       isSelected
-                        ? "border-primary bg-[#FCF2F3] ring-1 ring-inset ring-primary shadow-[0_4px_12px_-5px_rgba(102,29,49,0.30)]"
-                        : "border-[#E8D9D7] bg-white shadow-[0_2px_6px_-3px_rgba(74,21,33,0.14)] hover:border-primary/45",
+                        ? "border-primary bg-[#fdf6f8] ring-1 ring-inset ring-primary shadow-[0_2px_6px_rgba(0,0,0,0.05)]"
+                        : "border-black/[0.07] bg-white shadow-[0_1px_4px_rgba(0,0,0,0.04)] hover:border-primary/40",
                     )}>
                       {isSelected && !isOutOfStock && (
                         <span
@@ -312,7 +331,7 @@ export function BundleSelector({
                             <span
                               className={cn(
                                 "max-w-full rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-semibold sm:px-2",
-                                isBestValue ? "bg-primary text-primary-foreground" : "bg-[#FCE3DA] text-[#8B3524]",
+                                isBestValue ? "bg-primary text-primary-foreground" : "bg-[#f1f0f0] text-[#555555]",
                               )}
                               title={badge}
                             >
@@ -370,7 +389,7 @@ export function BundleSelector({
 
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-1.5 text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
+      <legend className="mb-1.5 text-xs font-semibold uppercase tracking-[0.04em] text-[#4a4547]">
         {t("variantChoice")}
       </legend>
       <div className="flex flex-wrap gap-2">

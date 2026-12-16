@@ -1,5 +1,5 @@
 import { isBogoBenefit } from "@/lib/voucher/bogo";
-import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
+import { isAutomaticShippingBenefit, matchesShippingCarrier } from "@/lib/voucher/shipping-discount";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_TENANT_ID } from "@/lib/store-settings";
@@ -7,7 +7,8 @@ import { getCartProductIds } from "@/lib/voucher/product-scope.server";
 
 interface VoucherBenefit {
   scope: "cart" | "shipping" | "payment";
-  type: "fixed_amount" | "percentage" | "free_shipping";
+  type: "fixed_amount" | "percentage" | "free_shipping" | "flat_rate";
+  carrier?: string;
   paymentMethod?: string;
   isAutomatic?: boolean;
   value?: number;
@@ -20,7 +21,7 @@ const TENANT_ID = DEFAULT_TENANT_ID;
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { code, subtotal, appliedCoupons = [] } = body;
+    const { code, subtotal, appliedCoupons = [], shippingCarrier, shippingServiceType } = body;
 
     if (!code || typeof subtotal !== "number") {
       return NextResponse.json({ success: false, message: "Invalid request data" }, { status: 400 });
@@ -98,6 +99,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, message: "Shipping discount applies automatically." }, { status: 400 });
     }
     const benefit = voucher.benefit as unknown as VoucherBenefit;
+    if (
+      benefit.scope === "shipping" &&
+      !matchesShippingCarrier(
+        { type: benefit.type as "fixed_amount" | "free_shipping" | "flat_rate", carrier: benefit.carrier },
+        {
+          carrier: typeof shippingCarrier === "string" ? shippingCarrier : undefined,
+          serviceType: typeof shippingServiceType === "number" ? shippingServiceType : undefined,
+        },
+      )
+    ) {
+      return NextResponse.json(
+        { success: false, message: "This shipping voucher does not apply to the selected delivery method" },
+        { status: 400 }
+      );
+    }
 
     if (appliedCoupons.length > 0) {
       const normalizedAppliedCodes = appliedCoupons.map((appliedCode: string) =>

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Check, ChevronRight, LoaderCircle, MapPin, Minus, Plus, Zap } from "lucide-react";
+import { Banknote, Check, ChevronRight, Gift, LoaderCircle, MapPin, Minus, Plus, QrCode, Truck, Zap } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -13,13 +13,14 @@ import { addressBookQueryOptions, checkoutLocationFromAddress } from "@/componen
 import { ProductDeliveryDetails, ProductPurchaseAssurances } from "@/components/store/product-purchase-benefits";
 import { productActivityQueryOptions } from "@/components/storefront/product-urgency";
 import { Button } from "@/components/ui/button";
-import { getCheckoutCarriers, shippingCarriersQueryOptions } from "@/lib/shipping/storefront-carriers";
+import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
+import { getCheckoutCarriers, getVisibleShippingCarriers, shippingCarriersQueryOptions } from "@/lib/shipping/storefront-carriers";
 import { cn, formatPrice } from "@/lib/utils";
 import { checkoutPaymentPath } from "@/lib/vietqr-checkout-navigation";
-import { getBogoDiscount } from "@/lib/voucher/bogo";
+import { getBestBogoDiscount, getBogoReward, isBogoBenefit } from "@/lib/voucher/bogo";
 import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
-import { getAutomaticShippingDiscount } from "@/lib/voucher/shipping-discount";
+import { getAutomaticShippingDiscount, isInstantShipping } from "@/lib/voucher/shipping-discount";
 import type { CartItem } from "@/stores/cart-store";
 import {
   clearQuickOrderConfirmation,
@@ -87,11 +88,69 @@ function orderDestination(locale: string, orderId: string, paymentMethod?: Quick
     : `/${locale}/account/orders/${encodeURIComponent(orderId)}`;
 }
 
+const quickCard = "overflow-hidden rounded-[12px] border border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)]";
+const quickSectionHeading = "m-0 font-sans text-[11px] leading-snug font-bold uppercase tracking-[0.04em] text-foreground";
+const quickLogoTile = "grid h-8 w-11 shrink-0 place-items-center overflow-hidden rounded-[7px] border border-black/[0.06] bg-white px-1";
+const quickIconTile = "grid h-8 w-11 shrink-0 place-items-center rounded-[7px] border border-black/[0.06] bg-[#faf8f6] text-foreground";
+const quickQuantityButton = "grid size-6 shrink-0 place-items-center rounded-full text-foreground/80 transition-colors hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:opacity-35";
+
+function QuickOrderItemPrice({ amount, locale, currency }: { amount: number; locale: string; currency: string }) {
+  const resolvedCurrency = currency === "VND" || currency === "USD" || currency === "THB"
+    ? currency
+    : locale === "vi" ? "VND" : locale === "th" ? "THB" : "USD";
+  const parts = new Intl.NumberFormat(locale === "vi" ? "vi-VN" : locale === "th" ? "th-TH" : "en-US", {
+    style: "currency",
+    currency: resolvedCurrency,
+  }).formatToParts(amount);
+
+  return (
+    <span className="inline-flex items-baseline text-[16px] leading-none font-bold tracking-tight text-primary tabular-nums">
+      {parts.map((part, index) =>
+        part.type === "currency" ? (
+          <span
+            key={index}
+            className={cn("text-[11px] font-medium text-muted-foreground", index === 0 ? "mr-0.5" : "ml-0.5")}
+          >
+            {part.value}
+          </span>
+        ) : part.type === "literal" && !part.value.trim() ? null : (
+          <span key={index}>{part.value}</span>
+        ),
+      )}
+    </span>
+  );
+}
+
+function renderQuickCarrierLogo(carrierId: string, isInstant: boolean) {
+  const normalized = carrierId.trim().toLowerCase();
+  if (normalized === GRAB_CARRIER) {
+    return (
+      <span className={quickLogoTile} aria-hidden="true">
+        <Image src="/grab-logo.webp" alt="" width={256} height={256} unoptimized className="h-6 w-full object-contain" />
+      </span>
+    );
+  }
+  if (normalized === "spx" || normalized.includes("spx")) {
+    return (
+      <span className={quickLogoTile} aria-hidden="true">
+        <Image src="/spx-express-logo.svg" alt="" width={75} height={30} unoptimized className="h-3.5 w-full object-contain" />
+      </span>
+    );
+  }
+  const FallbackIcon = isInstant ? Zap : Truck;
+  return (
+    <span className={quickIconTile} aria-hidden="true">
+      <FallbackIcon className="size-4" />
+    </span>
+  );
+}
+
 export function QuickOrderForm({
   item, productSlug, stock, currency, signedIn, confirmationId, cartAction, offerDetails, deliveryDetails, addressOpen, onAddressOpenChange,
 }: Props) {
   const t = useTranslations("Product.quickOrder");
   const checkout = useTranslations("Checkout");
+  const deals = useTranslations("Promotions");
   const locale = useLocale();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -167,29 +226,62 @@ export function QuickOrderForm({
   const addressLine = address && [...new Set([address.address, address.wardName, address.districtName, address.provinceName].filter(Boolean))].join(", ");
 
   const canShip = stock > 0 && Boolean(location) && !isLoadingSavedAddress;
-  const carriers = useQuery({ ...shippingCarriersQueryOptions, enabled: canShip });
+  const carriers = useQuery({ ...shippingCarriersQueryOptions, enabled: stock > 0 });
+  const visibleCarriers = getVisibleShippingCarriers(carriers.data ?? [])
+    .sort((a, b) => Number(b.id === GRAB_CARRIER) - Number(a.id === GRAB_CARRIER));
   const availableCarriers = getCheckoutCarriers(carriers.data ?? [], location?.province)
     .filter(({ isAvailableNow }) => isAvailableNow !== false);
+  const displayedCarriers = canShip ? availableCarriers : visibleCarriers;
   const preferredCarrier = carrierChoice?.provinceId === address?.provinceId ? carrierChoice?.carrierId : undefined;
   const carrier = availableCarriers.find(({ id }) => id === preferredCarrier) ?? availableCarriers[0];
   const baseShippingFee = canShip ? carrier?.quickOrderFee : undefined;
+  const isInstantCarrier = isInstantShipping({
+    carrier: carrier?.id,
+    serviceType: carrier?.serviceType,
+  });
 
   const voucherOptions = cartVouchersQueryOptions([item.variantId]);
   const offers = useQuery({ ...voucherOptions, enabled: stock > 0, refetchInterval: false });
   const eligibleOffers = offers.data ?? [];
   const automaticShipping = baseShippingFee !== undefined
-    ? getAutomaticShippingDiscount(eligibleOffers, { subtotal, shippingFee: baseShippingFee })
+    ? getAutomaticShippingDiscount(eligibleOffers, {
+      subtotal,
+      shippingFee: baseShippingFee,
+      carrier: carrier?.id,
+      serviceType: carrier?.serviceType,
+      isInstant: isInstantCarrier,
+    })
     : { discount: 0 };
   const shippingFee = baseShippingFee !== undefined
     ? Math.max(0, baseShippingFee - automaticShipping.discount)
     : undefined;
-  const bogo = getBogoDiscount(eligibleOffers, items, subtotal);
+  const { discount: bogo, offer: appliedBogo } = getBestBogoDiscount(eligibleOffers, items, subtotal);
+  const availableBogoOffer = bogo === 0
+    ? eligibleOffers.find((offer) =>
+      isBogoBenefit(offer.benefit)
+      && offer.benefit.type === "cheapest_free"
+      && offer.eligibleVariantIds?.includes(item.variantId)
+    )
+    : undefined;
   const discountSubtotal = { subtotal, remainingSubtotal: subtotal - bogo };
   const codSavings = getAutomaticPaymentDiscount(eligibleOffers, { ...discountSubtotal, method: "cod" });
   const qrSavings = getAutomaticPaymentDiscount(eligibleOffers, { ...discountSubtotal, method: "online" });
   const discount = bogo + (isCod ? codSavings : qrSavings);
   const estimatedSubtotal = Math.max(0, subtotal - discount);
   const total = shippingFee !== undefined && offers.isSuccess ? estimatedSubtotal + shippingFee : undefined;
+
+  const appliedPromoChips: { key: string; label: string }[] = [];
+  if (offers.isSuccess) {
+    if (bogo > 0) {
+      const bogoLabel = getBogoReward(appliedBogo?.benefit) ? deals("rewardDiscount") : deals("bogo");
+      appliedPromoChips.push({ key: "bogo", label: `${bogoLabel} (−${price(bogo)})` });
+    }
+    if (canShip && !isCod && qrSavings > 0) {
+      appliedPromoChips.push({ key: "vietqr", label: `${checkout("vietQrDiscount")} (−${price(qrSavings)})` });
+    } else if (canShip && isCod && codSavings > 0) {
+      appliedPromoChips.push({ key: "cod", label: `${checkout("codDiscount")} (−${price(codSavings)})` });
+    }
+  }
 
   function requestOrderVerification(selection: QuickOrderSelection) {
     if (activeVerification.current) return;
@@ -370,10 +462,10 @@ export function QuickOrderForm({
   const showQuickOrder = stock > 0 || addressOpen || orderVerification || order.data || order.isPending || order.isError;
   const needsAddress = stock > 0 && !location && !isLoadingSavedAddress && !addressLoadError;
   const orderHref = order.data && orderDestination(locale, order.data.orderId, order.variables?.selection.paymentMethod);
-  const payments: { value: QuickOrderPayment; label: string; savings: number }[] = [
-    { value: "Cash on Delivery", label: t("cashOnDelivery"), savings: codSavings },
+  const payments: { value: QuickOrderPayment; label: string; subtitle?: string; savings: number }[] = [
+    { value: "Cash on Delivery", label: checkout("cod"), subtitle: checkout("codDescription"), savings: codSavings },
   ];
-  if (currency === "VND") payments.push({ value: "VNPAY", label: "VietQR", savings: qrSavings });
+  if (currency === "VND") payments.push({ value: "VNPAY", label: checkout("qrBankTransfer"), savings: qrSavings });
 
   const quickOrderCard = showQuickOrder && (
     <section
@@ -382,204 +474,412 @@ export function QuickOrderForm({
       aria-labelledby="quick-order-heading"
       aria-busy={isSubmittingOrder}
       inert={isSubmittingOrder || undefined}
-      className="grid min-w-0 scroll-mt-24 gap-3 rounded-[1.25rem] border border-[#EEE2E0] bg-white px-3.5 pb-3.5 shadow-[0_6px_20px_-8px_rgba(74,21,33,0.24)]"
+      className="grid min-w-0 scroll-mt-24 gap-3.5 rounded-[16px] border border-[#e6e1dc] bg-[#f4f1ee] p-3.5 sm:p-4"
     >
-      <header className="-mx-3.5 flex items-center gap-2.5 border-b border-[#EEE2E0] px-3.5 py-3">
-        <Zap className="size-6 shrink-0 text-primary" strokeWidth={1.8} aria-hidden="true" />
+      <header className="flex items-center gap-2.5">
+        <span className="grid size-8 shrink-0 place-items-center rounded-[9px] border border-black/[0.06] bg-white text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]" aria-hidden="true">
+          <Zap className="size-4" strokeWidth={1.8} />
+        </span>
         <div className="min-w-0">
-          <h2 id="quick-order-heading" className="m-0 font-sans text-xl leading-tight font-bold tracking-tight text-primary">{t("title")}</h2>
-          <p className="m-0 mt-0.5 text-xs leading-snug text-muted-foreground">{t("subtitle")}</p>
+          <h2 id="quick-order-heading" className="m-0 font-sans text-base leading-tight font-semibold tracking-tight text-muted-foreground">{t("title")}</h2>
+          <p className="m-0 mt-0.5 text-xs leading-snug text-muted-foreground/85">{t("subtitle")}</p>
         </div>
       </header>
+      <div className="grid min-w-0 gap-3">
       {order.data && orderHref ? (
-        <div className="grid gap-3">
+        <div className={cn(quickCard, "grid gap-3 p-3")}>
           <div role="status" className="flex items-start gap-2 text-sm">
             <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
             <div className="min-w-0">
               <p className="m-0 font-semibold">{checkout("orderPlaced")}</p>
-              <p className="m-0 break-words text-muted-foreground">{checkout("orderConfirmationNumber", { number: order.data.orderNumber })}</p>
+              <p className="m-0 break-words text-xs text-muted-foreground">{checkout("orderConfirmationNumber", { number: order.data.orderNumber })}</p>
             </div>
           </div>
-          <Button size="sm" className="rounded-xl" render={<Link href={orderHref} prefetch={false} />}>
+          <Button size="sm" className="rounded-[10px]" render={<Link href={orderHref} prefetch={false} />}>
             {order.variables?.selection.paymentMethod === "VNPAY" ? t("continuePayment") : checkout("viewPlacedOrder")}
           </Button>
         </div>
       ) : (
-        <form className="grid min-w-0 gap-3" onSubmit={submit}>
-          <fieldset disabled={isSubmittingOrder || Boolean(orderVerification)} className="grid min-w-0 gap-3">
-            <div className="flex items-center gap-2.5">
+        <form className="grid min-w-0 gap-2.5" onSubmit={submit}>
+          <fieldset disabled={isSubmittingOrder || Boolean(orderVerification)} className="grid min-w-0 gap-2.5">
+            {/* Compact Product Review Row */}
+            <div className={cn(quickCard, "flex items-center gap-2.5 px-3 py-2.5 sm:gap-3")}>
               {item.image && (
-                <Image src={item.image} alt="" width={48} height={48} unoptimized className="size-11 shrink-0 rounded-xl border border-[#EEE2E0] bg-[#FAF2F0] object-cover sm:size-12" />
+                <Image src={item.image} alt="" width={52} height={52} unoptimized className="size-12 shrink-0 rounded-[9px] border border-[#eae7e5] bg-white object-cover" />
               )}
-              <div className="min-w-0 flex-1 text-sm">
-                <p className="m-0 leading-snug font-semibold break-words">{item.variantName || item.productName}</p>
-                <p className="m-0 text-xs tabular-nums text-muted-foreground">{price(item.price)}</p>
-              </div>
-              <div role="group" aria-label={t("quantity")} className="flex shrink-0 items-center rounded-xl border border-[#E8D9D7] bg-white">
-                <Button type="button" variant="ghost" size="icon-sm" className="w-8 rounded-l-xl rounded-r-none" disabled={quantity <= 1} aria-label={t("decreaseQuantity")} onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: quantity - 1 })}>
-                  <Minus className="size-4 text-primary" aria-hidden="true" />
-                </Button>
-                <output className="grid min-h-10 min-w-6 place-items-center text-sm font-semibold tabular-nums">{quantity}</output>
-                <Button type="button" variant="ghost" size="icon-sm" className="w-8 rounded-l-none rounded-r-xl" disabled={quantity >= stock} aria-label={t("increaseQuantity")} onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: quantity + 1 })}>
-                  <Plus className="size-4 text-primary" aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-
-            <div role="group" aria-labelledby="quick-order-address-heading" className="grid gap-1.5">
-              <h3 id="quick-order-address-heading" className="m-0 font-sans text-sm leading-tight font-semibold">{t("shippingAddress")}</h3>
-              {isLoadingSavedAddress ? (
-                <div role="status" className="grid min-h-14 content-center gap-2 rounded-xl bg-[#FAF2F0] p-2.5 motion-safe:animate-pulse">
-                  <span className="sr-only">{t("loadingAddresses")}</span>
-                  <span aria-hidden="true" className="h-2.5 w-1/3 rounded-sm bg-border" />
-                  <span aria-hidden="true" className="h-2.5 w-2/3 rounded-sm bg-border" />
-                </div>
-              ) : addressLoadError ? (
-                <p role="alert" className="m-0 text-sm text-destructive">
-                  {t("addressesError")}{" "}
-                  <button type="button" className="font-medium underline" onClick={() => void addresses.refetch()}>{checkout("retryBundlePrices")}</button>
+              <div className="min-w-0 flex-1">
+                <p className="m-0 line-clamp-2 text-[14px] leading-snug font-bold text-foreground break-words">
+                  {item.productName || item.variantName}
                 </p>
-              ) : (
+                {(item.variantName || item.sku) && (
+                  <p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs leading-snug text-muted-foreground">
+                    {item.variantName && <span>{item.variantName}</span>}
+                    {item.variantName && item.sku && <span aria-hidden="true">·</span>}
+                    {item.sku && <span className="font-mono text-[11px] tracking-tight">SKU {item.sku}</span>}
+                  </p>
+                )}
+                <div className="mt-1 flex items-baseline gap-1.5">
+                  <QuickOrderItemPrice amount={subtotal} locale={locale} currency={currency} />
+                  {quantity > 1 && (
+                    <span className="text-[11px] tabular-nums text-muted-foreground">
+                      {quantity} × {price(item.price)}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div role="group" aria-label={t("quantity")} className="inline-flex shrink-0 items-center rounded-full border border-[#d6d2d0] bg-white px-0.5 py-0.5">
                 <button
                   type="button"
-                  aria-haspopup="dialog"
-                  onClick={() => onAddressOpenChange(true)}
-                  className={cn(
-                    "flex min-h-11 items-center gap-2 rounded-xl border bg-[#FAF2F0] px-2.5 py-2 text-left text-sm font-medium hover:border-primary/55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                    needsAddress ? "border-primary/35" : "border-transparent",
-                  )}
+                  disabled={quantity <= 1}
+                  aria-label={t("decreaseQuantity")}
+                  onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: quantity - 1 })}
+                  className={quickQuantityButton}
                 >
-                  <MapPin className="size-5 shrink-0 text-primary" aria-hidden="true" />
-                  <span className="min-w-0 flex-1">
-                    {address ? (
-                      <>
-                        <span className="flex flex-wrap items-baseline gap-x-1.5 leading-snug font-semibold">
-                          <span className="min-w-0 break-words">{address.name}</span>
-                          <span className="whitespace-nowrap tabular-nums"><span className="mr-1.5 text-muted-foreground" aria-hidden="true">·</span>{address.phone}</span>
-                        </span>
-                        <span className="mt-0.5 block text-xs leading-snug break-words text-muted-foreground">{addressLine}</span>
-                        {!location && <span className="block text-xs text-destructive">{t("completeAddress")}</span>}
-                      </>
-                    ) : t(editDeliveryDraft ? "enterAddress" : "chooseAddress")}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-0.5 text-xs text-primary">
-                    {address && t("changeAddress")}
-                    <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-                  </span>
+                  <Minus className="size-3" aria-hidden="true" />
                 </button>
-              )}
-              {savedAddress && deliveryDraft && (
-                <button type="button" onClick={() => setPreferTemporaryAddress((current) => !current)}
-                  className="min-h-8 justify-self-start text-xs font-medium text-primary underline-offset-4 hover:underline">
-                  {t(preferTemporaryAddress ? "useSavedAddress" : "useTemporaryAddress")}
+                <output className="min-w-6 text-center text-xs font-bold tabular-nums text-foreground">{quantity}</output>
+                <button
+                  type="button"
+                  disabled={quantity >= stock}
+                  aria-label={t("increaseQuantity")}
+                  onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: quantity + 1 })}
+                  className={quickQuantityButton}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
                 </button>
-              )}
-            </div>
-
-            <div className="grid gap-1.5 empty:hidden">
-              <ProductDeliveryDetails
-                {...deliveryDetails}
-                insideQuickOrder
-                selectedCarrier={canShip ? carrier : undefined}
-                freeShipping={!carriers.isError && !carriers.isFetching && offers.isSuccess && shippingFee === 0}
-                carrierSelection={canShip && address && availableCarriers.length > 1 ? {
-                  options: availableCarriers,
-                  onSelect: (carrierId) => setCarrierChoice({ provinceId: address.provinceId, carrierId }),
-                } : undefined}
-              />
-              {canShip && !carriers.isError && !carriers.isLoading && !carrier && (
-                <p role="status" className="m-0 text-xs text-muted-foreground">{checkout("shippingCarriersEmpty")}</p>
-              )}
-            </div>
-
-            <fieldset className="min-w-0">
-              <legend className="mb-1.5 text-sm font-semibold">{t("payment")}</legend>
-              <div className={currency === "VND" ? "grid grid-cols-2 gap-2" : "grid"}>
-                {payments.map(({ value, label, savings }) => (
-                  <label key={value} data-pdp-vietqr={value === "VNPAY" ? "" : undefined}
-                    className="relative flex min-h-14 min-w-0 cursor-pointer items-center gap-1 rounded-xl border border-[#E8D9D7] px-2 py-2 pr-6 transition-colors has-checked:border-primary has-checked:bg-[#FCF2F3] has-checked:ring-1 has-checked:ring-primary has-checked:ring-inset has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary">
-                    <input type="radio" name="quick-order-payment" value={value} checked={payment === value}
-                      onChange={() => setPayment(value)} aria-label={label}
-                      aria-describedby={savings > 0 ? `quick-order-savings-${value === "VNPAY" ? "qr" : "cod"}` : undefined}
-                      className="absolute right-1.5 size-4 cursor-pointer opacity-0" />
-                    <span aria-hidden="true" className={cn(
-                      "pointer-events-none absolute right-1.5 grid size-4 place-items-center rounded-full border",
-                      payment === value ? "border-primary bg-primary text-primary-foreground" : "border-[#A99B9A] bg-white",
-                    )}>
-                      {payment === value && <Check className="size-2.5" strokeWidth={3} />}
-                    </span>
-                    {value === "Cash on Delivery" && <Banknote className="size-3.5 shrink-0 text-primary" aria-hidden="true" />}
-                    <span className="grid min-w-0 flex-1 gap-1">
-                      {value === "VNPAY" ? (
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <Image src="/vietqr-logo.png" alt="VietQR" width={52} height={18} unoptimized className="h-auto w-[min(45%,3.25rem)] object-contain" />
-                          <Image src="/napas-logo.webp" alt="NAPAS" width={56} height={15} unoptimized className="h-auto w-[min(45%,3.5rem)] object-contain" />
-                        </span>
-                      ) : (
-                        <span className="text-xs leading-snug font-semibold sm:text-sm">{label}</span>
-                      )}
-                      {savings > 0 && (
-                        <span id={`quick-order-savings-${value === "VNPAY" ? "qr" : "cod"}`} className="w-fit max-w-full rounded-md bg-[#FCE3DA] px-1.5 py-0.5 text-[11px] leading-tight font-semibold text-[#8B3524]">
-                          {checkout("paymentOptionSavings", { amount: price(savings) })}
-                        </span>
-                      )}
-                    </span>
-                  </label>
-                ))}
               </div>
-            </fieldset>
+            </div>
+
+            {(appliedPromoChips.length > 0 || (availableBogoOffer && stock >= 2)) && (
+              <div
+                aria-label={t("appliedPromotions")}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5"
+              >
+                {appliedPromoChips.map((chip) => (
+                  <span
+                    key={chip.key}
+                    className="inline-flex items-center gap-1.5 text-[13px] leading-snug font-medium text-foreground"
+                  >
+                    <Check className="size-3.5 shrink-0 text-foreground" strokeWidth={2.2} aria-hidden="true" />
+                    <span>{chip.label}</span>
+                  </span>
+                ))}
+                {availableBogoOffer && stock >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: Math.min(stock, Math.max(2, quantity + 1)) })}
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/35 bg-white px-2.5 py-0.5 text-xs leading-snug font-semibold text-primary transition-colors hover:bg-[#f7f6f6]"
+                  >
+                    <Gift className="size-3 shrink-0" aria-hidden="true" />
+                    <span>{t("bogoUnlockHint")}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Shipping Address */}
+            <div role="group" aria-labelledby="quick-order-address-heading" className="min-w-0">
+              <div className="flex items-baseline justify-between gap-2 pb-1.5">
+                <h3 id="quick-order-address-heading" className={quickSectionHeading}>{t("shippingAddress")}</h3>
+                {address && !isLoadingSavedAddress && !addressLoadError && (
+                  <button
+                    type="button"
+                    onClick={() => onAddressOpenChange(true)}
+                    className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    {t("changeAddress")}
+                  </button>
+                )}
+              </div>
+              <div className={cn("overflow-hidden rounded-[10px] shadow-[0_1px_3px_rgba(0,0,0,0.04)]", needsAddress ? "border border-dashed border-[#c9c2bc] bg-white" : "border border-black/[0.07] bg-white")}>
+                {isLoadingSavedAddress ? (
+                  <div role="status" className="grid min-h-14 content-center gap-2 p-2.5 motion-safe:animate-pulse">
+                    <span className="sr-only">{t("loadingAddresses")}</span>
+                    <span aria-hidden="true" className="h-2.5 w-1/3 rounded-sm bg-muted" />
+                    <span aria-hidden="true" className="h-2.5 w-2/3 rounded-sm bg-muted" />
+                  </div>
+                ) : addressLoadError ? (
+                  <p role="alert" className="m-0 p-2.5 text-xs text-destructive">
+                    {t("addressesError")}{" "}
+                    <button type="button" className="font-medium underline" onClick={() => void addresses.refetch()}>{checkout("retryBundlePrices")}</button>
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => onAddressOpenChange(true)}
+                    className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition-colors hover:bg-[#f7f6f6] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-[8px] border border-[#eae7e5] bg-white text-primary" aria-hidden="true">
+                      <MapPin className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      {address ? (
+                        <>
+                          <span className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] leading-snug">
+                            <span className="min-w-0 font-bold capitalize text-foreground break-words">{address.name}</span>
+                            <span className="whitespace-nowrap font-normal text-foreground/85 tabular-nums">{address.phone}</span>
+                          </span>
+                          <span className="mt-0.5 block text-xs leading-snug break-words text-foreground/75">{addressLine}</span>
+                          {!location && <span className="block text-[11px] text-destructive">{t("completeAddress")}</span>}
+                        </>
+                      ) : (
+                        <span className="text-[13px] font-semibold text-primary">
+                          {t(editDeliveryDraft ? "enterAddress" : "chooseAddress")}
+                        </span>
+                      )}
+                    </span>
+                    <ChevronRight className={cn("size-4 shrink-0", needsAddress ? "text-primary" : "text-foreground/70")} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Shipping Carrier — always shows all available providers */}
+            <div className="min-w-0 empty:hidden">
+              <div className="pb-1.5">
+                <h3 className={quickSectionHeading}>{t("shipping")}</h3>
+              </div>
+              <div className="space-y-2">
+                {carriers.isLoading ? (
+                  <div className="h-14 rounded-[10px] bg-muted/70 motion-safe:animate-pulse" />
+                ) : carriers.isError ? (
+                  <p role="status" className="m-0 rounded-[9px] bg-destructive/5 p-2.5 text-xs text-destructive">
+                    {checkout("shippingCarriersError")}{" "}
+                    <button type="button" onClick={() => void carriers.refetch()} className="font-medium underline">{checkout("retryBundlePrices")}</button>
+                  </p>
+                ) : displayedCarriers.length === 0 ? (
+                  <p role="status" className="m-0 rounded-[9px] bg-muted/60 p-2.5 text-xs text-muted-foreground">{checkout("shippingCarriersEmpty")}</p>
+                ) : (
+                  displayedCarriers.map((option) => {
+                    const isSelected = canShip && option.id === carrier?.id;
+                    const isInstantOption = isInstantShipping({ carrier: option.id, serviceType: option.serviceType });
+                    const service = checkout(isInstantOption ? "shippingInstant" : option.serviceType === 3 ? "shippingEconomy" : "shippingStandard");
+                    const estimate = option.estimatedDelivery === "1-3 business days"
+                      ? checkout("shippingStandardEstimate")
+                      : option.estimatedDelivery;
+                    const optionBaseFee = option.quickOrderFee;
+                    const optionAutoShipping = getAutomaticShippingDiscount(eligibleOffers, {
+                      subtotal,
+                      shippingFee: optionBaseFee,
+                      carrier: option.id,
+                      serviceType: option.serviceType,
+                      isInstant: isInstantOption,
+                    });
+                    const optionEffectiveFee = Math.max(0, optionBaseFee - optionAutoShipping.discount);
+
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={canShip ? isSelected : undefined}
+                        onClick={() => {
+                          if (canShip && address) {
+                            setCarrierChoice({ provinceId: address.provinceId, carrierId: option.id });
+                          } else {
+                            onAddressOpenChange(true);
+                          }
+                        }}
+                        className={cn(
+                          "flex w-full items-center gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                          isSelected
+                            ? "border-primary bg-[#fdf6f8] ring-1 ring-inset ring-primary/30 shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
+                            : "border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:border-foreground/25",
+                        )}
+                      >
+                        {canShip && (
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "grid size-4 shrink-0 place-items-center rounded-full border bg-card",
+                              isSelected ? "border-primary" : "border-muted-foreground/55",
+                            )}
+                          >
+                            {isSelected && <span className="size-2 rounded-full bg-primary" />}
+                          </span>
+                        )}
+                        {renderQuickCarrierLogo(option.id, isInstantOption)}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <span className="text-[13px] font-bold text-foreground">{option.name}</span>
+                            {option.id === GRAB_CARRIER && (
+                              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] leading-tight font-semibold text-primary">
+                                {checkout("shippingRecommended")}
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] leading-snug text-foreground/75">
+                            {[service, estimate, option.operatingHoursLabel].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right text-[13px] font-bold whitespace-nowrap tabular-nums">
+                          {optionEffectiveFee === 0 ? (
+                            <span className="inline-flex items-baseline gap-1.5">
+                              {optionBaseFee > 0 && (
+                                <del className="text-[11px] font-normal text-muted-foreground">{price(optionBaseFee)}</del>
+                              )}
+                              <span className="text-primary">{checkout("free")}</span>
+                            </span>
+                          ) : optionAutoShipping.discount > 0 ? (
+                            <span className="inline-flex items-baseline gap-1.5">
+                              <del className="text-[11px] font-normal text-muted-foreground">{price(optionBaseFee)}</del>
+                              <span className="text-primary">{price(optionEffectiveFee)}</span>
+                            </span>
+                          ) : (
+                            price(optionBaseFee)
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Payment Method — shown once a delivery address is entered */}
+            {canShip && (
+              <fieldset className="min-w-0">
+                <legend className={cn(quickSectionHeading, "pb-1.5")}>{checkout("paymentMethod")}</legend>
+                <div className="space-y-2">
+                  {payments.map(({ value, label, subtitle, savings }) => {
+                    const isSelected = payment === value;
+                    return (
+                      <label
+                        key={value}
+                        data-pdp-vietqr={value === "VNPAY" ? "" : undefined}
+                        className={cn(
+                          "relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+                          isSelected
+                            ? "border-primary bg-[#fdf6f8] ring-1 ring-inset ring-primary/30 shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
+                            : "border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:border-foreground/25",
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name="quick-order-payment"
+                          value={value}
+                          checked={isSelected}
+                          onChange={() => setPayment(value)}
+                          aria-label={label}
+                          aria-describedby={savings > 0 ? `quick-order-savings-${value === "VNPAY" ? "qr" : "cod"}` : undefined}
+                          className="sr-only"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "grid size-4 shrink-0 place-items-center rounded-full border bg-card",
+                            isSelected ? "border-primary" : "border-muted-foreground/55",
+                          )}
+                        >
+                          {isSelected && <span className="size-2 rounded-full bg-primary" />}
+                        </span>
+                        <span className={quickIconTile} aria-hidden="true">
+                          {value === "VNPAY" ? <QrCode className="size-4" /> : <Banknote className="size-4" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] leading-snug font-bold text-foreground">
+                            {label}
+                          </span>
+                          {savings > 0 ? (
+                            <span id={`quick-order-savings-${value === "VNPAY" ? "qr" : "cod"}`} className="mt-0.5 block text-[11px] leading-snug font-semibold text-primary">
+                              {checkout("paymentOptionSavings", { amount: price(savings) })}
+                            </span>
+                          ) : subtitle ? (
+                            <span className="mt-0.5 block text-[11px] leading-snug text-foreground/75">{subtitle}</span>
+                          ) : null}
+                        </span>
+                        {value === "VNPAY" && (
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <Image src="/vietqr-logo.png" alt="VietQR" width={52} height={18} unoptimized className="h-3.5 w-auto object-contain" />
+                            <Image src="/napas-logo.webp" alt="NAPAS" width={56} height={15} unoptimized className="h-3 w-auto object-contain opacity-85" />
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
           </fieldset>
 
-          {canShip && offers.isLoading && <p role="status" className="m-0 text-xs text-muted-foreground">{checkout("loadingPaymentOffers")}</p>}
+          {canShip && offers.isLoading && <p role="status" className="m-0 px-1 text-xs text-muted-foreground">{checkout("loadingPaymentOffers")}</p>}
           {canShip && offers.isError && (
-            <p role="alert" className="m-0 text-xs text-destructive">
+            <p role="alert" className="m-0 px-1 text-xs text-destructive">
               {checkout("paymentOffersUnavailable")}{" "}
               <button type="button" className="font-medium underline" onClick={() => void offers.refetch()}>{checkout("retryBundlePrices")}</button>
             </p>
           )}
-          <dl className="m-0 grid gap-1 text-sm tabular-nums" aria-live="polite">
-            {(total !== undefined || discount > 0) && (
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-muted-foreground">{total === undefined ? checkout("itemsTotal") : t("estimatedSubtotal")}</dt>
-                <dd className="m-0 shrink-0">{price(subtotal)}</dd>
+
+          {/* Compact Summary & CTA */}
+          <div className="grid gap-2.5 border-t border-black/[0.08] pt-3">
+            <dl className="m-0 grid gap-2 text-[13px] tabular-nums" aria-live="polite">
+              {(total !== undefined || discount > 0) && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-foreground/85">{total === undefined ? checkout("itemsTotal") : t("estimatedSubtotal")}</dt>
+                  <dd className="m-0 shrink-0 font-bold text-foreground">{price(subtotal)}</dd>
+                </div>
+              )}
+              {shippingFee !== undefined && total !== undefined && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-foreground/85">
+                    {checkout("deliveryCharge")}
+                    {carrier ? ` (${carrier.name})` : ""}
+                  </dt>
+                  <dd className="m-0 shrink-0 font-bold">
+                    {shippingFee === 0 ? (
+                      <span className="inline-flex items-baseline gap-1.5">
+                        {baseShippingFee !== undefined && baseShippingFee > 0 && (
+                          <del className="text-xs font-normal text-muted-foreground">{price(baseShippingFee)}</del>
+                        )}
+                        <span className="text-primary">{checkout("free")}</span>
+                      </span>
+                    ) : automaticShipping.discount > 0 && baseShippingFee !== undefined ? (
+                      <span className="inline-flex items-baseline gap-1.5">
+                        <del className="text-xs font-normal text-muted-foreground">{price(baseShippingFee)}</del>
+                        <span className="text-primary">{price(shippingFee)}</span>
+                      </span>
+                    ) : (
+                      price(shippingFee)
+                    )}
+                  </dd>
+                </div>
+              )}
+              {bogo > 0 && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-foreground/85">{getBogoReward(appliedBogo?.benefit) ? deals("rewardDiscount") : deals("bogo")}</dt>
+                  <dd className="m-0 shrink-0 font-bold text-primary">−{price(bogo)}</dd>
+                </div>
+              )}
+              {(isCod ? codSavings : qrSavings) > 0 && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-foreground/85">{checkout(isCod ? "codDiscount" : "vietQrDiscount")}</dt>
+                  <dd className="m-0 shrink-0 font-bold text-primary">−{price(isCod ? codSavings : qrSavings)}</dd>
+                </div>
+              )}
+              <div className="mt-1 flex items-baseline justify-between gap-2 rounded-[10px] border border-black/[0.06] bg-white px-3 py-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+                <dt className="text-sm font-medium text-foreground/85">{total === undefined ? t("estimatedSubtotal") : checkout("grandTotal")}</dt>
+                <dd className="m-0 shrink-0 whitespace-nowrap text-[22px] leading-tight font-bold tracking-tight text-foreground tabular-nums">{price(total ?? estimatedSubtotal)}</dd>
               </div>
-            )}
-            {shippingFee !== undefined && total !== undefined && (
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-muted-foreground">{checkout("deliveryCharge")}</dt>
-                <dd className="m-0 shrink-0">
-                  {shippingFee === 0 ? <span className="font-medium text-primary">{checkout("free")}</span> : price(shippingFee)}
-                </dd>
-              </div>
-            )}
-            {discount > 0 && (
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-muted-foreground">{checkout("discount")}</dt>
-                <dd className="m-0 shrink-0 text-primary">{price(-discount)}</dd>
-              </div>
-            )}
-            <div className="flex items-baseline justify-between gap-2 border-t border-[#EEE2E0] pt-2">
-              <dt className="font-semibold">{total === undefined ? t("estimatedSubtotal") : checkout("grandTotal")}</dt>
-              <dd className="m-0 shrink-0 whitespace-nowrap text-xl leading-tight font-bold text-primary">{price(total ?? estimatedSubtotal)}</dd>
-            </div>
-          </dl>
-          {!canShip && <p className="m-0 -mt-2 text-xs text-muted-foreground">{t("shippingByAddress")}</p>}
-          {confirmationMessage && <p role="status" className="m-0 text-sm text-primary">{t(confirmationMessage)}</p>}
-          {order.isError && <p role="alert" className="m-0 text-sm text-destructive">{order.error.message}</p>}
-          <Button
-            type={needsAddress ? "button" : "submit"}
-            onClick={needsAddress ? () => onAddressOpenChange(true) : undefined}
-            disabled={isSubmittingOrder || Boolean(orderVerification) || (!needsAddress && (!canSubmit || !payload))}
-            aria-haspopup={needsAddress || !authenticated ? "dialog" : undefined}
-            className="h-auto min-h-12 w-full gap-2 rounded-xl px-3 py-2 text-center text-base font-semibold tracking-normal"
-          >
-            {needsAddress ? t("addAddressToOrder") : checkout("placeOrder")}
-          </Button>
+            </dl>
+            {!canShip && <p className="m-0 text-xs text-muted-foreground">{t("shippingByAddress")}</p>}
+            {confirmationMessage && <p role="status" className="m-0 text-xs text-primary">{t(confirmationMessage)}</p>}
+            {order.isError && <p role="alert" className="m-0 text-xs text-destructive">{order.error.message}</p>}
+            <Button
+              type={needsAddress ? "button" : "submit"}
+              onClick={needsAddress ? () => onAddressOpenChange(true) : undefined}
+              disabled={isSubmittingOrder || Boolean(orderVerification) || (!needsAddress && (!canSubmit || !payload))}
+              aria-haspopup={needsAddress || !authenticated ? "dialog" : undefined}
+              className="h-auto min-h-11 w-full gap-2 rounded-[10px] px-3 py-2 text-center text-sm font-bold tracking-normal shadow-none hover:shadow-none sm:text-[15px]"
+            >
+              {needsAddress ? t("addAddressToOrder") : checkout("placeOrder")}
+            </Button>
+          </div>
         </form>
       )}
 
       {cartAction}
       {offerDetails}
+      </div>
 
       {orderVerification && (
         <ZaloLoginDialog
@@ -623,7 +923,7 @@ export function QuickOrderForm({
             role="status"
             aria-atomic="true"
             className={cn(
-              "absolute inset-0 z-10 grid place-items-center rounded-[1.25rem] bg-background/65 px-3 motion-safe:transition-opacity motion-safe:duration-200",
+              "absolute inset-0 z-10 grid place-items-center rounded-[14px] bg-background/65 px-3 motion-safe:transition-opacity motion-safe:duration-200",
               isSubmittingOrder ? "opacity-100" : "pointer-events-none opacity-0",
             )}
           >

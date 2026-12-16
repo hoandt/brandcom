@@ -7,11 +7,13 @@ import { formatPrice } from "@/lib/utils";
 import { Ticket, X, Tag, Truck, AlertCircle, Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
+import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
+import { isAutomaticShippingBenefit, matchesShippingCarrier } from "@/lib/voucher/shipping-discount";
 
 type VoucherBenefit = {
   scope: "cart" | "shipping";
-  type: "fixed_amount" | "percentage" | "free_shipping";
+  type: "fixed_amount" | "percentage" | "free_shipping" | "flat_rate";
+  carrier?: string;
   value?: number;
   maxDiscountAmount?: number;
   isAutomatic?: boolean;
@@ -43,6 +45,9 @@ type Props = {
   subtotal: number;
   cartVariantIds: string[];
   appliedCoupons: AppliedCoupon[];
+  isInstantDelivery?: boolean;
+  shippingCarrier?: string;
+  shippingServiceType?: number;
   onApply: (coupon: AppliedCoupon) => void;
   onRemove: (code: string) => void;
 };
@@ -50,6 +55,17 @@ type Props = {
 function formatBenefit(benefit: VoucherBenefit, locale: string): string {
   if (benefit.scope === "shipping" && benefit.type === "free_shipping") {
     return locale === "vi" ? "Miễn phí vận chuyển" : "Free Shipping";
+  }
+  if (benefit.scope === "shipping" && benefit.type === "flat_rate" && typeof benefit.value === "number") {
+    const isGrab = benefit.carrier?.trim().toLowerCase() === GRAB_CARRIER;
+    if (locale === "vi") {
+      return isGrab
+        ? `Grab đồng giá ${formatPrice(benefit.value, locale)}`
+        : `Đồng giá ship ${formatPrice(benefit.value, locale)}`;
+    }
+    return isGrab
+      ? `Grab flat ${formatPrice(benefit.value, locale)}`
+      : `Flat ${formatPrice(benefit.value, locale)} shipping`;
   }
   if (benefit.scope === "shipping" && benefit.type === "fixed_amount" && benefit.value) {
     return locale === "vi"
@@ -77,6 +93,7 @@ function VoucherCard({
   isApplied,
   isAutomatic,
   isEligible,
+  isBlockedByInstant,
   isCombinationBlocked,
   subtotal,
   locale,
@@ -87,6 +104,7 @@ function VoucherCard({
   isApplied: boolean;
   isAutomatic?: boolean;
   isEligible: boolean;
+  isBlockedByInstant?: boolean;
   isCombinationBlocked: boolean;
   subtotal: number;
   locale: string;
@@ -146,7 +164,11 @@ function VoucherCard({
           {isShipping
             ? voucher.benefit.type === "free_shipping"
               ? "Free\nship"
-              : locale === "vi" ? "Phí\nship" : "Ship\noff"
+              : voucher.benefit.type === "flat_rate"
+                ? voucher.benefit.carrier?.trim().toLowerCase() === GRAB_CARRIER
+                  ? "Grab\nship"
+                  : locale === "vi" ? "Đồng\ngiá" : "Flat\nship"
+                : locale === "vi" ? "Phí\nship" : "Ship\noff"
             : locale === "vi" ? "Giảm\ngiá" : "Dis-\ncount"}
         </span>
       </div>
@@ -195,8 +217,18 @@ function VoucherCard({
         {!isEligible && (
           <p className="text-[10px] text-muted-foreground/75 flex items-center gap-1 mt-0.5">
             <AlertCircle className="w-2.5 h-2.5 shrink-0" />
-            {isAutomatic && remainingSubtotal > 0
-              ? tCheckout("shippingSpendMore", { amount: formatPrice(remainingSubtotal, locale) })
+            {isBlockedByInstant
+              ? voucher.benefit.carrier
+                ? tCheckout("shippingCarrierOnly", {
+                  carrier: voucher.benefit.carrier.trim().toLowerCase() === GRAB_CARRIER
+                    ? "Grab Express"
+                    : voucher.benefit.carrier.toUpperCase(),
+                })
+                : tCheckout("freeShippingStandardOnly")
+              : isAutomatic && remainingSubtotal > 0
+              ? voucher.benefit.type === "free_shipping"
+                ? tCheckout("shippingSpendMore", { amount: formatPrice(remainingSubtotal, locale) })
+                : tCheckout("shippingOfferSpendMore", { amount: formatPrice(remainingSubtotal, locale) })
               : isCombinationBlocked
               ? locale === "vi"
                 ? "Không thể dùng cùng voucher đang chọn"
@@ -229,6 +261,9 @@ export function VoucherPickerDialog({
   subtotal,
   cartVariantIds,
   appliedCoupons,
+  isInstantDelivery = false,
+  shippingCarrier,
+  shippingServiceType,
   onApply,
   onRemove,
 }: Props) {
@@ -271,9 +306,15 @@ export function VoucherPickerDialog({
   const shippingVouchers = vouchersList.filter((v) => v.benefit?.scope === "shipping");
   const discountVouchers = vouchersList.filter((v) => v.benefit?.scope === "cart");
 
+  const isBlockedByInstant = (v: ActiveVoucher) =>
+    v.benefit.scope === "shipping" &&
+    !matchesShippingCarrier(
+      { type: v.benefit.type as "fixed_amount" | "free_shipping" | "flat_rate", carrier: v.benefit.carrier },
+      { carrier: shippingCarrier, serviceType: shippingServiceType, isInstant: isInstantDelivery },
+    );
   const isAppliedFn = (v: ActiveVoucher) =>
     isAutomaticShippingBenefit(v.benefit)
-      ? v.minimumCartSubtotal === null || subtotal >= v.minimumCartSubtotal
+      ? !isBlockedByInstant(v) && (v.minimumCartSubtotal === null || subtotal >= v.minimumCartSubtotal)
       : appliedCoupons.some((c) => c.code === v.code);
   const isCombinationBlocked = (v: ActiveVoucher) =>
     !isAutomaticShippingBenefit(v.benefit) &&
@@ -281,6 +322,7 @@ export function VoucherPickerDialog({
     !appliedCoupons.some((c) => c.code === v.code) &&
     (v.benefit.canCombine !== true || appliedCoupons.some((coupon) => !coupon.canCombine));
   const isEligible = (v: ActiveVoucher) => {
+    if (isBlockedByInstant(v)) return false;
     if (v.minimumCartSubtotal !== null && subtotal < v.minimumCartSubtotal) return false;
     if (isCombinationBlocked(v)) return false;
     return true;
@@ -308,6 +350,8 @@ export function VoucherPickerDialog({
           subtotal,
           cartVariantIds,
           appliedCoupons: appliedCoupons.map((c) => c.code),
+          shippingCarrier,
+          shippingServiceType,
         }),
       });
       const data = await response.json();
@@ -450,6 +494,7 @@ export function VoucherPickerDialog({
                         isApplied={isAppliedFn(v)}
                         isAutomatic={isAutomatic}
                         isEligible={isEligible(v)}
+                        isBlockedByInstant={isBlockedByInstant(v)}
                         isCombinationBlocked={isCombinationBlocked(v)}
                         subtotal={subtotal}
                         locale={locale}

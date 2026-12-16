@@ -24,6 +24,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  QrCode,
   Zap,
   Check,
   LoaderCircle,
@@ -51,7 +52,7 @@ import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
 import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getBestBogoDiscount, getBogoReward } from "@/lib/voucher/bogo";
 import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
-import { getAutomaticShippingDiscount } from "@/lib/voucher/shipping-discount";
+import { getAutomaticShippingDiscount, isInstantShipping } from "@/lib/voucher/shipping-discount";
 import { bankCheckoutCookie, bankCheckoutReceiptSchema, checkoutPaymentPath, vietQrCheckoutKeyStorage } from "@/lib/vietqr-checkout-navigation";
 
 const checkoutSchema = z.object({
@@ -466,30 +467,39 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
 
   let currentShippingFee = baseShippingFee;
   let cartDiscount = bogoDiscount;
-
-  const appliedCouponsWithDetails = appliedCoupons.map((coupon) => {
-    let effectiveDiscount = 0;
-    if (coupon.type === "FREE_SHIPPING") {
-      effectiveDiscount = currentShippingFee;
-      currentShippingFee = 0;
-    } else if (coupon.type === "SHIPPING_FIXED") {
-      const targetDisc = coupon.shippingDiscountAmount > 0 ? coupon.shippingDiscountAmount : (coupon.value || 0);
-      effectiveDiscount = Math.min(currentShippingFee, targetDisc);
-      currentShippingFee = Math.max(0, currentShippingFee - effectiveDiscount);
-    } else {
-      const targetDisc = coupon.discountAmount > 0 ? coupon.discountAmount : (coupon.value || 0);
-      effectiveDiscount = Math.min(subtotal - cartDiscount, targetDisc);
-      cartDiscount += effectiveDiscount;
-    }
-    return {
-      ...coupon,
-      effectiveDiscount,
-    };
+  const isSelectedCarrierInstant = isInstantShipping({
+    carrier: selectedCarrier,
+    serviceType: selectedCarrierSettings?.serviceType,
   });
+
+  const appliedCouponsWithDetails = appliedCoupons
+    .filter((coupon) => !(isSelectedCarrierInstant && coupon.type === "FREE_SHIPPING"))
+    .map((coupon) => {
+      let effectiveDiscount = 0;
+      if (coupon.type === "FREE_SHIPPING") {
+        effectiveDiscount = currentShippingFee;
+        currentShippingFee = 0;
+      } else if (coupon.type === "SHIPPING_FIXED") {
+        const targetDisc = coupon.shippingDiscountAmount > 0 ? coupon.shippingDiscountAmount : (coupon.value || 0);
+        effectiveDiscount = Math.min(currentShippingFee, targetDisc);
+        currentShippingFee = Math.max(0, currentShippingFee - effectiveDiscount);
+      } else {
+        const targetDisc = coupon.discountAmount > 0 ? coupon.discountAmount : (coupon.value || 0);
+        effectiveDiscount = Math.min(subtotal - cartDiscount, targetDisc);
+        cartDiscount += effectiveDiscount;
+      }
+      return {
+        ...coupon,
+        effectiveDiscount,
+      };
+    });
 
   const automaticShipping = getAutomaticShippingDiscount(paymentOffers, {
     subtotal,
     shippingFee: currentShippingFee,
+    carrier: selectedCarrier,
+    serviceType: selectedCarrierSettings?.serviceType,
+    isInstant: isSelectedCarrierInstant,
   });
   if (automaticShipping.discount > 0) {
     currentShippingFee = Math.max(0, currentShippingFee - automaticShipping.discount);
@@ -541,7 +551,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
       totalAmount,
       vietQrCheckoutKey: data.paymentMethod === "VNPAY" ? vietQrCheckoutKey || undefined : undefined,
       items: cartItems,
-      couponCodes: appliedCoupons.map((coupon) => coupon.code),
+      couponCodes: appliedCouponsWithDetails.map((coupon) => coupon.code),
       expectedBogoDiscount: bogoDiscount,
       shippingCarrier: selectedCarrier,
       shippingParams: {
@@ -651,30 +661,33 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
     {
       id: "vnpay",
       value: "VNPAY",
-      label: "VietQR",
+      label: t("qrBankTransfer"),
       discount: vietQrDiscount,
       subtitle: undefined as string | undefined,
       leading: (
-        <span className={cn(optionLogoTile, "px-1")} aria-hidden="true">
-          <Image
-            src="/vietqr-logo.png"
-            alt=""
-            width={52}
-            height={18}
-            unoptimized
-            className="h-4 w-full object-contain"
-          />
+        <span className={optionIconTile} aria-hidden="true">
+          <QrCode className="size-5" />
         </span>
       ),
       detail: (
-        <Image
-          src="/napas-logo.webp"
-          alt="NAPAS"
-          width={56}
-          height={15}
-          unoptimized
-          className="h-3 w-auto shrink-0 object-contain opacity-85"
-        />
+        <span className="flex shrink-0 items-center gap-1.5">
+          <Image
+            src="/vietqr-logo.png"
+            alt="VietQR"
+            width={52}
+            height={18}
+            unoptimized
+            className="h-3.5 w-auto object-contain"
+          />
+          <Image
+            src="/napas-logo.webp"
+            alt="NAPAS"
+            width={56}
+            height={15}
+            unoptimized
+            className="h-3 w-auto object-contain opacity-85"
+          />
+        </span>
       ),
     },
   ];
@@ -1124,13 +1137,16 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                   ) : checkoutCarriers.map((carrier) => {
                     const isUnavailable = carrier.isAvailableNow === false;
                     const isActive = !isUnavailable && selectedCarrier === carrier.id;
-                    const isInstant = carrier.serviceType === 2;
+                    const isInstant = isInstantShipping({ carrier: carrier.id, serviceType: carrier.serviceType });
                     const service = t(isInstant ? "shippingInstant" : carrier.serviceType === 3 ? "shippingEconomy" : "shippingStandard");
                     const estimate = carrier.estimatedDelivery === "1-3 business days" ? t("shippingStandardEstimate") : carrier.estimatedDelivery;
                     const fee = isActive ? baseShippingFee : carrier.baseFee;
                     const carrierAutoShipping = getAutomaticShippingDiscount(paymentOffers, {
                       subtotal,
                       shippingFee: fee,
+                      carrier: carrier.id,
+                      serviceType: carrier.serviceType,
+                      isInstant,
                     });
                     const effectiveCarrierFee = Math.max(0, fee - carrierAutoShipping.discount);
                     const nextOpenLabel = isUnavailable && carrier.nextOpenTime
@@ -1211,11 +1227,14 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                       >
                         <span className="block text-sm leading-snug font-semibold text-foreground">
                           {option.label}
-                          {option.discount > 0 && (
-                            <>{" · "}<span className="font-medium text-primary">{t("paymentOptionSavings", { amount: formatPrice(option.discount, locale, currency) })}</span></>
-                          )}
                         </span>
-                        {option.subtitle && <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{option.subtitle}</span>}
+                        {option.discount > 0 ? (
+                          <span className="mt-0.5 block text-xs leading-snug font-medium text-primary">
+                            {t("paymentOptionSavings", { amount: formatPrice(option.discount, locale, currency) })}
+                          </span>
+                        ) : option.subtitle ? (
+                          <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{option.subtitle}</span>
+                        ) : null}
                       </CheckoutOption>
                     </div>
                   ))}
@@ -1258,21 +1277,16 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                           <del className="text-xs font-normal text-muted-foreground/70">{formatPrice(baseShippingFee, locale, currency)}</del>
                           <span className="text-primary">{t("free")}</span>
                         </span>
+                      ) : automaticShipping.discount > 0 ? (
+                        <span className="inline-flex items-baseline gap-1.5">
+                          <del className="text-xs font-normal text-muted-foreground/70">{formatPrice(baseShippingFee, locale, currency)}</del>
+                          <span className="text-primary">{formatPrice(shippingFee, locale, currency)}</span>
+                        </span>
                       ) : (
                         formatPrice(baseShippingFee, locale, currency)
                       )}
                     </dd>
                   </div>
-                  {selectedCarrierSettings && !isCalculatingShipping && automaticShipping.discount > 0 && shippingFee > 0 && (
-                    <div className="flex items-baseline justify-between gap-3">
-                      <dt className="text-muted-foreground">
-                        {t(automaticShipping.benefit?.type === "free_shipping" ? "freeShippingDiscount" : "shippingDiscount")}
-                      </dt>
-                      <dd className="shrink-0 font-medium text-primary tabular-nums">
-                        −{formatPrice(automaticShipping.discount, locale, currency)}
-                      </dd>
-                    </div>
-                  )}
                   {bogoDiscount > 0 && (
                     <div className="flex items-baseline justify-between gap-3">
                       <dt className="text-muted-foreground">{getBogoReward(appliedBogo?.benefit) ? dealsT("rewardDiscount") : dealsT("bogo")}</dt>
@@ -1313,19 +1327,31 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
                     <span className="block text-sm font-medium text-foreground">
                       {locale === "vi" ? "Voucher & Ưu đãi" : "Deals & Vouchers"}
                     </span>
-                    {(appliedCoupons.length > 0 || automaticShipping.discount > 0) && (
+                    {(appliedCouponsWithDetails.length > 0 || automaticShipping.discount > 0 || bogoDiscount > 0) && (
                       <span className="mt-1 flex flex-wrap gap-1">
+                        {bogoDiscount > 0 && (
+                          <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                            <Tag className="size-3 shrink-0" aria-hidden="true" />
+                            <span className="truncate">
+                              {getBogoReward(appliedBogo?.benefit) ? dealsT("rewardDiscount") : dealsT("bogo")}
+                            </span>
+                          </span>
+                        )}
                         {automaticShipping.discount > 0 && (
                           <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
                             <Truck className="size-3 shrink-0" aria-hidden="true" />
                             <span className="truncate">
                               {automaticShipping.benefit?.type === "free_shipping"
                                 ? t("freeShippingAutoPill")
-                                : t("shippingDiscount")}
+                                : automaticShipping.benefit?.type === "flat_rate"
+                                  ? automaticShipping.benefit.carrier?.toLowerCase() === GRAB_CARRIER
+                                    ? t("grabFlatShippingAutoPill", { amount: formatPrice(automaticShipping.benefit.value, locale, currency) })
+                                    : t("flatShippingAutoPill", { amount: formatPrice(automaticShipping.benefit.value, locale, currency) })
+                                  : t("shippingDiscount")}
                             </span>
                           </span>
                         )}
-                        {appliedCoupons.map((coupon) => (
+                        {appliedCouponsWithDetails.map((coupon) => (
                           <span key={coupon.code} className="inline-flex max-w-full items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
                             <Tag className="size-3 shrink-0" aria-hidden="true" />
                             <span className="truncate">{coupon.code}</span>
@@ -1386,7 +1412,10 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
         onClose={() => setIsVoucherDialogOpen(false)}
         subtotal={subtotal}
         cartVariantIds={cartItems.map(({ variantId }) => variantId)}
-        appliedCoupons={appliedCoupons}
+        appliedCoupons={appliedCouponsWithDetails}
+        isInstantDelivery={isSelectedCarrierInstant}
+        shippingCarrier={selectedCarrier}
+        shippingServiceType={selectedCarrierSettings?.serviceType}
         onApply={(coupon) =>
           setAppliedCoupons((prev) => {
             if (prev.some((c) => c.code === coupon.code)) return prev;

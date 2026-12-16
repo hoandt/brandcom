@@ -15,7 +15,8 @@ import { useLocale, useTranslations } from "next-intl";
 
 interface VoucherBenefit {
   scope: "cart" | "shipping" | "payment" | "bogo";
-  type: "fixed_amount" | "percentage" | "free_shipping" | "cheapest_free" | "reward_percentage";
+  type: "fixed_amount" | "percentage" | "free_shipping" | "flat_rate" | "cheapest_free" | "reward_percentage";
+  carrier?: string;
   paymentMethod?: string;
   isAutomatic?: boolean;
   value?: number;
@@ -75,7 +76,8 @@ export default function AdminEditVoucherPage() {
 
   // Benefit states
   const [scope, setScope] = useState<"cart" | "shipping" | "payment" | "bogo">("cart");
-  const [type, setType] = useState<"fixed_amount" | "percentage" | "free_shipping" | "cheapest_free" | "reward_percentage">("fixed_amount");
+  const [type, setType] = useState<"fixed_amount" | "percentage" | "free_shipping" | "flat_rate" | "cheapest_free" | "reward_percentage">("fixed_amount");
+  const [shippingCarrier, setShippingCarrier] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("all_online");
   const [isAutomatic, setIsAutomatic] = useState(true);
   const [benefitValue, setBenefitValue] = useState("");
@@ -134,6 +136,7 @@ export default function AdminEditVoucherPage() {
       const benefit = v.benefit;
       setScope(benefit.scope);
       setType(benefit.type);
+      setShippingCarrier(benefit.carrier || "");
       if (benefit.paymentMethod) setPaymentMethod(benefit.paymentMethod);
       setIsAutomatic(
         typeof benefit.isAutomatic === "boolean"
@@ -237,6 +240,7 @@ export default function AdminEditVoucherPage() {
     }
     if (scope === "shipping") {
       benefit.isAutomatic = isAutomatic;
+      if (shippingCarrier) benefit.carrier = shippingCarrier;
     }
     if (type !== "free_shipping" && type !== "cheapest_free") {
       const val = Number(benefitValue);
@@ -414,7 +418,7 @@ export default function AdminEditVoucherPage() {
                 value={type}
                 onChange={(e) =>
                   setType(
-                    e.target.value as "fixed_amount" | "percentage" | "free_shipping" | "cheapest_free" | "reward_percentage"
+                    e.target.value as "fixed_amount" | "percentage" | "free_shipping" | "flat_rate" | "cheapest_free" | "reward_percentage"
                   )
                 }
               >
@@ -436,6 +440,7 @@ export default function AdminEditVoucherPage() {
                 ) : (
                   <>
                     <option value="free_shipping">Free Shipping</option>
+                    <option value="flat_rate">Flat Shipping Fee (đ)</option>
                     <option value="fixed_amount">Fixed Shipping Discount</option>
                   </>
                 )}
@@ -457,19 +462,33 @@ export default function AdminEditVoucherPage() {
             </label>
           )}
           {scope === "shipping" && (
-            <div className="flex flex-col justify-center gap-1 border-t border-border/40 pt-3">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isAutomatic}
-                  onChange={(e) => setIsAutomatic(e.target.checked)}
-                  className="h-4 w-4 accent-primary"
-                />
-                <span className="text-xs font-bold uppercase">Apply automatically</span>
-              </label>
-              <span className="text-[10px] text-muted-foreground">
-                Applies automatically at checkout once the order meets the minimum subtotal, without requiring a voucher code.
-              </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-border/40 pt-3">
+              <div className="grid gap-1.5">
+                <Label className="text-xs font-bold uppercase">Shipping Carrier Target</Label>
+                <select
+                  className="h-9 px-3 border border-border bg-background outline-none text-sm w-full rounded-none"
+                  value={shippingCarrier}
+                  onChange={(e) => setShippingCarrier(e.target.value)}
+                >
+                  <option value="">All Standard Carriers (Excludes Instant)</option>
+                  <option value="grab">Grab Express (Instant)</option>
+                  <option value="spx">SPX Express</option>
+                </select>
+              </div>
+              <div className="flex flex-col justify-center gap-1">
+                <label className="flex items-center gap-2 cursor-pointer pt-2">
+                  <input
+                    type="checkbox"
+                    checked={isAutomatic}
+                    onChange={(e) => setIsAutomatic(e.target.checked)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  <span className="text-xs font-bold uppercase">Apply automatically</span>
+                </label>
+                <span className="text-[10px] text-muted-foreground">
+                  Applies automatically at checkout once the order meets the minimum subtotal, without requiring a voucher code.
+                </span>
+              </div>
             </div>
           )}
           {scope === "payment" && (
@@ -506,7 +525,13 @@ export default function AdminEditVoucherPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="grid gap-1.5">
                 <Label htmlFor="benefitValue" className="text-xs font-bold uppercase">
-                  {usesRewards ? rewardT("percentage") : type === "percentage" ? "Percentage Value (%)" : "Discount Value (đ)"}
+                  {usesRewards
+                    ? rewardT("percentage")
+                    : type === "percentage"
+                      ? "Percentage Value (%)"
+                      : type === "flat_rate"
+                        ? "Flat Shipping Fee (đ)"
+                        : "Discount Value (đ)"}
                 </Label>
                 <Input
                   id="benefitValue"

@@ -52,11 +52,11 @@
 }
 
 :root {
-  --storefront-blush-start: #fdf2f2;
-  --storefront-blush-middle: #fbeaea;
-  --storefront-blush-end: #f7dfdf;
+  --storefront-blush-start: #faf8f6;
+  --storefront-blush-middle: #faf8f6;
+  --storefront-blush-end: #f7f4f1;
 
-  --background: hsl(36, 24%, 98%);
+  --background: #faf8f6;
   --foreground: hsl(24, 8%, 14%);
 
   --card: hsl(0, 0%, 100%);
@@ -65,24 +65,24 @@
   --popover: hsl(0, 0%, 100%);
   --popover-foreground: hsl(24, 8%, 14%);
 
-  --primary: #661d31;
-  --primary-hover: #4f1525;
+  --primary: #8f1d3f;
+  --primary-hover: #751532;
   --primary-foreground: hsl(0, 0%, 100%);
 
-  --secondary: hsl(30, 12%, 94%);
-  --secondary-foreground: hsl(24, 8%, 22%);
+  --secondary: #f1f0f0;
+  --secondary-foreground: #2e2a2c;
 
-  --muted: hsl(30, 14%, 96%);
-  --muted-foreground: hsl(24, 6%, 40%);
+  --muted: #f6f5f5;
+  --muted-foreground: #5f5a5c;
 
-  --accent: hsl(342, 28%, 96%);
+  --accent: #f6f6f6;
   --accent-foreground: var(--primary);
 
   --destructive: hsl(354, 56%, 51%);
   --destructive-foreground: hsl(0, 0%, 100%);
 
-  --border: hsl(30, 12%, 89%);
-  --input: hsl(30, 12%, 88%);
+  --border: #e6e4e5;
+  --input: #e2e0e1;
   --ring: var(--primary);
 
   --radius: 0.75rem;
