@@ -181,3 +181,55 @@ export async function resolveDeliveryAddress(completionUrl: string, street: stri
   }
   return null;
 }
+
+export async function geocodeDeliveryAddress(
+  query: string,
+  signal?: AbortSignal,
+): Promise<z.infer<typeof coordinatesSchema> | null> {
+  const normalizedQuery = query.trim().replace(/\s+/g, " ");
+  if (!normalizedQuery) return null;
+
+  const cacheKey = `geocode::${normalizedQuery.toLowerCase()}`;
+  const cache = getResolveCache();
+  const cached = cache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const effectiveSignal = signal ?? AbortSignal.timeout(5000);
+  const endpoints = [
+    () => {
+      const url = new URL("/v1/geocode", appleMapsOrigin);
+      url.searchParams.set("q", normalizedQuery);
+      return url;
+    },
+    () => {
+      const url = new URL("/v1/search", appleMapsOrigin);
+      url.searchParams.set("q", normalizedQuery);
+      url.searchParams.set("searchLocation", hoChiMinhSearchHint);
+      return url;
+    },
+  ];
+
+  for (const buildUrl of endpoints) {
+    try {
+      const results = await searchAppleMaps(buildUrl(), effectiveSignal);
+      for (const result of results) {
+        const { data } = appleResultSchema.safeParse(result);
+        if (!data) continue;
+        const coordinates =
+          appleCoordinatesSchema.safeParse(data.coordinate).data ??
+          appleCoordinatesSchema.safeParse(data.location).data;
+        if (coordinates) {
+          setBoundedCache(cache, cacheKey, coordinates);
+          return coordinates;
+        }
+      }
+    } catch {
+      // Try next Apple Maps lookup strategy.
+    }
+  }
+
+  setBoundedCache(cache, cacheKey, null);
+  return null;
+}

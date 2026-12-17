@@ -25,6 +25,8 @@ export function LocationMap({ onLocationChange, onCurrentLocationResolved, onCur
   const positionRef = useRef({ lat: initialLat, lng: initialLng });
   const callbacks = useRef({ onLocationChange, onCurrentLocationResolved, onCurrentLocationError, onCurrentLocationLoadingChange });
   const [isMoving, setIsMoving] = useState(false);
+  const [isZooming, setIsZooming] = useState(false);
+  const zoomSettleTimerRef = useRef<number | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const ready = status === "ready";
@@ -82,6 +84,20 @@ export function LocationMap({ onLocationChange, onCurrentLocationResolved, onCur
     const events: LocationMapEvents = {
       move: (lat, lng, source) => callbacks.current.onLocationChange?.(lat, lng, source),
       moving: setIsMoving,
+      zooming: (active) => {
+        if (zoomSettleTimerRef.current !== null) {
+          window.clearTimeout(zoomSettleTimerRef.current);
+          zoomSettleTimerRef.current = null;
+        }
+        if (active) {
+          setIsZooming(true);
+        } else {
+          zoomSettleTimerRef.current = window.setTimeout(() => {
+            zoomSettleTimerRef.current = null;
+            setIsZooming(false);
+          }, 160);
+        }
+      },
     };
 
     async function initialize() {
@@ -119,6 +135,10 @@ export function LocationMap({ onLocationChange, onCurrentLocationResolved, onCur
     return () => {
       mounted = false;
       authorization.abort();
+      if (zoomSettleTimerRef.current !== null) {
+        window.clearTimeout(zoomSettleTimerRef.current);
+        zoomSettleTimerRef.current = null;
+      }
       const map = mapRef.current;
       mapRef.current = null;
       map?.destroy();
@@ -153,7 +173,12 @@ export function LocationMap({ onLocationChange, onCurrentLocationResolved, onCur
       <div
         hidden={!ready}
         className={cn(
-          "pointer-events-none absolute top-1/2 left-1/2 z-20 -translate-x-1/2 -translate-y-full",
+          "pointer-events-none absolute top-1/2 left-1/2 z-20 origin-bottom -translate-x-1/2 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out",
+          isMoving
+            ? "-translate-y-[calc(100%+6px)] scale-105"
+            : isZooming
+              ? "-translate-y-[calc(100%+3px)] scale-[1.04]"
+              : "-translate-y-full scale-100",
           readOnly ? "h-11 w-[30px]" : "h-16 w-11",
         )}
       >
@@ -174,7 +199,13 @@ export function LocationMap({ onLocationChange, onCurrentLocationResolved, onCur
         <Navigation className="absolute top-[20%] left-[48%] z-10 h-auto w-[48%] -translate-x-1/2 -rotate-3 fill-white text-white" strokeWidth={1.9} />
       </div>
 
-      <div hidden={!ready} className={`pointer-events-none absolute left-1/2 top-1/2 z-10 h-1 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#174d31]/35 shadow-[0_1px_2px_rgba(0,80,40,0.32)] transition-all duration-150 ${isMoving ? "scale-50 opacity-25" : "opacity-80"}`} />
+      <div
+        hidden={!ready}
+        className={cn(
+          "pointer-events-none absolute left-1/2 top-1/2 z-10 h-1 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#174d31]/35 shadow-[0_1px_2px_rgba(0,80,40,0.32)] motion-safe:transition-all motion-safe:duration-200",
+          isMoving ? "scale-50 opacity-25" : isZooming ? "scale-75 opacity-45" : "scale-100 opacity-80",
+        )}
+      />
 
       {!readOnly && (
         <div className={`absolute right-3 bottom-6 z-20 grid overflow-hidden border border-black/10 bg-white shadow-[0_4px_18px_rgba(0,0,0,0.12)] ${squareControls ? "rounded-none" : "rounded-[12px]"}`}>

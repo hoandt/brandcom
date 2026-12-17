@@ -13,6 +13,8 @@ const deliveryAddressSchema = z.object({
   districtName: z.string(),
   wardId: z.string(),
   wardName: z.string(),
+  latitude: z.number().finite().min(-90).max(90).nullable().optional(),
+  longitude: z.number().finite().min(-180).max(180).nullable().optional(),
   isDefault: z.boolean(),
 });
 const selectionSchema = z.object({

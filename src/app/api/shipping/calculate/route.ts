@@ -5,12 +5,22 @@ import { getStoreSettings } from '@/lib/store-settings';
 import { getEnabledCarrier, getSPXParcel, getSPXSettings, SPX_CARRIER } from '@/lib/shipping/settings';
 import { isCarrierAvailableForProvince } from '@/lib/shipping/carrier-availability';
 import { isCarrierOpenNow } from '@/lib/shipping/carrier-schedule';
+import { resolveInstantShippingFee } from '@/lib/shipping/instant-quote.server';
+import { isInstantShipping } from '@/lib/voucher/shipping-discount';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const { location, items, recipient, isCod, codAmount, carrier } = body;
     const carrierCode = typeof carrier === 'string' ? carrier.trim().toLowerCase() : '';
+
+    const locationName = (value: unknown) =>
+      typeof value === 'string'
+        ? value.trim()
+        : (value as { name?: unknown } | null | undefined)?.name &&
+            typeof (value as { name?: unknown }).name === 'string'
+          ? ((value as { name: string }).name).trim()
+          : '';
 
     if (carrierCode && carrierCode !== SPX_CARRIER) {
       if (!isCarrierAvailableForProvince(carrierCode, location?.province ?? location?.provinceId)) {
@@ -22,6 +32,42 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Unsupported or inactive shipping carrier' }, { status: 400 });
       }
 
+      const isInstant = isInstantShipping({
+        carrier: selectedCarrier.carrier,
+        serviceType: selectedCarrier.serviceType,
+      });
+
+      if (isInstant) {
+        const street =
+          typeof location?.detailAddress === 'string'
+            ? location.detailAddress.trim()
+            : typeof location?.address === 'string'
+              ? location.address.trim()
+              : '';
+        const latitude = typeof location?.latitude === 'number' ? location.latitude : undefined;
+        const longitude = typeof location?.longitude === 'number' ? location.longitude : undefined;
+        const instantQuote = await resolveInstantShippingFee(
+          {
+            street,
+            ward: locationName(location?.ward),
+            province: locationName(location?.province),
+            cod: isCod ? Number(codAmount) || 0 : 0,
+            latitude,
+            longitude,
+          },
+          selectedCarrier.defaultCodAmount,
+        );
+
+        return NextResponse.json({
+          fee: instantQuote.fee,
+          options: instantQuote.options,
+          carrier: selectedCarrier.carrier,
+          carrierName: selectedCarrier.senderName || selectedCarrier.carrier.toUpperCase(),
+          serviceType: selectedCarrier.serviceType,
+          isCalculated: true,
+        });
+      }
+
       return NextResponse.json({
         fee: selectedCarrier.defaultCodAmount,
         carrier: selectedCarrier.carrier,
@@ -30,13 +76,6 @@ export async function POST(req: Request) {
         isCalculated: true,
       });
     }
-    const locationName = (value: unknown) =>
-      typeof value === 'string'
-        ? value.trim()
-        : (value as { name?: unknown } | null | undefined)?.name &&
-            typeof (value as { name?: unknown }).name === 'string'
-          ? ((value as { name: string }).name).trim()
-          : '';
     const destination = {
       province: locationName(location?.province),
       district: locationName(location?.district),

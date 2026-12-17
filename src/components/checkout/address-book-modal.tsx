@@ -14,11 +14,9 @@ import { z } from "zod";
 import { toast } from "sonner";
 import type { LucideIcon } from "lucide-react";
 import {
-    Building2,
     Check,
     ChevronLeft,
     CircleAlert,
-    Home,
     Loader2,
     MapPin,
     Maximize2,
@@ -244,7 +242,7 @@ export function AddressBookModal({
     const mapId = useId();
     const streetId = useId();
 
-    const showMap = enableMap && !draft;
+    const showMap = enableMap;
     const initialAddress = draft?.value ?? quickEdit?.address;
     const [view, setView] = useState<"list" | "form">(quickEdit || draft ? "form" : "list");
     const [editingId, setEditingId] = useState<string | null>(quickEdit?.address.id ?? null);
@@ -258,7 +256,7 @@ export function AddressBookModal({
     const [hasAutocompletePin, setHasAutocompletePin] = useState(false);
     const [currentLocationError, setCurrentLocationError] = useState<string | null>(null);
     const [hasDeliveryPin, setHasDeliveryPin] = useState(
-        quickEdit?.address.latitude != null && quickEdit.address.longitude != null
+        initialAddress?.latitude != null && initialAddress?.longitude != null
     );
     const reverseRequestRef = useRef(0);
 
@@ -554,7 +552,8 @@ export function AddressBookModal({
             return;
         }
 
-        const savedAddress = showMap ? undefined : addresses.find(({ id }) => id === editingId);
+        const hasResolvedPin = (showMap || hasDeliveryPin || hasAutocompletePin) && lat != null && lng != null;
+        const savedAddress = hasResolvedPin ? undefined : addresses.find(({ id }) => id === editingId);
         const locationChanged = savedAddress && (
             savedAddress.address.trim() !== data.address ||
             savedAddress.provinceId !== data.location.province.location_id ||
@@ -568,8 +567,8 @@ export function AddressBookModal({
             districtName: data.location.district?.name || "",
             wardId: String(data.location.ward.location_id),
             wardName: data.location.ward.name,
-            ...(showMap && { latitude: lat, longitude: lng }),
-            ...(locationChanged && { latitude: null, longitude: null }),
+            ...(hasResolvedPin && { latitude: lat, longitude: lng }),
+            ...(locationChanged && !hasResolvedPin && { latitude: null, longitude: null }),
         };
         const addressPayload = {
             ...deliveryDetails,
@@ -729,7 +728,6 @@ export function AddressBookModal({
             ? errors.location.message
             : undefined;
 
-    const addressType = watch("addressType");
     const location = watch("location");
     const coordinates = watch("mapCoordinates");
     const isResolvingLocation = geocodeQuery.isFetching || isReverseGeocoding;
@@ -1172,63 +1170,30 @@ export function AddressBookModal({
                                 </>
                             ) : (
                                 <>
+                                    <Controller control={form.control} name="address" render={({ field }) => (
+                                        <DeliveryAddressAutocomplete id={streetId} name={field.name} value={field.value} inputRef={field.ref}
+                                            error={errors.address?.message} onBlur={field.onBlur}
+                                            area={[location?.ward?.name, location?.province?.name].filter(Boolean).join(", ").slice(0, 160)}
+                                            onChange={(value) => {
+                                                field.onChange(value);
+                                                if (hasAutocompletePin || hasDeliveryPin || isReverseGeocoding) {
+                                                    reverseRequestRef.current += 1;
+                                                    setIsReverseGeocoding(false);
+                                                    setHasAutocompletePin(false);
+                                                    setHasDeliveryPin(false);
+                                                    setValue("mapCoordinates", {}, { shouldDirty: true });
+                                                }
+                                            }}
+                                            onSelect={(suggestion) => void updateDeliveryLocation({ coordinates: suggestion.coordinates, suggestion })} />
+                                    )} />
                                     {areaField}
-                                    <FormRow icon={Home} error={errors.address?.message}>
-                                        <Input
-                                            id={streetId}
-                                            type="text"
-                                            autoComplete="off"
-                                            placeholder={t("streetAddress")}
-                                            aria-label={t("streetAddress")}
-                                            aria-invalid={Boolean(errors.address)}
-                                            {...register("address")}
-                                            className={addressInputClass}
-                                        />
-                                    </FormRow>
+                                    {hasAutocompletePin && !location?.ward && !isResolvingLocation && (
+                                        <p role="status" className="px-1 text-xs text-muted-foreground">{addressCopy("addressAutocompleteChooseArea")}</p>
+                                    )}
                                     {contactFields}
                                 </>
                             )}
 
-                            {/* Address type */}
-                            {showMap && !quickEdit && <div className="grid grid-cols-2 gap-1 rounded-[12px] border border-border/90 bg-muted/40 p-1">
-                                <button
-                                    type="button"
-                                    aria-pressed={addressType === "home"}
-                                    onClick={() =>
-                                        setValue("addressType", "home", {
-                                            shouldDirty: true,
-                                        })
-                                    }
-                                    className={cn(
-                                        "flex h-10 items-center justify-center gap-2 rounded-[9px] text-sm font-medium transition-all border-0",
-                                        addressType === "home"
-                                            ? "bg-white text-primary shadow-sm"
-                                            : "text-muted-foreground hover:text-foreground"
-                                    )}
-                                >
-                                    <Home className="h-4 w-4" />
-                                    Nhà
-                                </button>
-
-                                <button
-                                    type="button"
-                                    aria-pressed={addressType === "office"}
-                                    onClick={() =>
-                                        setValue("addressType", "office", {
-                                            shouldDirty: true,
-                                        })
-                                    }
-                                    className={cn(
-                                        "flex h-10 items-center justify-center gap-2 rounded-[9px] text-sm font-medium transition-all border-0",
-                                        addressType === "office"
-                                            ? "bg-white text-primary shadow-sm"
-                                            : "text-muted-foreground hover:text-foreground"
-                                    )}
-                                >
-                                    <Building2 className="h-4 w-4" />
-                                    Văn phòng
-                                </button>
-                            </div>}
                         </div>
 
                         {/* Right Column: Full-Bleed Map (spans full height on desktop; clipped to 16px corners by parent overflow-hidden) */}

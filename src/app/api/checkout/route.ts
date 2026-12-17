@@ -20,6 +20,7 @@ import {
 } from "@/lib/voucher/shipping-discount";
 import { GRAB_CARRIER, isCarrierAvailableForProvince } from "@/lib/shipping/carrier-availability";
 import { isCarrierOpenNow } from "@/lib/shipping/carrier-schedule";
+import { resolveInstantShippingFee } from "@/lib/shipping/instant-quote.server";
 import { getEnabledCarrier, getQuickOrderShippingFee, getSPXParcel, SPX_CARRIER } from "@/lib/shipping/settings";
 import { getCheckoutVietQrReference } from "@/lib/checkout-vietqr-reference";
 import { getVietQrConfig, getVietQrTransferContent, isVietQrPaymentMethod } from "@/lib/vietqr";
@@ -142,15 +143,43 @@ export async function POST(req: Request) {
     const transferContent = getVietQrTransferContent(orderNumber);
     const vietQrPayment = vietQr?.configured && transferContent ? { ...vietQr.config, transferContent } : undefined;
 
+    const extractLocationName = (value: unknown) =>
+      typeof value === "string"
+        ? value.trim()
+        : value && typeof value === "object" && "name" in value && typeof (value as { name?: unknown }).name === "string"
+          ? ((value as { name: string }).name).trim()
+          : "";
+
     let finalShippingFee = validatedData.shippingFee;
     let resolvedServiceType = carrierSettings?.serviceType;
     if (quickOrderKey || requestedGrab) {
       if (!carrierSettings || !isCarrierOpenNow(carrierSettings.operatingSchedule, now)) {
         return NextResponse.json({ success: false, code: "SHIPPING_CARRIER_UNAVAILABLE" }, { status: 409 });
       }
-      finalShippingFee = quickOrderKey
-        ? getQuickOrderShippingFee(carrierSettings, storeSettings.fallbackShippingFee)
-        : carrierSettings.defaultCodAmount;
+      const isInstantCarrier = isInstantShipping({
+        carrier: carrierSettings.carrier,
+        serviceType: carrierSettings.serviceType,
+      });
+      if (isInstantCarrier) {
+        const paramLat = typeof validatedData.shippingParams?.latitude === "number" ? validatedData.shippingParams.latitude : undefined;
+        const paramLng = typeof validatedData.shippingParams?.longitude === "number" ? validatedData.shippingParams.longitude : undefined;
+        const instantQuote = await resolveInstantShippingFee(
+          {
+            street: validatedData.address,
+            ward: extractLocationName(validatedData.location?.ward),
+            province: extractLocationName(validatedData.location?.province),
+            cod: validatedData.paymentMethod === "Cash on Delivery" ? validatedData.subtotal : 0,
+            latitude: paramLat,
+            longitude: paramLng,
+          },
+          carrierSettings.defaultCodAmount,
+        );
+        finalShippingFee = instantQuote.fee;
+      } else {
+        finalShippingFee = quickOrderKey
+          ? getQuickOrderShippingFee(carrierSettings, storeSettings.fallbackShippingFee)
+          : carrierSettings.defaultCodAmount;
+      }
       if (finalShippingFee !== validatedData.shippingFee) {
         return NextResponse.json({ success: false, code: "SHIPPING_RATE_CHANGED" }, { status: 409 });
       }

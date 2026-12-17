@@ -234,11 +234,62 @@ export function QuickOrderForm({
   const displayedCarriers = canShip ? availableCarriers : visibleCarriers;
   const preferredCarrier = carrierChoice?.provinceId === address?.provinceId ? carrierChoice?.carrierId : undefined;
   const carrier = availableCarriers.find(({ id }) => id === preferredCarrier) ?? availableCarriers[0];
-  const baseShippingFee = canShip ? carrier?.quickOrderFee : undefined;
+  const hasInstantCarrier = availableCarriers.some((option) =>
+    isInstantShipping({ carrier: option.id, serviceType: option.serviceType }),
+  );
+  const instantQuoteStreet = address?.address?.trim() ?? "";
+  const instantQuoteWard = address?.wardName?.trim() ?? "";
+  const instantQuoteProvince = address?.provinceName?.trim() ?? "";
+  const instantQuoteLat = typeof address?.latitude === "number" && Number.isFinite(address.latitude) ? address.latitude : undefined;
+  const instantQuoteLng = typeof address?.longitude === "number" && Number.isFinite(address.longitude) ? address.longitude : undefined;
+  const instantQuoteCod = isCod ? subtotal : 0;
+  const instantQuote = useQuery<{
+    ok: true;
+    currency: "VND";
+    options: { service: string; label: string; fee: number }[];
+    cheapestFee: number | null;
+  }>({
+    queryKey: [
+      "instant-shipping-quote",
+      instantQuoteStreet,
+      instantQuoteWard,
+      instantQuoteProvince,
+      instantQuoteLat ?? null,
+      instantQuoteLng ?? null,
+      instantQuoteCod,
+    ],
+    enabled: canShip && hasInstantCarrier && Boolean(instantQuoteStreet && instantQuoteWard && instantQuoteProvince),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+    queryFn: async () => {
+      const response = await fetch("/api/shipping/instant-quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          street: instantQuoteStreet,
+          ward: instantQuoteWard,
+          province: instantQuoteProvince,
+          cod: instantQuoteCod,
+          ...(instantQuoteLat !== undefined && instantQuoteLng !== undefined
+            ? { latitude: instantQuoteLat, longitude: instantQuoteLng }
+            : {}),
+        }),
+      });
+      if (!response.ok) throw new Error("Instant quote unavailable");
+      return response.json();
+    },
+  });
   const isInstantCarrier = isInstantShipping({
     carrier: carrier?.id,
     serviceType: carrier?.serviceType,
   });
+  const isWaitingInstantQuote = canShip && isInstantCarrier && instantQuote.isPending;
+  const baseShippingFee = !canShip || !carrier
+    ? undefined
+    : isInstantCarrier
+      ? (instantQuote.isPending ? undefined : (instantQuote.data?.cheapestFee ?? carrier.quickOrderFee))
+      : carrier.quickOrderFee;
 
   const voucherOptions = cartVouchersQueryOptions([item.variantId]);
   const offers = useQuery({ ...voucherOptions, enabled: stock > 0, refetchInterval: false });
@@ -379,7 +430,8 @@ export function QuickOrderForm({
   const isSubmittingOrder = order.isPending || isResumingOrder || isOpeningOrder
     || Boolean(returningConfirmation && (carriers.isFetching || offers.isFetching));
   const canSubmit = shippingFee !== undefined && !orderVerification && !isSubmittingOrder
-    && !carriers.isError && !carriers.isFetching && !offers.isFetching;
+    && !carriers.isError && !carriers.isFetching && !offers.isFetching
+    && !isWaitingInstantQuote && !(isInstantCarrier && instantQuote.isFetching);
 
   const selection = useMemo<Selection | undefined>(() => address && carrier && baseShippingFee !== undefined && total !== undefined
     ? {
@@ -406,11 +458,14 @@ export function QuickOrderForm({
       location,
       recipient: { name: selection.address.name, phone: selection.address.phone },
       address: selection.address.address,
+      ...(instantQuoteLat !== undefined && instantQuoteLng !== undefined
+        ? { latitude: instantQuoteLat, longitude: instantQuoteLng }
+        : {}),
       paymentMethod: payment,
       isCod,
       codAmount: selection.total,
     },
-  }, [bogo, carrier, isCod, items, location, payment, selection, subtotal]);
+  }, [bogo, carrier, instantQuoteLat, instantQuoteLng, isCod, items, location, payment, selection, subtotal]);
 
   const placeOrder = order.mutate;
   useEffect(() => {
@@ -658,7 +713,11 @@ export function QuickOrderForm({
                     const estimate = option.estimatedDelivery === "1-3 business days"
                       ? checkout("shippingStandardEstimate")
                       : option.estimatedDelivery;
-                    const optionBaseFee = option.quickOrderFee;
+                    const optionBaseFee = isInstantOption
+                      ? (canShip ? (instantQuote.data?.cheapestFee ?? option.quickOrderFee) : option.quickOrderFee)
+                      : option.quickOrderFee;
+                    const showInstantLoading = isInstantOption && canShip && instantQuote.isPending;
+                    const showInstantPendingAddress = isInstantOption && !canShip;
                     const optionAutoShipping = getAutomaticShippingDiscount(eligibleOffers, {
                       subtotal,
                       shippingFee: optionBaseFee,
@@ -713,7 +772,11 @@ export function QuickOrderForm({
                           </span>
                         </span>
                         <span className="shrink-0 text-right text-[13px] font-bold whitespace-nowrap tabular-nums">
-                          {optionEffectiveFee === 0 ? (
+                          {showInstantPendingAddress ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : showInstantLoading ? (
+                            <span className="inline-block h-4 w-14 rounded bg-muted align-middle motion-safe:animate-pulse" aria-hidden="true" />
+                          ) : optionEffectiveFee === 0 ? (
                             <span className="inline-flex items-baseline gap-1.5">
                               {optionBaseFee > 0 && (
                                 <del className="text-[11px] font-normal text-muted-foreground">{price(optionBaseFee)}</del>
@@ -894,7 +957,7 @@ export function QuickOrderForm({
       {addressOpen && !order.data && (editDeliveryDraft ? (
         <AddressBookModal
           isOpen
-          showMap={false}
+          showMap
           onOpenChange={onAddressOpenChange}
           draft={{ value: deliveryDraft, onConfirm: (address) => {
             saveQuickOrderAddress(address);
@@ -905,7 +968,7 @@ export function QuickOrderForm({
       ) : (
         <AddressBookModal
           isOpen
-          showMap={false}
+          showMap
           onOpenChange={onAddressOpenChange}
           selectedAddressId={savedAddress?.id}
           onSelectAddress={(selected) => setAddressId(selected.id)}

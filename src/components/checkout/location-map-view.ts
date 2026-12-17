@@ -11,6 +11,7 @@ export type LocationMapView = {
 export type LocationMapEvents = {
   move: (lat: number, lng: number, source: MapInteraction) => void;
   moving: (active: boolean) => void;
+  zooming?: (active: boolean) => void;
 };
 
 type AppleCoordinate = { latitude: number; longitude: number };
@@ -20,6 +21,7 @@ type AppleRegion = { center: AppleCoordinate; span: AppleSpan };
 interface AppleMap {
   center: AppleCoordinate;
   cameraDistance: number;
+  setCenterAnimated?: (coordinate: AppleCoordinate, animated: boolean) => void;
   setRegionAnimated: (region: AppleRegion, animated: boolean) => void;
   setCameraDistanceAnimated: (distance: number, animated: boolean) => void;
   addEventListener: (type: string, callback: () => void) => void;
@@ -179,20 +181,69 @@ export async function createAppleMap(
     return null;
   }
 
-  map.addEventListener("scroll-start", () => events.moving(true));
+  let pinned: Coordinates = { lat: point.lat, lng: point.lng };
+  let isZooming = false;
+  let recentering = false;
+
+  const snapToPinned = () => {
+    const current = map.center;
+    if (Math.abs(current.latitude - pinned.lat) < 0.000001 && Math.abs(current.longitude - pinned.lng) < 0.000001) {
+      return;
+    }
+    recentering = true;
+    const coord = new kit.Coordinate(pinned.lat, pinned.lng);
+    if (typeof map.setCenterAnimated === "function") {
+      map.setCenterAnimated(coord, false);
+    } else {
+      map.center = coord;
+    }
+    queueMicrotask(() => {
+      recentering = false;
+    });
+  };
+
+  map.addEventListener("zoom-start", () => {
+    isZooming = true;
+    events.zooming?.(true);
+  });
+  map.addEventListener("zoom-end", () => {
+    snapToPinned();
+    isZooming = false;
+    events.zooming?.(false);
+  });
+  map.addEventListener("scroll-start", () => {
+    if (!isZooming && !recentering) events.moving(true);
+  });
   map.addEventListener("scroll-end", () => {
     events.moving(false);
+    if (recentering) return;
+    if (isZooming) {
+      snapToPinned();
+      return;
+    }
     const center = map.center;
-    events.move(center.latitude, center.longitude, "drag");
+    if (Math.abs(center.latitude - pinned.lat) < 0.000001 && Math.abs(center.longitude - pinned.lng) < 0.000001) {
+      return;
+    }
+    pinned = { lat: center.latitude, lng: center.longitude };
+    events.move(pinned.lat, pinned.lng, "drag");
   });
 
   return {
-    getCenter: () => {
-      const center = map.center;
-      return { lat: center.latitude, lng: center.longitude };
+    getCenter: () => ({ ...pinned }),
+    centerOn: (lat, lng) => {
+      pinned = { lat, lng };
+      recentering = true;
+      map.setRegionAnimated(regionAt(lat, lng), false);
+      queueMicrotask(() => {
+        recentering = false;
+      });
     },
-    centerOn: (lat, lng) => map.setRegionAnimated(regionAt(lat, lng), false),
-    zoomBy: (delta) => map.setCameraDistanceAnimated(map.cameraDistance * 2 ** -delta, true),
+    zoomBy: (delta) => {
+      isZooming = true;
+      events.zooming?.(true);
+      map.setCameraDistanceAnimated(map.cameraDistance * 2 ** -delta, true);
+    },
     destroy: () => map.destroy(),
   };
 }
@@ -238,12 +289,12 @@ export function createStreetMap(
 ): LocationMapView {
   const map = L.map(container, {
     zoomControl: false,
-    scrollWheelZoom: false,
+    scrollWheelZoom: interactive ? "center" : false,
     boxZoom: false,
     inertia: false,
     dragging: interactive,
-    touchZoom: interactive,
-    doubleClickZoom: interactive,
+    touchZoom: interactive ? "center" : false,
+    doubleClickZoom: interactive ? "center" : false,
     keyboard: interactive,
   }).setView([point.lat, point.lng], 16);
 
@@ -268,29 +319,47 @@ export function createStreetMap(
   }) : undefined;
   resizeObserver?.observe(container);
 
+  let pinned: Coordinates = { lat: point.lat, lng: point.lng };
   let source: MapInteraction | "zoom" = "map";
   map.on("dragstart", () => {
     source = "drag";
     events.moving(true);
   });
   map.on("dragend", () => events.moving(false));
-  map.on("zoomstart", () => { source = "zoom"; });
+  map.on("zoomstart", () => {
+    source = "zoom";
+    events.zooming?.(true);
+  });
+  map.on("zoomend", () => {
+    events.zooming?.(false);
+    const current = map.getCenter();
+    if (Math.abs(current.lat - pinned.lat) >= 0.000001 || Math.abs(current.lng - pinned.lng) >= 0.000001) {
+      synchronizing = true;
+      map.setView([pinned.lat, pinned.lng], map.getZoom(), { animate: false });
+      synchronizing = false;
+    }
+  });
   map.on("moveend", () => {
     const interaction = source;
     source = "map";
     if (synchronizing || interaction === "zoom") return;
     const center = map.getCenter();
-    events.move(center.lat, center.lng, interaction);
+    pinned = { lat: center.lat, lng: center.lng };
+    events.move(pinned.lat, pinned.lng, interaction);
   });
 
   return {
-    getCenter: () => map.getCenter(),
+    getCenter: () => ({ ...pinned }),
     centerOn: (lat, lng) => {
+      pinned = { lat, lng };
       synchronizing = true;
       map.stop().setView([lat, lng], 16, { animate: false });
       synchronizing = false;
     },
-    zoomBy: (delta) => map.setZoom(map.getZoom() + delta),
+    zoomBy: (delta) => {
+      source = "zoom";
+      map.setView([pinned.lat, pinned.lng], map.getZoom() + delta, { animate: true });
+    },
     destroy: () => {
       resizeObserver?.disconnect();
       cancelAnimationFrame(resizeFrame);
