@@ -776,6 +776,9 @@
     "freeGiftLabel": "Buy 1 · Choose a gift",
     "percentageLabel": "{percent}% off selected rewards"
   },
+  "PancakeOrderSync": {
+    "remoteOrderClosed": "The matching Pancake order was cancelled or deleted. Review the order in Pancake."
+  },
   "Checkout": {
     "deliveryPin": "Delivery pin on map",
     "quickEditAddress": "Quick edit",
@@ -863,6 +866,7 @@
     "processing": "Placing your order…",
     "orderTakingLonger": "We’re still confirming your order. Please wait a little longer.",
     "orderPlaced": "Order placed",
+    "orderResumed": "Existing order found",
     "orderConfirmationNumber": "Order number {number}",
     "viewPlacedOrder": "View order details",
     "viewOrderPaymentStatus": "View order status",

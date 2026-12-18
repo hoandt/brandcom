@@ -56,7 +56,7 @@ const ZaloLoginDialog = dynamic(
   },
 );
 
-type PlacedOrder = { orderId: string; orderNumber: string };
+type PlacedOrder = { orderId: string; orderNumber: string; resumed?: boolean };
 type Selection = Omit<QuickOrderSelection, "orderKey">;
 type OrderRequest = { payload: Record<string, unknown>; selection: QuickOrderSelection };
 type OrderVerification = { id: string; phone: string; orderKey: string };
@@ -82,10 +82,10 @@ function selectionKey({ variantId, quantity, address, carrierId, paymentMethod }
   ]);
 }
 
-function orderDestination(locale: string, orderId: string, paymentMethod?: QuickOrderPayment) {
+function orderDestination(locale: string, order: PlacedOrder, paymentMethod?: QuickOrderPayment) {
   return paymentMethod === "VNPAY"
-    ? checkoutPaymentPath(locale, orderId)
-    : `/${locale}/account/orders/${encodeURIComponent(orderId)}`;
+    ? checkoutPaymentPath(locale, order.orderId, order.resumed)
+    : `/${locale}/account/orders/${encodeURIComponent(order.orderId)}`;
 }
 
 const quickCard = "overflow-hidden rounded-[12px] border border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)]";
@@ -412,7 +412,7 @@ export function QuickOrderForm({
     },
     retry: false,
     onError: () => { submitting.current = false; },
-    onSuccess: ({ orderId }, { selection }) => {
+    onSuccess: (placedOrder, { selection }) => {
       clearQuickOrderConfirmation(selection.orderKey);
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
       void queryClient.invalidateQueries({ queryKey: productActivityQueryOptions(productSlug).queryKey });
@@ -423,7 +423,7 @@ export function QuickOrderForm({
         url.searchParams.delete("quickOrder");
         window.history.replaceState(null, "", url);
       }
-      startOrderNavigation(() => router.push(orderDestination(locale, orderId, selection.paymentMethod)));
+      startOrderNavigation(() => router.push(orderDestination(locale, placedOrder, selection.paymentMethod)));
     },
   });
 
@@ -516,7 +516,7 @@ export function QuickOrderForm({
 
   const showQuickOrder = stock > 0 || addressOpen || orderVerification || order.data || order.isPending || order.isError;
   const needsAddress = stock > 0 && !location && !isLoadingSavedAddress && !addressLoadError;
-  const orderHref = order.data && orderDestination(locale, order.data.orderId, order.variables?.selection.paymentMethod);
+  const orderHref = order.data && orderDestination(locale, order.data, order.variables?.selection.paymentMethod);
   const payments: { value: QuickOrderPayment; label: string; subtitle?: string; savings: number }[] = [
     { value: "Cash on Delivery", label: checkout("cod"), subtitle: checkout("codDescription"), savings: codSavings },
   ];
@@ -546,7 +546,7 @@ export function QuickOrderForm({
           <div role="status" className="flex items-start gap-2 text-sm">
             <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
             <div className="min-w-0">
-              <p className="m-0 font-semibold">{checkout("orderPlaced")}</p>
+              <p className="m-0 font-semibold">{checkout(order.data.resumed ? "orderResumed" : "orderPlaced")}</p>
               <p className="m-0 break-words text-xs text-muted-foreground">{checkout("orderConfirmationNumber", { number: order.data.orderNumber })}</p>
             </div>
           </div>

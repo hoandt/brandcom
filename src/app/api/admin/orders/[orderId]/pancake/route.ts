@@ -54,7 +54,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
 
     if (action.data.action === "verify") {
       if (!job || job.status !== "VERIFY") return response({ error: "This order does not need verification." }, 409);
-      const result = await verifyPancakeOrder(job, order, config, action.data.pancakeOrderId);
+      const result = await verifyPancakeOrder(job, order, config, { remoteId: action.data.pancakeOrderId });
       if (result === "LINKED") dispatchPancakeAfterResponse([orderId]);
       return response({ result });
     }

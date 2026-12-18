@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Link2, LoaderCircle } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -81,6 +82,7 @@ function QuickActions({ data, locale, orderId }: { data: PancakeSummary; locale:
 }
 
 export function LinkedPlatforms({ orderId, locale, cancelled }: { orderId: string; locale: string; cancelled: boolean }) {
+  const t = useTranslations("PancakeOrderSync");
   const base = `/api/admin/orders/${orderId}/pancake`;
   const key = ["admin", "order", orderId, "pancake"];
   const queryClient = useQueryClient();
@@ -113,6 +115,7 @@ export function LinkedPlatforms({ orderId, locale, cancelled }: { orderId: strin
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
   const showsSync = data && data.status !== "VERIFY" && (!cancelled || data.linkedOrderId);
   const needsReview = data?.linkedOrderId && ["ORDER_TOTAL_MISMATCH", "PAYMENT_MISMATCH"].includes(data.errorCode ?? "");
+  const syncMessage = data?.errorCode === "ORDER_CLOSED" ? t("remoteOrderClosed") : messages[data?.errorCode ?? ""];
 
   return (
     <section aria-labelledby="linked-platforms-heading" className="space-y-3 border bg-card p-3 print:hidden">
@@ -157,7 +160,7 @@ export function LinkedPlatforms({ orderId, locale, cancelled }: { orderId: strin
             <Link className="underline" href={`/${locale}/admin/integrations`}>Integrations</Link>.
           </p>}
           {data.status === "SKIPPED" && <p className="text-xs text-muted-foreground">The order was cancelled before it synced.</p>}
-          {!isSyncing && data.errorCode && messages[data.errorCode] && <p className="text-sm text-muted-foreground">{messages[data.errorCode]}</p>}
+          {!isSyncing && syncMessage && <p className="text-sm text-muted-foreground">{syncMessage}</p>}
           <QuickActions data={data} locale={locale} orderId={orderId} />
           {data.configured && data.status === "VERIFY" && (
             <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); action.mutate("verify"); }}>

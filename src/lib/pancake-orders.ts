@@ -10,6 +10,13 @@ import { fetchPancake, pancakeOrderIdPattern, PancakeError, type PancakeConfig, 
 const statusCodes: Record<string, number | undefined> = {
   PENDING: 0, PROCESSING: 0, SHIPPED: 2, DELIVERED: 3, CANCELLED: 6, DELETED: 6,
 };
+const uncertainCreateCodes: PancakeErrorCode[] = ["UNAVAILABLE", "RESPONSE_MISMATCH", "ORDER_TOTAL_MISMATCH", "PAYMENT_MISMATCH"];
+const paidVietQrOrder = {
+  paymentStatus: "PAID",
+  orderStatus: { notIn: ["CANCELLED", DELETED_ORDER_STATUS] },
+  vietQrReceipt: { is: { currency: "VND" } },
+} satisfies Prisma.OrderWhereInput;
+const unverifiedCreate = { status: "VERIFY", errorCode: "CREATE_UNCERTAIN", pancakeOrderId: null } as const;
 
 type PancakeOrderQuickActions = {
   warehouses: { id: string; name: string }[];
@@ -137,6 +144,21 @@ function matchesAuriaReference(order: PancakeOrder, orderNumber: string) {
   return String(order.id) === orderNumber || (typeof order.note === "string" && order.note.trim() === `Auria ${orderNumber}`);
 }
 
+function isClosedPancakeOrder(order: PancakeOrder) {
+  return order.status === 6 || order.status === 7;
+}
+
+async function getUnclaimedPancakeOrderId(job: PancakeOrderSync, order: PancakeOrder) {
+  const id = String(order.id);
+  const ids = order.system_id == null ? [id] : [id, String(order.system_id)];
+  const existing = await prisma.pancakeOrderSync.findFirst({
+    where: { shopId: job.shopId, pancakeOrderId: { in: ids }, orderId: { not: job.orderId } },
+    select: { orderId: true },
+  });
+  if (existing) throw new PancakeError("ORDER_ALREADY_LINKED");
+  return id;
+}
+
 function hasOrderAmountMismatch(remote: PancakeOrder, order: Pick<Order, "shippingFee" | "discount">) {
   return (remote.shipping_fee != null && remote.shipping_fee !== Number(order.shippingFee)) ||
     (remote.total_discount != null && remote.total_discount !== Number(order.discount));
@@ -238,10 +260,14 @@ function completePatch(status: PancakeSyncStatus, errorCode: PancakeErrorCode | 
 
 async function completeSync(
   job: PancakeOrderSync, token: string, status: PancakeSyncStatus, errorCode: PancakeErrorCode | null,
-  confirmed?: { id: string; orderStatus: string },
+  linked?: { id: string; orderStatus?: string },
 ) {
   const where = { orderId: job.orderId, leaseToken: token };
-  const link = confirmed ? { pancakeOrderId: confirmed.id, lastSyncedAt: new Date(), lastOrderStatus: confirmed.orderStatus } : {};
+  const link = linked ? {
+    pancakeOrderId: linked.id,
+    ...(linked.orderStatus && { lastOrderStatus: linked.orderStatus }),
+    ...(status === "SYNCED" && { lastSyncedAt: new Date() }),
+  } : {};
   if (status === "VERIFY") {
     await prisma.pancakeOrderSync.updateMany({ where, data: completePatch(status, errorCode) });
     return;
@@ -290,6 +316,7 @@ async function syncOrder(job: PancakeOrderSync, config: PancakeConfig) {
     return;
   }
   let confirmedId: string;
+  let createdOrder: PancakeOrder | undefined;
   try {
     const remotePath = job.pancakeOrderId ? `/orders/${encodeURIComponent(job.pancakeOrderId)}` : "/orders";
     const acknowledgement = await fetchPancake(config, remotePath, {
@@ -299,6 +326,10 @@ async function syncOrder(job: PancakeOrderSync, config: PancakeConfig) {
     if (!remote || !belongsToPancakeShop(remote, config.shopId) ||
       (job.pancakeOrderId && !matchesPancakeId(remote, job.pancakeOrderId)) ||
       (remote.custom_id && remote.custom_id !== order.orderNumber)) throw new PancakeError("RESPONSE_MISMATCH");
+    if (operation === "CREATE" && matchesAuriaReference(remote, order.orderNumber)) {
+      if (isClosedPancakeOrder(remote)) throw new PancakeError("ORDER_CLOSED");
+      createdOrder = remote;
+    }
     if (operation !== "CANCEL" && hasOrderAmountMismatch(remote, order)) throw new PancakeError("ORDER_TOTAL_MISMATCH");
     if (operation === "UPDATE" && (remote.shipping_fee == null || remote.total_discount == null || remote.cod == null)) {
       throw new PancakeError("RESPONSE_MISMATCH");
@@ -316,7 +347,23 @@ async function syncOrder(job: PancakeOrderSync, config: PancakeConfig) {
     confirmedId = job.pancakeOrderId ?? String(remote.id);
   } catch (error) {
     const code = error instanceof PancakeError ? error.code : "UNAVAILABLE";
-    if (operation === "CREATE" && ["UNAVAILABLE", "RESPONSE_MISMATCH", "ORDER_TOTAL_MISMATCH", "PAYMENT_MISMATCH"].includes(code)) {
+    if (operation === "CREATE" && code === "ORDER_CLOSED") {
+      await completeSync(job, token, "VERIFY", code);
+    } else if (operation === "CREATE" && createdOrder) {
+      // A verified identity stays linked even when the amounts or status need correction.
+      try {
+        const id = await getUnclaimedPancakeOrderId(job, createdOrder);
+        const needsPaymentSync = order.paymentStatus === "PAID" && order.vietQrReceipt?.currency === "VND";
+        await completeSync(job, token, needsPaymentSync ? "PENDING" : "FAILED", code, {
+          id, orderStatus: createdOrder.status === payload.status ? order.orderStatus : undefined,
+        });
+      } catch (linkError) {
+        if (!(linkError instanceof PancakeError && linkError.code === "ORDER_ALREADY_LINKED") &&
+          !(linkError instanceof Prisma.PrismaClientKnownRequestError && linkError.code === "P2002")) throw linkError;
+        await completeSync(job, token, "VERIFY", "ORDER_ALREADY_LINKED");
+      }
+    } else if (operation === "CREATE" && uncertainCreateCodes.includes(code)) {
+      console.warn("[PANCAKE] Create needs verification", { orderId: job.orderId, shopId: job.shopId, code });
       await completeSync(job, token, "VERIFY", "CREATE_UNCERTAIN");
     } else {
       await completeSync(job, token, "FAILED", code);
@@ -331,12 +378,27 @@ export async function dispatchPancakeOrders(ids?: string[]) {
   if (!configs.size) return { configured: false, processed: 0, errors: 0 };
   const jobs = await prisma.pancakeOrderSync.findMany({
     where: {
-      shopId: { in: [...configs.keys()] }, status: "PENDING", ...(ids && { orderId: { in: ids } }),
-      OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date() } }],
+      shopId: { in: [...configs.keys()] }, ...(ids && { orderId: { in: ids } }),
+      AND: [
+        { OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date() } }] },
+        { OR: [{ status: "PENDING" }, { ...unverifiedCreate, order: paidVietQrOrder }] },
+      ],
     },
     take: 5, orderBy: [{ updatedAt: "asc" }, { orderId: "asc" }],
   });
-  const results = await Promise.allSettled(jobs.map(job => syncOrder(job, configs.get(job.shopId)!)));
+  const results = await Promise.allSettled(jobs.map(async (job) => {
+    const config = configs.get(job.shopId)!;
+    if (job.status === "PENDING") return syncOrder(job, config);
+
+    const order = await prisma.order.findFirst({
+      where: { id: job.orderId, ...paidVietQrOrder },
+      select: { orderNumber: true, orderStatus: true, shippingFee: true, discount: true },
+    });
+    if (!order || await verifyPancakeOrder(job, order, config, { automatic: true }) !== "LINKED") return;
+
+    const linked = await prisma.pancakeOrderSync.findUnique({ where: { orderId: job.orderId } });
+    if (linked?.status === "PENDING") await syncOrder(linked, config);
+  }));
   return { configured: true, processed: jobs.length, errors: results.filter(result => result.status === "rejected").length };
 }
 
@@ -352,11 +414,12 @@ export function dispatchPancakeAfterResponse(ids: string[]) {
   });
 }
 
-async function searchPancakeOrderReference(config: PancakeConfig, orderNumber: string) {
+async function searchPancakeOrderReference(config: PancakeConfig, orderNumber: string, signal?: AbortSignal) {
   const matches = new Set<string>();
   for (let page = 1; page <= 4; page++) {
     const body = await fetchPancake(config, "/orders", {
       query: { search: orderNumber, page_size: "50", page_number: String(page) },
+      signal,
     });
     if (!body || typeof body !== "object" || !("data" in body) || !Array.isArray(body.data)) {
       throw new PancakeError("RESPONSE_MISMATCH");
@@ -378,12 +441,13 @@ export async function verifyPancakeOrder(
   job: PancakeOrderSync,
   order: Pick<Order, "orderNumber" | "orderStatus" | "shippingFee" | "discount">,
   config: PancakeConfig,
-  remoteId?: string,
+  { remoteId, automatic = false }: { remoteId?: string; automatic?: boolean } = {},
 ) {
   if (config.shopId !== job.shopId || job.status !== "VERIFY") return "NOT_AVAILABLE";
   const time = new Date();
   const where = {
     orderId: job.orderId, shopId: job.shopId, status: "VERIFY" as const,
+    ...(automatic && unverifiedCreate),
     OR: [{ leaseUntil: null }, { leaseUntil: { lte: time } }],
   };
   const token = randomUUID();
@@ -394,27 +458,25 @@ export async function verifyPancakeOrder(
   let code: PancakeErrorCode = "NOT_FOUND";
   const claimFilter = { orderId: job.orderId, leaseToken: token };
   try {
-    const id = remoteId ?? await searchPancakeOrderReference(config, order.orderNumber);
+    const signal = automatic ? AbortSignal.timeout(10_000) : undefined;
+    const id = remoteId ?? await searchPancakeOrderReference(config, order.orderNumber, signal);
     if (id) {
-      const candidate = pancakeOrder(await fetchPancake(config, `/orders/${encodeURIComponent(id)}`));
+      const candidate = pancakeOrder(await fetchPancake(config, `/orders/${encodeURIComponent(id)}`, { signal }));
       if (!candidate) throw new PancakeError("RESPONSE_MISMATCH");
       if (!matchesPancakeId(candidate, id) || !belongsToPancakeShop(candidate, config.shopId) ||
         !matchesAuriaReference(candidate, order.orderNumber)) throw new PancakeError("REFERENCE_MISMATCH");
 
-      const pancakeOrderId = String(candidate.id);
-      const ids = candidate.system_id == null ? [pancakeOrderId] : [pancakeOrderId, String(candidate.system_id)];
-      const existing = await prisma.pancakeOrderSync.findFirst({
-        where: { shopId: config.shopId, pancakeOrderId: { in: ids }, orderId: { not: job.orderId } },
-        select: { orderId: true },
-      });
-      if (existing) throw new PancakeError("ORDER_ALREADY_LINKED");
+      if (automatic && isClosedPancakeOrder(candidate)) throw new PancakeError("ORDER_CLOSED");
+      const pancakeOrderId = await getUnclaimedPancakeOrderId(job, candidate);
 
-      const needsReview = order.orderStatus !== "CANCELLED" && hasOrderAmountMismatch(candidate, order);
+      const needsReview = !automatic && order.orderStatus !== "CANCELLED" && hasOrderAmountMismatch(candidate, order);
       const link = await prisma.pancakeOrderSync.updateMany({
         where: claimFilter,
         data: {
           ...completePatch(needsReview ? "FAILED" : "PENDING", needsReview ? "ORDER_TOTAL_MISMATCH" : null),
           pancakeOrderId,
+          // Payment recovery preserves the current fulfillment status in Pancake.
+          ...(automatic && { lastOrderStatus: order.orderStatus }),
         },
       });
       if (!link.count) return "NOT_AVAILABLE";

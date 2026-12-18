@@ -180,10 +180,21 @@ model Order {
   vietQrPayment    Json?
   vietQrReceipt    VietQrPaymentReceipt?
   vietQrTransferReport VietQrTransferReport?
+  vietQrCheckoutAttempts VietQrCheckoutAttempt[]
   pancakeSync      PancakeOrderSync?
   webhookVersion   Int         @default(1) @ignore // Accessed only by the optional webhook publisher.
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+model VietQrCheckoutAttempt {
+  reference String @id
+  orderId   String
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
 }
 
 enum PancakeSyncStatus {

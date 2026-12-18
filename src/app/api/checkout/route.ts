@@ -24,6 +24,7 @@ import { resolveInstantShippingFee } from "@/lib/shipping/instant-quote.server";
 import { getEnabledCarrier, getQuickOrderShippingFee, getSPXParcel, SPX_CARRIER } from "@/lib/shipping/settings";
 import { getCheckoutVietQrReference } from "@/lib/checkout-vietqr-reference";
 import { getVietQrConfig, getVietQrTransferContent, isVietQrPaymentMethod } from "@/lib/vietqr";
+import { resumePendingVietQrCheckout } from "@/lib/vietqr-checkout-resume";
 
 const checkoutSchema = z.object({
   customerName: z.string().min(1, "Name is required"),
@@ -42,6 +43,7 @@ const checkoutSchema = z.object({
   paymentMethod: z.string().min(1, "Payment method is required"),
   quickOrderKey: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   vietQrCheckoutKey: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  resumePendingVietQr: z.boolean().optional(),
   vietQrReportedAmount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   subtotal: z.number().min(0),
   shippingFee: z.number().min(0),
@@ -369,25 +371,27 @@ export async function POST(req: Request) {
       if (!variantNames.has(variantId)) throw new Error(`Variant not found: ${variantId}`);
     }
 
-    // Execute checkout inside a single atomic Prisma transaction
-    const { order, webhookEventIds, created } = await prisma.$transaction(async (tx) => {
+    // These checkout flows display their QR only after an order has been saved.
+    const canResume = (quickOrderKey || validatedData.resumePendingVietQr) &&
+      !couponCodes.length && validatedData.vietQrReportedAmount === undefined && finalTotalAmount > 0;
+
+    const { order, webhookEventIds, created, resumed } = await prisma.$transaction(async (tx) => {
       if (vietQrReference || quickOrderKey) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${orderNumber}, 0))`;
-        const existing = await tx.order.findUnique({
-          where: { orderNumber },
-          select: { id: true, orderNumber: true, userId: true, customerPhone: true },
-        });
+        const select = { id: true, orderNumber: true, userId: true, customerPhone: true } as const;
+        const byNumber = await tx.order.findUnique({ where: { orderNumber }, select });
+        const attempt = vietQrReference && !byNumber ? await tx.vietQrCheckoutAttempt.findUnique({
+          where: { reference: vietQrReference }, select: { order: { select } },
+        }) : null;
+        const existing = byNumber ?? attempt?.order;
         if (existing) {
           if (existing.userId !== (user?.id ?? null) || existing.customerPhone !== validatedData.customerPhone) {
             throw new Error("Checkout is already linked to another order");
           }
-          return { order: existing, webhookEventIds: [], created: false as const };
+          return { order: existing, webhookEventIds: [], created: false as const, resumed: Boolean(attempt) };
         }
       }
 
-      const itemAllocations = await allocateCheckoutInventory(tx, validatedData.items, variantNames);
-
-      // Extract shipping location and parameters, then create the order.
       const locationName = (val: unknown) =>
         typeof val === "string"
           ? val.trim()
@@ -399,7 +403,6 @@ export async function POST(req: Request) {
       const province = locationName(validatedData.location?.province);
       const district = locationName(validatedData.location?.district);
       const ward = locationName(validatedData.location?.ward);
-
       const defaultShippingParams = {
         carrier: orderCarrier,
         location: validatedData.location,
@@ -422,35 +425,42 @@ export async function POST(req: Request) {
           parcel: getSPXParcel(carrierSettings, validatedData.items.reduce((quantity, item) => quantity + item.quantity, 0)),
         }),
       };
+      const orderData = {
+        orderNumber,
+        userId: user?.id,
+        customerName: validatedData.customerName,
+        customerPhone: validatedData.customerPhone,
+        customerEmail: validatedData.customerEmail,
+        address: validatedData.address,
+        province,
+        district,
+        ward,
+        shippingCarrier: orderCarrier,
+        shippingParams,
+        subtotal: validatedData.subtotal,
+        shippingFee: finalShippingFee,
+        discount: finalDiscount,
+        totalAmount: finalTotalAmount,
+        paymentMethod: validatedData.paymentMethod,
+        paymentStatus: "PENDING",
+        orderStatus: "PROCESSING",
+        vietQrPayment,
+        ...(reportTransfer && { vietQrTransferReport: { create: {} } }),
+        voucherCode: appliedVoucherCode,
+        voucherName: appliedVoucherName,
+        cartDiscount: finalDiscount,
+        shippingDiscount: Math.max(0, initialShippingFee - finalShippingFee),
+      };
 
-      const newOrder = await tx.order.create({
-        data: {
-          orderNumber,
-          userId: user?.id,
-          customerName: validatedData.customerName,
-          customerPhone: validatedData.customerPhone,
-          customerEmail: validatedData.customerEmail,
-          address: validatedData.address,
-          province,
-          district,
-          ward,
-          shippingCarrier: orderCarrier,
-          shippingParams,
-          subtotal: validatedData.subtotal,
-          shippingFee: finalShippingFee,
-          discount: finalDiscount,
-          totalAmount: finalTotalAmount,
-          paymentMethod: validatedData.paymentMethod,
-          paymentStatus: "PENDING",
-          orderStatus: "PROCESSING",
-          vietQrPayment,
-          ...(reportTransfer && { vietQrTransferReport: { create: {} } }),
-          voucherCode: appliedVoucherCode,
-          voucherName: appliedVoucherName,
-          cartDiscount: finalDiscount,
-          shippingDiscount: Math.max(0, initialShippingFee - finalShippingFee),
-        },
-      });
+      if (canResume && user && vietQrReference && vietQrPayment) {
+        const existing = await resumePendingVietQrCheckout(tx, {
+          ...orderData, userId: user.id, vietQrPayment,
+        }, validatedData.items);
+        if (existing) return { order: existing, webhookEventIds: [], created: false as const, resumed: true };
+      }
+
+      const itemAllocations = await allocateCheckoutInventory(tx, validatedData.items, variantNames);
+      const newOrder = await tx.order.create({ data: orderData });
 
       // Assign line IDs up front so bulk allocations also work for repeated variants.
       const itemData = validatedData.items.map((item, index) => ({
@@ -482,7 +492,7 @@ export async function POST(req: Request) {
         currency: storeSettings.currency,
         items: orderItems.sort((a, b) => a.id.localeCompare(b.id)),
       });
-      return { order: newOrder, webhookEventIds, created: true as const };
+      return { order: newOrder, webhookEventIds, created: true as const, resumed: false };
     });
 
     if (created) {
@@ -496,7 +506,9 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json({ success: true, orderId: order.id, orderNumber: order.orderNumber }, { status: created ? 201 : 200 });
+    return NextResponse.json({ success: true, orderId: order.id, orderNumber: order.orderNumber, ...(resumed && { resumed }) }, {
+      status: created ? 201 : 200,
+    });
   } catch (error: unknown) {
     console.error("Checkout Error:", error);
     if (error instanceof z.ZodError) {

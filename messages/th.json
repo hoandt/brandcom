@@ -776,6 +776,9 @@
     "freeGiftLabel": "ซื้อ 1 · เลือกของแถม",
     "percentageLabel": "ลด {percent}% สำหรับสินค้าที่ร่วมรายการ"
   },
+  "PancakeOrderSync": {
+    "remoteOrderClosed": "คำสั่งซื้อที่ตรงกันใน Pancake ถูกยกเลิกหรือลบแล้ว โปรดตรวจสอบคำสั่งซื้อใน Pancake"
+  },
   "Checkout": {
     "deliveryPin": "ตำแหน่งจัดส่งบนแผนที่",
     "quickEditAddress": "แก้ไขด่วน",
@@ -863,6 +866,7 @@
     "processing": "กำลังส่งคำสั่งซื้อ…",
     "orderTakingLonger": "กำลังยืนยันคำสั่งซื้อ โปรดรออีกสักครู่",
     "orderPlaced": "สั่งซื้อสำเร็จ",
+    "orderResumed": "พบคำสั่งซื้อเดิมของคุณ",
     "orderConfirmationNumber": "หมายเลขคำสั่งซื้อ {number}",
     "viewPlacedOrder": "ดูรายละเอียดคำสั่งซื้อ",
     "viewOrderPaymentStatus": "ดูสถานะคำสั่งซื้อ",

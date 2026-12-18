@@ -12,7 +12,7 @@ import { PaymentSupportButton } from "./payment-support-button";
 import { VietQrPayment, VietQrPaymentSkeleton } from "./vietqr-payment";
 import { VietQrPaidReceipt } from "./vietqr-paid-receipt";
 
-export function CheckoutVietQrOrder({ id }: { id: string }) {
+export function CheckoutVietQrOrder({ id, resumed = false }: { id: string; resumed?: boolean }) {
   const t = useTranslations("Checkout");
   const account = useTranslations("Account");
   const locale = useLocale();
@@ -61,7 +61,7 @@ export function CheckoutVietQrOrder({ id }: { id: string }) {
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-3 sm:px-5">
             <div className="min-w-0 space-y-1">
               <h1 className="m-0 font-sans text-base font-semibold leading-tight text-foreground sm:text-lg">
-                {order ? t("orderPlaced") : account("orderVietQrOrderTitle")}
+                {order ? t(resumed ? "orderResumed" : "orderPlaced") : account("orderVietQrOrderTitle")}
               </h1>
               {showOrderNumber && (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">

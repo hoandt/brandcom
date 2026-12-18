@@ -17,8 +17,10 @@ export const bankCheckoutReceiptSchema = z.object({
   orderId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
 });
 
-export function checkoutPaymentPath(locale: string, orderId: string) {
-  return `/${locale}/checkout?paymentOrder=${encodeURIComponent(orderId)}`;
+export function checkoutPaymentPath(locale: string, orderId: string, resumed = false) {
+  const params = new URLSearchParams({ paymentOrder: orderId });
+  if (resumed) params.set("resumed", "1");
+  return `/${locale}/checkout?${params}`;
 }
 
 export function resolveBankAppReturn(saved: string | undefined) {

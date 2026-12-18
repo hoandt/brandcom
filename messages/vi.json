@@ -776,6 +776,9 @@
     "freeGiftLabel": "Mua 1 · Chọn quà tặng",
     "percentageLabel": "Giảm {percent}% cho sản phẩm mua kèm"
   },
+  "PancakeOrderSync": {
+    "remoteOrderClosed": "Đơn hàng tương ứng trên Pancake đã bị hủy hoặc xóa. Vui lòng kiểm tra đơn trên Pancake."
+  },
   "Checkout": {
     "deliveryPin": "Vị trí giao hàng trên bản đồ",
     "quickEditAddress": "Sửa nhanh",
@@ -863,6 +866,7 @@
     "processing": "Đang đặt hàng…",
     "orderTakingLonger": "Đang xác nhận đơn hàng. Bạn vui lòng chờ thêm một chút.",
     "orderPlaced": "Đặt hàng thành công",
+    "orderResumed": "Đã tìm thấy đơn hàng của bạn",
     "orderConfirmationNumber": "Mã đơn hàng {number}",
     "viewPlacedOrder": "Xem chi tiết đơn hàng",
     "viewOrderPaymentStatus": "Xem trạng thái đơn hàng",

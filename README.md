@@ -158,7 +158,7 @@ curl -fsS -X POST "${AURIA_BASE_URL}/api/internal/pancake/dispatch" \
   -H "Authorization: Bearer ${ORDER_WEBHOOK_DISPATCH_SECRET}"
 ```
 
-Use **Retry sync** for rejected requests after resolving the cause. After an uncertain create request, use **Check Pancake**. You can enter the Pancake order ID if the search does not locate it. Auria checks that the Pancake order has the same Auria order number and resumes updates once linked. An unverified create stays on hold to prevent duplicates.
+Use **Retry sync** for rejected requests after resolving the cause. A verified VietQR payment triggers a lookup when Pancake creation is uncertain. Auria sends the payment update when it confirms one active Pancake order with the exact Auria reference. For orders that still need verification, use **Check Pancake** and enter the Pancake order ID if needed.
 
 ## VietQR payment QR
 
@@ -174,7 +174,7 @@ VIETQR_ACCOUNT_NAME="YOUR ACCOUNT NAME"
 VIETQR_CALLBACK_SECRET=replace-with-a-long-random-secret
 ```
 
-The checkout confirmation and order details show the saved VietQR order’s payment options. The order query refreshes when the backend confirms payment.
+The checkout confirmation and order details show the saved VietQR order’s payment options. The order query refreshes when the backend confirms payment. A signed-in buyer who repeats an identical VietQR checkout within 30 minutes can resume the existing unpaid order and keep its transfer reference. This applies to checkouts with zero manually entered voucher codes.
 
 On mobile, customers can show or save the QR code, copy the transfer details, or choose a bank app. Auria prepares supported payment links from the saved recipient, amount, and transfer note. Desktop displays the QR inline. [QRViet app registry](https://github.com/nghiepdev/qrviet/blob/3266762/src/data/bank-apps.json)
 

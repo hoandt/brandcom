@@ -72,7 +72,7 @@ const checkoutSchema = z.object({
 });
 
 type CheckoutFormValues = z.infer<typeof checkoutSchema>;
-type PlacedOrder = { orderId: string; orderNumber: string };
+type PlacedOrder = { orderId: string; orderNumber: string; resumed?: boolean };
 
 const quantityButton = "grid size-7 place-items-center rounded-full text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
 
@@ -264,7 +264,7 @@ function CheckoutEntry() {
   }, [locale, paymentOrder, queryClient, router]);
 
   if (paymentOrder) {
-    return <CheckoutVietQrOrder key={paymentOrder} id={paymentOrder} />;
+    return <CheckoutVietQrOrder key={paymentOrder} id={paymentOrder} resumed={searchParams.get("resumed") === "1"} />;
   }
 
   return <CheckoutForm bankCheckoutError={searchParams.get("bankCheckoutError")} />;
@@ -550,6 +550,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
       shippingFee: baseShippingFee,
       totalAmount,
       vietQrCheckoutKey: data.paymentMethod === "VNPAY" ? vietQrCheckoutKey || undefined : undefined,
+      resumePendingVietQr: data.paymentMethod === "VNPAY",
       items: cartItems,
       couponCodes: appliedCouponsWithDetails.map((coupon) => coupon.code),
       expectedBogoDiscount: bogoDiscount,
@@ -617,7 +618,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
   const { data: placedOrder } = mutation;
   const isPlacingOrder = mutation.isPending;
   const orderHref = placedOrder && (mutation.variables?.paymentMethod === "VNPAY"
-    ? checkoutPaymentPath(locale, placedOrder.orderId)
+    ? checkoutPaymentPath(locale, placedOrder.orderId, placedOrder.resumed)
     : `/${locale}/account/orders/${encodeURIComponent(placedOrder.orderId)}`);
 
   useEffect(() => {
@@ -712,7 +713,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
             <div className="mx-auto mb-3 grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary">
               <Check className="size-5" aria-hidden="true" />
             </div>
-            <h1 className="m-0 font-sans text-xl font-semibold tracking-normal">{t("orderPlaced")}</h1>
+            <h1 className="m-0 font-sans text-xl font-semibold tracking-normal">{t(placedOrder.resumed ? "orderResumed" : "orderPlaced")}</h1>
             <p className="mt-1 break-words text-sm text-muted-foreground">
               {t("orderConfirmationNumber", { number: placedOrder.orderNumber })}
             </p>

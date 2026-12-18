@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   const saved = await placeOrder(new Request(new URL("/api/checkout", browserOrigin), {
     method: "POST",
     headers: { "Content-Type": "application/json", Cookie: request.headers.get("cookie") ?? "" },
-    body: JSON.stringify({ ...input.data, vietQrReportedAmount: undefined }),
+    body: JSON.stringify({ ...input.data, vietQrReportedAmount: undefined, resumePendingVietQr: undefined }),
   }));
   const order = await saved.json().catch(() => null);
   const parsedOrder = orderResult.safeParse(order);
