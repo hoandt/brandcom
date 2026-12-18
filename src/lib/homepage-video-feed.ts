@@ -1,10 +1,11 @@
 import { getTranslations } from "next-intl/server";
+import { cache } from "react";
 import { auriaEditVideoDirectory, auriaEditVideos, type AuriaEditVideo } from "@/lib/auria-edit-videos";
 import { getDynamicComponent } from "@/lib/dynamic-components";
-import { socialVideoSchema, type SocialVideoClip, type SocialVideoFeedItem } from "@/lib/homepage-media";
+import { socialVideoSchema, type HomepageVideoFeed, type SocialVideoClip, type SocialVideoFeedItem } from "@/lib/homepage-media";
 import { prisma } from "@/lib/prisma";
 import { reelDurations } from "@/lib/reel-duration-metadata";
-import type { ProductReelVideo, ReelProduct, StorefrontReel } from "@/lib/reels";
+import type { ProductReelVideo, ReelProduct, ReelThumbnail, StorefrontReel } from "@/lib/reels";
 import { getPublishedProductReels, getPublishedReels, normalizeReelUrl, reelId } from "@/lib/reels.server";
 import { storefrontProductCache } from "@/lib/storefront-product-cache";
 import { storefrontSiteUrl } from "@/lib/storefront-seo";
@@ -39,7 +40,7 @@ function bundledVideoClip(clip: AuriaEditVideo, title: string): SocialVideoClip 
   };
 }
 
-export async function getHomepageVideoContent(locale: string): Promise<{ heading: string; items: SocialVideoClip[] } | null> {
+export const getHomepageVideoContent = cache(async (locale: string): Promise<{ heading: string; items: SocialVideoClip[] } | null> => {
   const config = socialVideoSchema.safeParse(await getDynamicComponent<unknown>("video-social-preview"));
   if (!config.success) return null;
 
@@ -50,7 +51,7 @@ export async function getHomepageVideoContent(locale: string): Promise<{ heading
     .filter((clip) => !savedVideoUrls.has(clip.videoUrl));
 
   return { heading: config.data.heading || t("socialVideos"), items: [...bundledClips, ...config.data.items] };
-}
+});
 
 function getProductSlug(href: string) {
   if (!href) return;
@@ -173,11 +174,28 @@ async function getVideoProducts(locale: string, { ids, slugs }: { ids: string[];
   });
 }
 
-export async function getHomepageVideoFeed(locale: string) {
+function withReelId(clip: SocialVideoClip) {
+  return { ...clip, reelId: curatedReelMedia(clip)?.id };
+}
+
+export async function getHomepageVideoPreviews(locale: string): Promise<HomepageVideoFeed | null> {
   const content = await getHomepageVideoContent(locale);
   if (!content?.items.length) return null;
 
-  const previews = content.items.map((clip) => ({ ...clip, reelId: curatedReelMedia(clip)?.id }));
+  return {
+    heading: content.heading,
+    items: content.items.map((clip) => ({
+      ...withReelId(clip),
+      productUrl: getProductSlug(clip.productUrl) ? "" : localizedLink(clip.productUrl, locale),
+    })),
+  };
+}
+
+export async function getHomepageVideoFeed(locale: string): Promise<HomepageVideoFeed | null> {
+  const content = await getHomepageVideoContent(locale);
+  if (!content?.items.length) return null;
+
+  const previews = content.items.map(withReelId);
   const slugs = Array.from(new Set(content.items.flatMap(({ productUrl }) => {
     const slug = getProductSlug(productUrl);
     return slug ? [slug] : [];
@@ -211,8 +229,10 @@ export async function getHomepageVideoFeed(locale: string) {
 }
 
 export async function getReelEntries(locale: string) {
-  const [settings, curated] = await Promise.all([getStoreSettings(), getHomepageVideoContent(locale)]);
-  const published = await getPublishedReels(settings.productCacheSeconds);
+  const [published, curated] = await Promise.all([
+    getStoreSettings().then(({ productCacheSeconds }) => getPublishedReels(productCacheSeconds)),
+    getHomepageVideoContent(locale),
+  ]);
   const entries = new Map<string, Omit<StorefrontReel, "products" | "views" | "likes" | "feedPosition"> & { ids: string[]; slugs: string[] }>();
 
   for (const reel of published) {
@@ -242,6 +262,14 @@ export async function getReelEntries(locale: string) {
   }
 
   return [...entries.values()];
+}
+
+export async function getHomepageReelThumbnails(locale: string): Promise<ReelThumbnail[]> {
+  const entries = await getReelEntries(locale);
+  return entries.sort((a, b) => (b.addedAt ?? "").localeCompare(a.addedAt ?? ""))
+    .map(({ id, title, shortTitle, posterUrl, videoUrl }) => ({
+      id, title, shortTitle, posterUrl, durationSeconds: reelDurations.get(videoUrl),
+    }));
 }
 
 export async function getStorefrontReels(locale: string): Promise<StorefrontReel[]> {

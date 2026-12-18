@@ -77,6 +77,8 @@ export type SocialVideoFeedItem = SocialVideoClip & {
   product?: { title: string; image?: string; price: string }
 }
 
+export type HomepageVideoFeed = { heading: string; items: SocialVideoFeedItem[] }
+
 export function validateHomepageMedia(code: string, type: unknown, content: unknown) {
   if (code !== type || !isHomepageMediaType(type)) {
     return { error: "The homepage component type must match its component code." }

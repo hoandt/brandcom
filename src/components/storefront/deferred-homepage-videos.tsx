@@ -1,25 +1,39 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import dynamic from "next/dynamic"
 import { useTranslations } from "next-intl"
-import { useEffect, useRef, useState } from "react"
+import { lazy, Suspense, use, useEffect, useRef, useState, type ComponentProps } from "react"
 import { Dialog } from "@/components/ui/dialog"
-import type { SocialVideoFeedItem } from "@/lib/homepage-media"
+import type { HomepageVideoFeed } from "@/lib/homepage-media"
+import type { ReelThumbnail } from "@/lib/reels"
 import { useStorefrontReels } from "@/lib/storefront-reels-query"
 import { ReelsViewerSkeleton, VideoCarouselSkeleton } from "./reels-loading"
 import { ReelsModalContent } from "./reels-modal-content"
 import { SocialVideoPreview } from "./social-video-preview"
 import { useReelsDesktop } from "./use-reels-desktop"
 
-type VideoFeed = { heading: string; items: SocialVideoFeedItem[] }
-
-const HomepageReelsViewer = dynamic(
-  () => import("./reels-viewer").then(module => module.ReelsViewer),
-  { ssr: false, loading: () => <ReelsViewerSkeleton /> },
+const HomepageReelsViewer = lazy(
+  () => import("./reels-viewer").then(({ ReelsViewer }) => ({ default: ReelsViewer })),
 )
 
-export function DeferredHomepageVideos({ locale }: { locale: string }) {
+function DesktopThumbnails({ locale, thumbnails }: { locale: string; thumbnails: Promise<ReelThumbnail[]> }) {
+  return <ReelsViewerSkeleton playlist={{ locale, items: use(thumbnails) }} />
+}
+
+function MobileThumbnails({ data, previews, onOpenReel }: {
+  data: HomepageVideoFeed | null | undefined
+  previews: Promise<HomepageVideoFeed | null>
+  onOpenReel: ComponentProps<typeof SocialVideoPreview>["onOpenReel"]
+}) {
+  const feed = data === undefined ? use(previews) : data
+  return feed && <SocialVideoPreview {...feed} onOpenReel={onOpenReel} eager={data !== undefined} />
+}
+
+export function DeferredHomepageVideos({ locale, thumbnails, mobilePreviews }: {
+  locale: string
+  thumbnails: Promise<ReelThumbnail[]>
+  mobilePreviews: Promise<HomepageVideoFeed | null>
+}) {
   const t = useTranslations("Homepage.media")
   const reels = useTranslations("ReelsPage")
   const marker = useRef<HTMLElement>(null)
@@ -31,9 +45,9 @@ export function DeferredHomepageVideos({ locale }: { locale: string }) {
   const showDesktopViewer = desktop && nearViewport
   useStorefrontReels(locale, showDesktopViewer || open)
 
-  const { data, isPending, isError, refetch } = useQuery<VideoFeed | null>({
+  const { data, isPending, isError, refetch } = useQuery<HomepageVideoFeed | null>({
     queryKey: ["homepage-reels", locale],
-    enabled: nearViewport && !desktop && !open,
+    enabled: nearViewport && !desktop,
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/storefront/homepage-videos?locale=${encodeURIComponent(locale)}`, { signal })
       if (!response.ok) throw new Error("Homepage videos unavailable")
@@ -67,16 +81,27 @@ export function DeferredHomepageVideos({ locale }: { locale: string }) {
     setSelectedReel({ id, posterUrl })
   }
 
+  const desktopPreview = (
+    <Suspense fallback={<ReelsViewerSkeleton />}>
+      <DesktopThumbnails locale={locale} thumbnails={thumbnails} />
+    </Suspense>
+  )
+
   return (
     <section id="home-reels" ref={marker} data-homepage-section tabIndex={-1} aria-label={reels("title")} className="outline-none">
       <div className="hidden h-dvh overflow-hidden bg-[radial-gradient(ellipse_at_50%_0%,#38202d_0%,#1d141b_55%,#140f13_100%)] md:block">
-        {showDesktopViewer ? <HomepageReelsViewer locale={locale} mode="embedded" /> : <ReelsViewerSkeleton />}
+        {showDesktopViewer ? (
+          <Suspense fallback={desktopPreview}>
+            <HomepageReelsViewer locale={locale} mode="embedded" loadingFallback={desktopPreview} />
+          </Suspense>
+        ) : desktopPreview}
       </div>
       {!desktop && (
         <Dialog open={open} onOpenChange={(next) => { if (!next) closeReels() }}>
           <div className="border-b border-border/40 bg-gradient-to-br from-[#fdf2f2] to-[#fae8e8] md:hidden">
-            {data && <SocialVideoPreview {...data} onOpenReel={openReel} />}
-            {isPending && <VideoCarouselSkeleton />}
+            <Suspense fallback={isPending ? <VideoCarouselSkeleton /> : null}>
+              <MobileThumbnails data={data} previews={mobilePreviews} onOpenReel={openReel} />
+            </Suspense>
             {isError && (
               <div className="flex items-center gap-2 px-3 text-xs text-muted-foreground">
                 <span role="status">{t("videoLoadError")}</span>

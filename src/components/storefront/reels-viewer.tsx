@@ -1,11 +1,10 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Eye, Film, Heart, ListVideo, Settings2, Share2, Volume2, VolumeOff, X } from "lucide-react";
-import Image from "next/image";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Eye, Heart, ListVideo, Settings2, Share2, Volume2, VolumeOff, X } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
 import { useCartDrawer } from "@/components/store/cart-drawer-context";
 import { Switch } from "@/components/ui/switch";
 import { normalizeOption } from "@/lib/reel-variants";
@@ -18,9 +17,11 @@ import { CartIcon } from "./cart-icon";
 import { ReelBuyBox } from "./reel-buy-box";
 import { ReelsViewerSkeleton } from "./reels-loading";
 import { ReelPlayer, type ReelPlaybackEvent } from "./reel-player";
+import { ReelPlaylistCover } from "./reel-playlist-cover";
 import { ReelProductOverlay } from "./reel-product-overlay";
 import { ReelSurface } from "./reel-surface";
 import { useReelsDesktop } from "./use-reels-desktop";
+import { reelThumbnailBatch, useReelThumbnailBatches } from "./use-reel-thumbnail-batches";
 import styles from "./reels-viewer.module.css";
 
 const topics = ["all", "covers", "styling"] as const;
@@ -36,11 +37,6 @@ function matchesTopic(reel: StorefrontReel, topic: Topic) {
   if (topic === "all") return true;
   if (topic === "covers") return reel.products.some(({ slug }) => /mieng-dan|cover/.test(slug));
   return /\b(?:phoi|styling|outfit|style)\b/.test(normalizeOption(reel.title)) || /\/phoi-/.test(reel.videoUrl);
-}
-
-function formatDuration(duration: number) {
-  const seconds = Math.floor(duration);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 function productPlaylist({ product, videos }: ProductReelsScope, feed: Map<string, StorefrontReel>): StorefrontReel[] {
@@ -73,7 +69,7 @@ function productPlaylist({ product, videos }: ProductReelsScope, feed: Map<strin
   return [...reels.values()];
 }
 
-export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standalone", onExit, exitRef, productScope, onReelChange }: {
+export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standalone", onExit, exitRef, productScope, onReelChange, loadingFallback }: {
   locale: string;
   initialReel?: string;
   initialPoster?: string;
@@ -82,6 +78,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
   exitRef?: Ref<HTMLButtonElement>;
   productScope?: ProductReelsScope;
   onReelChange?: (id: string) => void;
+  loadingFallback?: ReactNode;
 }) {
   const t = useTranslations("ReelsPage");
   const media = useTranslations("Homepage.media");
@@ -142,7 +139,9 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
     return difference || a.feedPosition - b.feedPosition;
   }), [feed, productScope, sort]);
   const availableSorts = productScope ? productSorts : sorts;
-  const playlist = sorted.filter((reel) => matchesTopic(reel, topic));
+  const playlist = useMemo(() => sorted.filter((reel) => matchesTopic(reel, topic)), [sorted, topic]);
+  const playlistPosters = useMemo(() => playlist.map((reel) => reel.posterUrl || reel.products[0]?.image || ""), [playlist]);
+  const thumbnails = useReelThumbnailBatches(playlistPosters);
   const queue = useMemo(() => sorted.filter((reel) => matchesTopic(reel, playbackTopic)), [sorted, playbackTopic]);
   const currentQueue = queue.length ? queue : sorted;
   const activeIndex = Math.max(0, currentQueue.findIndex(({ id }) => id === selectedReelId));
@@ -315,7 +314,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
   );
 
   if (isPending && !productScope) {
-    return <ReelsViewerSkeleton mode={mode} exit={exit} posterUrl={initialPoster} />;
+    return loadingFallback ?? <ReelsViewerSkeleton mode={mode} exit={exit} posterUrl={initialPoster} />;
   }
 
   const playlistCategories = productScope ? undefined : (
@@ -352,7 +351,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
   );
 
   const playlistContent = (
-    <div className={`min-h-0 flex-1 overflow-y-auto p-3 ${mode === "embedded" ? "" : "overscroll-contain"}`} data-playlist-scroll>
+    <div ref={thumbnails.setViewport} className={`min-h-0 flex-1 overflow-y-auto p-3 ${mode === "embedded" ? "" : "overscroll-contain"}`} data-playlist-scroll>
       {playlist.length === 0 && <p role="status" className="text-sm text-muted-foreground">{t("noTopicReels")}</p>}
       {productScope && isError && !data && (
         <p role="status" className="mb-2 text-sm text-muted-foreground">
@@ -360,11 +359,11 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
         </p>
       )}
       <ul className={styles.playlistGrid}>
-        {playlist.map((reel) => {
+        {playlist.map((reel, index) => {
           const current = reel.id === activeId;
           const duration = playerDurations[reel.id] ?? reel.durationSeconds;
           return (
-            <li key={reel.id} className="min-w-0">
+            <li key={reel.id} className="min-w-0" data-reel-thumbnail-batch={reelThumbnailBatch(index)}>
               <button type="button" aria-current={current ? "true" : undefined}
                 className="block w-full overflow-hidden rounded-lg border border-border text-left focus-visible:outline-2 aria-current:border-primary"
                 onClick={() => {
@@ -372,14 +371,9 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
                   setPlaybackTopic(topic);
                   setSurface(undefined);
                 }}>
-                <span className="relative grid aspect-[9/14] w-full place-items-center overflow-hidden bg-muted">
-                  {reel.posterUrl ? <Image src={reel.posterUrl} alt="" fill unoptimized fetchPriority="low" className="object-cover" /> : <Film size={20} aria-hidden />}
-                  {duration !== undefined && <span className={styles.duration}>{formatDuration(duration)}</span>}
-                  <span className="absolute inset-x-0 bottom-0 grid gap-1 bg-linear-to-t from-black via-black/70 to-transparent px-2 pt-6 pb-2 text-white">
-                    {current && <span className="w-fit rounded bg-primary px-1 text-[10px] font-semibold text-primary-foreground">{t(playingReelId === reel.id ? "nowPlaying" : "selectedVideo")}</span>}
-                    <span className="line-clamp-2 text-xs leading-tight font-semibold">{reel.shortTitle || reel.title}</span>
-                  </span>
-                </span>
+                <ReelPlaylistCover posterUrl={thumbnails.showsPoster(index) ? playlistPosters[index] : ""} title={reel.shortTitle || reel.title}
+                  duration={duration} status={current ? t(playingReelId === reel.id ? "nowPlaying" : "selectedVideo") : undefined}
+                  eager onSettled={() => thumbnails.settlePoster(playlistPosters[index])} />
                 {feed.has(reel.id) && <span className="flex min-h-7 items-center justify-between gap-1 px-2 text-[11px] text-muted-foreground">
                   <span className="inline-flex items-center gap-1" aria-label={t("views", { count: reel.views })}><Eye size={12} aria-hidden /> {compactCount.format(reel.views)}</span>
                   <span className="inline-flex items-center gap-1" aria-label={t("likes", { count: reel.likes })}><Heart size={12} aria-hidden /> {compactCount.format(reel.likes)}</span>

@@ -73,6 +73,8 @@ export type StorefrontReel = {
   products: ReelProduct[];
 };
 
+export type ReelThumbnail = Pick<StorefrontReel, "id" | "title" | "shortTitle" | "posterUrl" | "durationSeconds">;
+
 export type ReelVariant = {
   id: string;
   name: string;

@@ -38,11 +38,14 @@ function scrollDestination(index: number, count: number, padding: number) {
 }
 
 export function useLoopingVideoCarousel(count: number) {
-  const padding = count > 1 ? previewCount : 0
+  const [loopReady, setLoopReady] = useState(false)
+  const padding = loopReady && count > 1 ? previewCount : 0
   const track = useRef<HTMLUListElement>(null)
   const scrollTarget = useRef<number | null>(null)
-  const initialized = useRef(false)
+  const initialSlide = useRef<number | null>(null)
+  const hasBrowsed = useRef(false)
   const [centered, setCentered] = useState(padding)
+  const [thumbnailIndex, setThumbnailIndex] = useState(0)
 
   useLayoutEffect(() => {
     const element = track.current
@@ -50,14 +53,16 @@ export function useLoopingVideoCarousel(count: number) {
     const list = element
     scrollTarget.current = null
 
-    if (!initialized.current) {
-      initialized.current = true
-      if (list.scrollLeft <= 1) {
-        const initialIndex = window.matchMedia(desktopLayoutQuery).matches
-          ? Math.min(2, Math.floor((count - 1) / 2))
-          : 0
-        scrollToCenter(list, list.children[padding + initialIndex], "instant")
-      }
+    if (!loopReady) {
+      // Start with the real covers in the server-rendered list, then add the copies for looping.
+      initialSlide.current = list.scrollLeft > 1 ? nearestSlide(list) : window.matchMedia(desktopLayoutQuery).matches
+        ? Math.min(2, Math.floor((count - 1) / 2)) : 0
+      setLoopReady(true)
+      return
+    }
+    if (initialSlide.current !== null) {
+      scrollToCenter(list, list.children[padding + Math.min(initialSlide.current, count - 1)], "instant")
+      initialSlide.current = null
     }
 
     let previousCenter = nearestSlide(list)
@@ -91,6 +96,7 @@ export function useLoopingVideoCarousel(count: number) {
         scrollToCenter(list, list.children[scrollDestination(target, count, padding)])
       } else {
         scrollTarget.current = null
+        if (hasBrowsed.current) setThumbnailIndex(wrapVideoIndex(canonical - padding, count))
       }
     }
 
@@ -146,7 +152,7 @@ export function useLoopingVideoCarousel(count: number) {
       list.removeEventListener("touchend", endTouch)
       list.removeEventListener("touchcancel", endTouch)
     }
-  }, [count, padding])
+  }, [count, loopReady, padding])
 
   function requestSlide(list: HTMLUListElement, index: number) {
     const destination = scrollDestination(index, count, padding)
@@ -166,12 +172,14 @@ export function useLoopingVideoCarousel(count: number) {
   function move(direction: -1 | 1) {
     const list = track.current
     if (!list || count < 2) return
+    hasBrowsed.current = true
     requestSlide(list, (scrollTarget.current ?? nearestSlide(list)) + direction)
   }
 
-  function resetScrollTarget() {
+  function startBrowsing() {
+    hasBrowsed.current = true
     scrollTarget.current = null
   }
 
-  return { track, centered, padding, move, resetScrollTarget }
+  return { track, centered, padding, thumbnailIndex, move, startBrowsing }
 }

@@ -9,6 +9,7 @@ import { CollectionExplorer } from "@/components/storefront/collection-explorer"
 import { Suspense } from "react"
 import { FeaturedProducts, FeaturedProductsSkeleton } from "@/components/storefront/featured-products"
 import { homepageHeroImage } from "@/lib/homepage-hero-image"
+import { getHomepageReelThumbnails, getHomepageVideoPreviews } from "@/lib/homepage-video-feed"
 import { getStoreSettings } from "@/lib/store-settings"
 import { storefrontAlternates, storefrontSiteUrl } from "@/lib/storefront-seo"
 import styles from "./homepage-sections.module.css"
@@ -51,10 +52,18 @@ export async function generateMetadata(
 
 export default async function StorefrontPage() {
   const locale = await getLocale()
+  const thumbnails = getHomepageReelThumbnails(locale).catch((error: unknown) => {
+    console.error("[HOMEPAGE_REEL_THUMBNAILS]", error)
+    return []
+  })
+  const mobilePreviews = getHomepageVideoPreviews(locale).catch((error: unknown) => {
+    console.error("[HOMEPAGE_REEL_PREVIEWS]", error)
+    return null
+  })
 
   return (
     <div data-storefront-homepage className={`${styles.page} bg-[#fbf8f3]`}>
-      <DeferredHomepageVideos locale={locale} />
+      <DeferredHomepageVideos locale={locale} thumbnails={thumbnails} mobilePreviews={mobilePreviews} />
       <div
         id="home-hero"
         data-homepage-section="hero"

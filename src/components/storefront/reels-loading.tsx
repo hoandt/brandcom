@@ -2,7 +2,9 @@ import { Film } from "lucide-react"
 import Image from "next/image"
 import { useTranslations } from "next-intl"
 import type { ReactNode } from "react"
+import type { ReelThumbnail } from "@/lib/reels"
 import { cn } from "@/lib/utils"
+import { ReelPlaylistPreview } from "./reel-playlist-cover"
 import styles from "./reels-viewer.module.css"
 import previewStyles from "./social-video-preview.module.css"
 
@@ -10,20 +12,23 @@ function Bone({ className }: { className: string }) {
   return <span aria-hidden className={cn("block rounded-full bg-white/[.13]", className)} />
 }
 
-export function ReelsViewerSkeleton({ mode = "embedded", exit, posterUrl }: {
+export function ReelsViewerSkeleton({ mode = "embedded", exit, posterUrl, playlist }: {
   mode?: "standalone" | "embedded" | "modal"
   exit?: ReactNode
   posterUrl?: string
+  playlist?: { locale: string; items: ReelThumbnail[] }
 }) {
   const t = useTranslations("Homepage.media")
   const reels = useTranslations("ReelsPage")
+  const poster = posterUrl || playlist?.items[0]?.posterUrl
+  const hasPlaylist = Boolean(playlist?.items.length)
 
   return (
     <section className={cn(styles.viewer, mode === "standalone" && styles.standalone, mode === "modal" && styles.modalViewer)} aria-label={reels("title")} aria-busy="true" data-reels-loading>
       <span className="sr-only" role="status">{t("loadingVideos")}</span>
       <div className={styles.columns}>
-        <div aria-hidden className={styles.desktopPlaylist} data-reels-loading-playlist>
-          <div className={`${styles.playlistHeader} ${styles.skeletonPulse}`}>
+        <div aria-hidden={hasPlaylist ? undefined : true} className={styles.desktopPlaylist} data-reels-loading-playlist>
+          <div aria-hidden className={`${styles.playlistHeader} ${styles.skeletonPulse}`}>
             <div className={styles.playlistTabRow}>
               <div className={`${styles.playlistTabs} h-11 items-center`}>
                 <Bone className="h-2.5 w-10 shrink-0 bg-white/[.24]" />
@@ -41,7 +46,9 @@ export function ReelsViewerSkeleton({ mode = "embedded", exit, posterUrl }: {
               <div className={styles.playlistSortMenu}><Bone className="h-6 w-20" /></div>
             </div>
           </div>
-          <div className="min-h-0 overflow-hidden p-3">
+          {playlist?.items.length ? (
+            <ReelPlaylistPreview {...playlist} />
+          ) : <div className="min-h-0 overflow-hidden p-3">
             <div className={`${styles.playlistGrid} ${styles.skeletonPulse}`}>
               {Array.from({ length: 9 }, (_, index) => (
                 <div key={index} className="overflow-hidden rounded-lg border border-border">
@@ -59,11 +66,11 @@ export function ReelsViewerSkeleton({ mode = "embedded", exit, posterUrl }: {
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
         <div className={styles.stageColumn}>
           <div className={`${styles.stage} ${styles.skeletonStage}`} data-reels-loading-stage>
-            {posterUrl && <Image src={posterUrl} alt="" fill unoptimized loading="eager" fetchPriority="high" className={styles.video} />}
+            {poster && <Image src={poster} alt="" fill unoptimized loading={playlist ? "lazy" : "eager"} fetchPriority="high" className={styles.video} />}
             <div className={styles.hud}>
               {exit ? <div data-reels-loading-exit>{exit}</div> : <Bone className={`${styles.skeletonExit} size-11 shrink-0`} />}
               <Bone className={`${styles.mobileControl} h-10 w-24`} />
@@ -73,7 +80,7 @@ export function ReelsViewerSkeleton({ mode = "embedded", exit, posterUrl }: {
                 <Bone className={cn("size-11", mode === "standalone" && styles.mobileControl)} />
               </div>
             </div>
-            {!posterUrl && (
+            {!poster && (
               <div aria-hidden className="absolute inset-0 grid place-items-center">
                 <div className={`${styles.skeletonPulse} grid size-16 place-items-center rounded-full bg-white/[.07] text-white/35`}>
                   <Film size={24} strokeWidth={1.4} />

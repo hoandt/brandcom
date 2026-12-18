@@ -1,6 +1,6 @@
 "use client"
 
-import type { KeyboardEvent } from "react"
+import { useMemo, type KeyboardEvent } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
@@ -8,6 +8,7 @@ import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Play, ShoppingBag 
 import type { SocialVideoFeedItem } from "@/lib/homepage-media"
 import styles from "./social-video-preview.module.css"
 import { useLoopingVideoCarousel, wrapVideoIndex } from "./use-looping-video-carousel"
+import { useReelThumbnailBatches } from "./use-reel-thumbnail-batches"
 
 const mediaGrade = "[filter:saturate(.88)_sepia(.08)_contrast(.97)_brightness(1.025)]"
 const cornerIcon = "pointer-events-none absolute top-2 right-2 grid size-7 place-items-center rounded-full border border-white/70 bg-black/25 text-white backdrop-blur-[2px]"
@@ -15,13 +16,16 @@ const mediaFocus = "focus-visible:outline-2 focus-visible:-outline-offset-4 focu
 const navigationButton = "grid size-11 shrink-0 place-items-center rounded-full text-[#684e59] focus-visible:outline-2 focus-visible:outline-offset-2"
 const overlayAction = `${styles.overlayAction} rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white`
 
-export function SocialVideoPreview({ items, heading, onOpenReel }: {
+export function SocialVideoPreview({ items, heading, onOpenReel, eager = true }: {
   items: SocialVideoFeedItem[]
   heading: string
   onOpenReel: (id: string, trigger: HTMLElement, posterUrl: string) => void
+  eager?: boolean
 }) {
   const t = useTranslations("Homepage.media")
-  const { track, centered, padding, move, resetScrollTarget } = useLoopingVideoCarousel(items.length)
+  const { track, centered, padding, thumbnailIndex, move, startBrowsing } = useLoopingVideoCarousel(items.length)
+  const posters = useMemo(() => items.map(({ posterUrl }) => posterUrl), [items])
+  const { showsPoster } = useReelThumbnailBatches(posters, wrapVideoIndex(thumbnailIndex, items.length))
 
   function handleArrowKey(event: KeyboardEvent<HTMLUListElement>) {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return
@@ -39,8 +43,9 @@ export function SocialVideoPreview({ items, heading, onOpenReel }: {
           tabIndex={0}
           aria-label={heading}
           onKeyDown={handleArrowKey}
-          onPointerDown={resetScrollTarget}
-          onWheel={resetScrollTarget}
+          onPointerDown={startBrowsing}
+          onWheel={startBrowsing}
+          onFocusCapture={startBrowsing}
           className={`${styles.track} grid snap-x snap-mandatory grid-flow-col overflow-x-auto overscroll-x-contain pb-2 [scrollbar-width:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary motion-safe:scroll-smooth`}
         >
           {Array.from({ length: items.length + padding * 2 }, (_, slot) => {
@@ -61,16 +66,16 @@ export function SocialVideoPreview({ items, heading, onOpenReel }: {
                 data-side={offset < 0 ? "left" : offset > 0 ? "right" : undefined}
               >
                 <div className={`${styles.frame} relative overflow-hidden bg-[#e9dedb]`}>
-                  <Image
+                  {showsPoster(index) && <Image
                     src={clip.posterUrl}
                     alt=""
                     fill
-                    loading={Math.abs(offset) <= 1 ? "eager" : "lazy"}
+                    loading={eager && Math.abs(offset) <= 1 ? "eager" : "lazy"}
                     fetchPriority={isCentered ? "high" : undefined}
                     unoptimized
                     sizes="(max-width: 767px) min(calc((100vw - 2.5rem) / 3), 10.5rem), clamp(13.5rem, 22vw, 32rem)"
                     className={`object-cover object-[center_42%] ${mediaGrade}`}
-                  />
+                  />}
                   {reelId ? (
                     <button
                       type="button"
