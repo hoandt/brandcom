@@ -1319,5 +1319,55 @@
     "cartSavings": "Bundle savings",
     "subtotal": "Subtotal",
     "checkout": "Checkout"
+  },
+  "AdminDashboard": {
+    "title": "Dashboard",
+    "ordersSummary": "Orders Summary",
+    "viewAllOrders": "View all orders",
+    "refresh": "Refresh",
+    "loadError": "Failed to load dashboard metrics.",
+    "retry": "Retry",
+    "periods": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "last7Days": "7 days",
+      "last30Days": "30 days",
+      "thisMonth": "This month"
+    },
+    "compareLabels": {
+      "today": "vs yesterday",
+      "yesterday": "vs previous day",
+      "last7Days": "vs prior 7 days",
+      "last30Days": "vs prior 30 days",
+      "thisMonth": "vs last month"
+    },
+    "kpis": {
+      "orders": "Orders",
+      "revenue": "Net Revenue",
+      "revenueHint": "Excludes cancelled orders",
+      "paidOrders": "Paid",
+      "pendingPayment": "Unpaid",
+      "lifetimeRevenue": "Lifetime Revenue",
+      "lifetimeRevenueHint": "All non-deleted orders",
+      "lifetimeOrders": "Lifetime Orders",
+      "lifetimeOrdersHint": "Total orders recorded"
+    },
+    "statusSection": "By Order Status",
+    "noOrdersInPeriod": "No orders in this period.",
+    "orderCount": "{count, plural, one {# order} other {# orders}}",
+    "statuses": {
+      "PENDING": "Pending",
+      "PROCESSING": "Processing",
+      "SHIPPED": "Shipped",
+      "DELIVERED": "Delivered",
+      "COMPLETED": "Completed",
+      "CANCELLED": "Cancelled"
+    },
+    "paymentSection": "By Payment Status",
+    "payments": {
+      "PAID": "Paid",
+      "PENDING": "Pending",
+      "REFUNDED": "Refunded"
+    }
   }
 }

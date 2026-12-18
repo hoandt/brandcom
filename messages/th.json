@@ -1310,5 +1310,55 @@
     "cartSavings": "ส่วนลดเมื่อซื้อเป็นชุด",
     "subtotal": "ยอดรวมย่อย",
     "checkout": "ชำระเงิน"
+  },
+  "AdminDashboard": {
+    "title": "แดชบอร์ด",
+    "ordersSummary": "สรุปคำสั่งซื้อ",
+    "viewAllOrders": "ดูคำสั่งซื้อทั้งหมด",
+    "refresh": "รีเฟรช",
+    "loadError": "ไม่สามารถโหลดข้อมูลแดชบอร์ดได้",
+    "retry": "ลองใหม่",
+    "periods": {
+      "today": "วันนี้",
+      "yesterday": "เมื่อวาน",
+      "last7Days": "7 วัน",
+      "last30Days": "30 วัน",
+      "thisMonth": "เดือนนี้"
+    },
+    "compareLabels": {
+      "today": "เทียบกับเมื่อวาน",
+      "yesterday": "เทียบกับวันก่อนหน้า",
+      "last7Days": "เทียบกับ 7 วันก่อนหน้า",
+      "last30Days": "เทียบกับ 30 วันก่อนหน้า",
+      "thisMonth": "เทียบกับเดือนที่แล้ว"
+    },
+    "kpis": {
+      "orders": "คำสั่งซื้อ",
+      "revenue": "ยอดขายสุทธิ",
+      "revenueHint": "ไม่รวมคำสั่งซื้อที่ยกเลิก",
+      "paidOrders": "ชำระเงินแล้ว",
+      "pendingPayment": "รอชำระเงิน",
+      "lifetimeRevenue": "ยอดขายสะสมทั้งหมด",
+      "lifetimeRevenueHint": "คำสั่งซื้อทั้งหมดที่ไม่ได้ลบ",
+      "lifetimeOrders": "คำสั่งซื้อทั้งหมด",
+      "lifetimeOrdersHint": "จำนวนคำสั่งซื้อทั้งหมด"
+    },
+    "statusSection": "ตามสถานะคำสั่งซื้อ",
+    "noOrdersInPeriod": "ไม่มีคำสั่งซื้อในช่วงเวลานี้",
+    "orderCount": "{count} รายการ",
+    "statuses": {
+      "PENDING": "รอดำเนินการ",
+      "PROCESSING": "กำลังเตรียมสินค้า",
+      "SHIPPED": "จัดส่งแล้ว",
+      "DELIVERED": "ส่งถึงแล้ว",
+      "COMPLETED": "เสร็จสมบูรณ์",
+      "CANCELLED": "ยกเลิกแล้ว"
+    },
+    "paymentSection": "ตามสถานะการชำระเงิน",
+    "payments": {
+      "PAID": "ชำระเงินแล้ว",
+      "PENDING": "รอชำระเงิน",
+      "REFUNDED": "คืนเงินแล้ว"
+    }
   }
 }

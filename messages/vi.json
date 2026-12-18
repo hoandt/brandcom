@@ -1377,5 +1377,55 @@
     "cartSavings": "Tiết kiệm",
     "subtotal": "Tạm tính",
     "checkout": "Thanh toán"
+  },
+  "AdminDashboard": {
+    "title": "Tổng quan",
+    "ordersSummary": "Tóm tắt đơn hàng",
+    "viewAllOrders": "Xem tất cả đơn",
+    "refresh": "Làm mới",
+    "loadError": "Không thể tải dữ liệu tổng quan.",
+    "retry": "Thử lại",
+    "periods": {
+      "today": "Hôm nay",
+      "yesterday": "Hôm qua",
+      "last7Days": "7 ngày",
+      "last30Days": "30 ngày",
+      "thisMonth": "Tháng này"
+    },
+    "compareLabels": {
+      "today": "so với hôm qua",
+      "yesterday": "so với ngày trước đó",
+      "last7Days": "so với 7 ngày trước",
+      "last30Days": "so với 30 ngày trước",
+      "thisMonth": "so với tháng trước"
+    },
+    "kpis": {
+      "orders": "Đơn hàng",
+      "revenue": "Doanh thu",
+      "revenueHint": "Không tính đơn đã hủy",
+      "paidOrders": "Đã thanh toán",
+      "pendingPayment": "Chưa thanh toán",
+      "lifetimeRevenue": "Tổng doanh thu",
+      "lifetimeRevenueHint": "Tất cả đơn chưa xóa",
+      "lifetimeOrders": "Tổng số đơn",
+      "lifetimeOrdersHint": "Tất cả đơn đã ghi nhận"
+    },
+    "statusSection": "Theo trạng thái đơn hàng",
+    "noOrdersInPeriod": "Chưa có đơn hàng trong khoảng thời gian này.",
+    "orderCount": "{count} đơn",
+    "statuses": {
+      "PENDING": "Chờ xác nhận",
+      "PROCESSING": "Đang xử lý",
+      "SHIPPED": "Đang giao",
+      "DELIVERED": "Đã giao",
+      "COMPLETED": "Hoàn thành",
+      "CANCELLED": "Đã hủy"
+    },
+    "paymentSection": "Theo trạng thái thanh toán",
+    "payments": {
+      "PAID": "Đã thanh toán",
+      "PENDING": "Chờ thanh toán",
+      "REFUNDED": "Đã hoàn tiền"
+    }
   }
 }
