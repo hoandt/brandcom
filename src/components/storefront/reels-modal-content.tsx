@@ -13,11 +13,12 @@ const FullscreenReelsViewer = lazy(
   () => import("./reels-viewer").then(({ ReelsViewer }) => ({ default: ReelsViewer })),
 )
 
-export function ReelsModalContent({ locale, initialReel, initialPoster, productScope, onExit, onReelChange, finalFocus }: {
+export function ReelsModalContent({ locale, initialReel, initialPoster, productScope, playOnOpen, onExit, onReelChange, finalFocus }: {
   locale: string
   initialReel?: string
   initialPoster?: string
   productScope?: ProductReelsScope
+  playOnOpen?: boolean
   onExit: () => void
   onReelChange?: (id: string) => void
   finalFocus: () => HTMLElement | null
@@ -35,7 +36,7 @@ export function ReelsModalContent({ locale, initialReel, initialPoster, productS
       {initialReel && (
         <>
           <Suspense fallback={<ReelsViewerSkeleton mode="modal" posterUrl={initialPoster} />}>
-            <FullscreenReelsViewer locale={locale} initialReel={initialReel} initialPoster={initialPoster} productScope={productScope} mode="modal"
+            <FullscreenReelsViewer locale={locale} initialReel={initialReel} initialPoster={initialPoster} productScope={productScope} mode="modal" playOnOpen={playOnOpen}
               onExit={onExit} exitRef={exit} onReelChange={onReelChange} />
           </Suspense>
           <button ref={loadingExit} type="button" className={cn(styles.hudButton, styles.loadingExit)} aria-label={exitLabel} onClick={onExit}>

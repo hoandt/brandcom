@@ -1,7 +1,6 @@
 import type { Metadata, ResolvingMetadata } from "next"
 import { getLocale, getTranslations } from "next-intl/server"
 import { StaticHero } from "@/components/storefront/static-hero"
-import { HomepageSectionNav } from "@/components/storefront/homepage-section-nav"
 import { AuriaBareSpotlight } from "@/components/storefront/auria-bare-spotlight"
 import { HomepageRetailers } from "@/components/storefront/homepage-media"
 import { DeferredHomepageVideos } from "@/components/storefront/deferred-homepage-videos"
@@ -86,7 +85,6 @@ export default async function StorefrontPage() {
       <div id="home-spotlight" data-homepage-section tabIndex={-1} className="outline-none">
         <AuriaBareSpotlight locale={locale} />
       </div>
-      <HomepageSectionNav />
     </div>
   )
 }

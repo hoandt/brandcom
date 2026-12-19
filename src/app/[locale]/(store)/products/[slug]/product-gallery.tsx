@@ -20,7 +20,7 @@ type VideoSound = {
   onPreferenceChange: (preference: VideoSoundPreference) => void;
 };
 
-const imageSizes = "(min-width: 1024px) min(34rem, 46vw), (min-width: 640px) calc(100vw - 3rem), calc(100vw - 2rem)";
+const imageSizes = "(min-width: 1024px) min(34rem, 46vw), 100vw";
 const mediaFrame = "relative w-full overflow-hidden";
 const zoomFocus = "cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary";
 const videoSwipeHintKey = "auria-product-video-swipe-hint";
@@ -463,6 +463,7 @@ function MobilePhotoViewer({ images, name, index, onIndexChange, trigger }: {
 type ProductGalleryProps = {
   images: GalleryImage[];
   videos: GalleryVideo[];
+  videoThumbnails?: GalleryVideo[];
   reelProduct: ReelProduct;
   name: string;
   isDesktop: boolean;
@@ -472,14 +473,15 @@ type ProductGalleryProps = {
   playbackSuspended: boolean;
 };
 
-export function ProductGallery({ images, videos, reelProduct, name, isDesktop, index, onIndexChange, onZoom, playbackSuspended }: ProductGalleryProps) {
-  if (isDesktop && images.length === 0) return null;
+export function ProductGallery({ images, videos, videoThumbnails, reelProduct, name, isDesktop, index, onIndexChange, onZoom, playbackSuspended }: ProductGalleryProps) {
+  if (images.length === 0 && !videoThumbnails?.length && (isDesktop || videos.length === 0)) return null;
 
   return (
     <MediaGallery
       key={isDesktop ? "desktop" : "mobile"}
       images={images}
       videos={isDesktop ? [] : videos}
+      videoThumbnails={videoThumbnails}
       reelProduct={reelProduct}
       name={name}
       isDesktop={isDesktop}
@@ -491,19 +493,21 @@ export function ProductGallery({ images, videos, reelProduct, name, isDesktop, i
   );
 }
 
-function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onIndexChange, onZoom, playbackSuspended }: ProductGalleryProps) {
+function MediaGallery({ images, videos, videoThumbnails, reelProduct, name, isDesktop, index, onIndexChange, onZoom, playbackSuspended }: ProductGalleryProps) {
   const t = useTranslations("ProductOffer");
   const locale = useLocale();
   const previewId = useId();
   const frame = useRef<HTMLDivElement>(null);
   const thumbnails = useRef<HTMLDivElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
+  const reelTrigger = useRef<HTMLButtonElement>(null);
   const swipeStart = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const suppressSwipeClick = useRef(false);
   const [fullscreenReel, setFullscreenReel] = useState<string>();
   const [photoOpen, setPhotoOpen] = useState(false);
   const fullscreenOpen = Boolean(fullscreenReel || photoOpen);
-  const productScope = useMemo(() => ({ product: reelProduct, videos }), [reelProduct, videos]);
+  const reels = videoThumbnails ?? videos;
+  const productScope = useMemo(() => ({ product: reelProduct, videos: reels }), [reelProduct, reels]);
   const [soundPreference, setSoundPreference] = useState<VideoSoundPreference>(null);
   const [showSwipeHint, setShowSwipeHint] = useState(false);
   const mediaCount = videos.length + images.length;
@@ -512,11 +516,12 @@ function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onI
   const currentImage = images[currentImageIndex];
   const currentVideo = videos[currentIndex];
   const hasNavigation = mediaCount > 1;
-  const canOpenFullscreen = !isDesktop && mediaCount > 0;
+  const hasPreview = mediaCount > 0;
+  const canOpenFullscreen = !isDesktop && hasPreview;
   const showVideoSwipeHint = Boolean(currentVideo && hasNavigation && !playbackSuspended && !fullscreenOpen);
   const poster = images[0]?.url;
   const sound = { preference: soundPreference, onPreferenceChange: setSoundPreference };
-  const videoPreviews = videos.map((video, index) => ({
+  const videoPreviews = reels.map((video, index) => ({
     index,
     key: `video:${video.url}`,
     label: t("showVideo", { title: video.title }),
@@ -528,7 +533,11 @@ function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onI
     src: image.url,
     label: t("showPhoto", { index: index + 1 }),
   }));
-  const previews = [...videoPreviews, ...imagePreviews];
+  const previews = videoThumbnails
+    ? [...imagePreviews.slice(0, 1), ...videoPreviews, ...imagePreviews.slice(1)]
+    : [...videoPreviews, ...imagePreviews];
+  const showThumbnails = previews.length > 1 || Boolean(videoThumbnails?.length);
+  const hasRail = hasPreview && showThumbnails;
 
   const syncReel = useCallback((id: string) => {
     const videoIndex = videos.findIndex((video) => video.id === id);
@@ -628,17 +637,18 @@ function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onI
   }
 
   const gallery = (
-    <section className={cn("w-full min-w-0", hasNavigation && styles.withRail, !videos.length && images.length > 0 && "pt-4")} aria-label={t(videos.length ? "galleryWithVideo" : "gallery")}>
+    <section className={cn("w-full min-w-0", hasRail && styles.withRail, !videos.length && "lg:pt-4")} aria-label={t(reels.length ? "galleryWithVideo" : "gallery")}>
       <div
         ref={frame}
         id={previewId}
         data-pdp-gallery-preview
+        hidden={!hasPreview}
         className={cn(
           mediaFrame,
           currentVideo
             ? "aspect-[9/16] bg-black lg:aspect-square"
-            : cn(styles.mediaBorder, styles.photoPreview, "group/photo-preview aspect-[3/4] rounded-[0.75rem] bg-background"),
-          hasNavigation && styles.preview,
+            : cn(styles.mediaBorder, styles.photoPreview, "group/photo-preview bg-background"),
+          hasRail && styles.preview,
           hasNavigation && styles.inlineSwipe,
         )}
         onPointerDown={hasNavigation ? startSwipe : undefined}
@@ -724,42 +734,56 @@ function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onI
           </>
         )}
       </div>
-      {hasNavigation && (
-        <div role="group" aria-label={t(videos.length ? "galleryThumbnails" : "photoThumbnails")} data-pdp-thumbnail-rail className={cn("mt-2 min-w-0", styles.rail)}>
+      {showThumbnails && (
+        <div role="group" aria-label={t(reels.length ? "galleryThumbnails" : "photoThumbnails")} data-pdp-thumbnail-rail className={cn("mt-2 min-w-0", hasRail && styles.rail)}>
           <div ref={thumbnails} className={cn("flex gap-2 overflow-x-auto overscroll-x-contain py-0.5 [scrollbar-width:none]", styles.thumbnails)}>
-            {previews.map((preview) => (
-              <button
-                key={preview.key}
-                type="button"
-                aria-label={preview.label}
-                aria-controls={previewId}
-                aria-current={preview.index === currentIndex}
-                className={cn(
-                  "relative grid h-14 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-primary sm:size-16 lg:aspect-[3/4] lg:h-auto lg:w-full",
-                  preview.index === currentIndex ? "border-primary/75" : "border-border hover:border-foreground/35"
-                )}
-                onClick={() => select(preview.index)}
-              >
-                {"video" in preview ? (
-                  <>
-                    <ReelThumbnail video={preview.video} sizes="(min-width: 640px) 64px, 72px" />
-                    <span aria-hidden="true" data-pdp-reel-thumbnail-play className="pointer-events-none absolute inset-0 grid place-items-center">
-                      <span className="grid size-7 place-items-center rounded-full border border-white/40 bg-black/65 text-white shadow-sm">
-                        <Play className="ml-0.5 size-3.5 fill-current" />
+            {previews.map((preview) => {
+              const opensReel = Boolean(videoThumbnails) && "video" in preview;
+              const selected = !opensReel && preview.index === currentIndex;
+
+              return (
+                <button
+                  key={preview.key}
+                  type="button"
+                  aria-label={preview.label}
+                  aria-haspopup={opensReel ? "dialog" : undefined}
+                  aria-controls={opensReel ? undefined : previewId}
+                  aria-current={opensReel ? undefined : selected}
+                  className={cn(
+                    "relative grid h-14 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-primary sm:size-16",
+                    hasRail && "lg:aspect-[3/4] lg:h-auto lg:w-full",
+                    selected ? "border-primary/75" : "border-border hover:border-foreground/35"
+                  )}
+                  onClick={(event) => {
+                    if (opensReel) {
+                      reelTrigger.current = event.currentTarget;
+                      setFullscreenReel(preview.video.id);
+                    } else {
+                      select(preview.index);
+                    }
+                  }}
+                >
+                  {"video" in preview ? (
+                    <>
+                      <ReelThumbnail video={preview.video} sizes="(min-width: 1024px) 76px, (min-width: 640px) 64px, 72px" />
+                      <span aria-hidden="true" data-pdp-reel-thumbnail-play className="pointer-events-none absolute inset-0 grid place-items-center">
+                        <span className="grid size-7 place-items-center rounded-full border border-white/40 bg-black/65 text-white shadow-sm">
+                          <Play className="ml-0.5 size-3.5 fill-current" />
+                        </span>
                       </span>
-                    </span>
-                  </>
-                ) : (
-                  <Image
-                    src={preview.src}
-                    alt=""
-                    fill
-                    sizes="(min-width: 1024px) 76px, (min-width: 640px) 64px, 72px"
-                    className="object-cover"
-                  />
-                )}
-              </button>
-            ))}
+                    </>
+                  ) : (
+                    <Image
+                      src={preview.src}
+                      alt=""
+                      fill
+                      sizes="(min-width: 1024px) 76px, (min-width: 640px) 64px, 72px"
+                      className="object-cover"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -772,10 +796,11 @@ function MediaGallery({ images, videos, reelProduct, name, isDesktop, index, onI
       {photoOpen ? (
         <MobilePhotoViewer images={images} name={name} index={currentImageIndex}
           onIndexChange={(photoIndex) => select(videos.length + photoIndex)} trigger={expandButton} />
-      ) : canOpenFullscreen && videos.length > 0 && (
-        <ReelsModalContent locale={locale} initialReel={fullscreenReel}
-          initialPoster={videos.find(({ id }) => id === fullscreenReel)?.poster} productScope={productScope} onReelChange={syncReel}
-          onExit={() => setFullscreenOpen(false)} finalFocus={() => expandButton.current} />
+      ) : reels.length > 0 && (
+        <ReelsModalContent locale={locale} initialReel={fullscreenReel} playOnOpen={Boolean(videoThumbnails)}
+          initialPoster={reels.find(({ id }) => id === fullscreenReel)?.poster} productScope={productScope}
+          onReelChange={videoThumbnails ? undefined : syncReel}
+          onExit={() => setFullscreenOpen(false)} finalFocus={() => reelTrigger.current ?? expandButton.current} />
       )}
     </Dialog>
   );

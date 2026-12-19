@@ -26,7 +26,7 @@
     "sizeMeasurement": "ขนาดตามตาราง",
     "sizeGuideFallback": "ขนาดแตกต่างกันไปตามรุ่น โปรดดูรายละเอียดสินค้าก่อนเลือกขนาด",
     "packSavingsBadge": "−{percent}%",
-    "packSavingsBasis": "ประหยัด {percent}% ต่อคู่เมื่อเทียบกับแพ็ก {reference}",
+    "packSavingsBasis": "{count, plural, =1 {ประหยัด {price} เมื่อเทียบกับการซื้อแยกคู่} other {ประหยัด {price} เมื่อเทียบกับราคาต่อคู่ของแพ็ก # คู่}}",
     "pairVariant": "เลือกตัวเลือก",
     "playlist": "สำรวจวิดีโอ",
     "playlistCount": "{count, number} วิดีโอ",
@@ -522,8 +522,8 @@
   "Homepage": {
     "sections": {
       "navigation": "ส่วนต่าง ๆ ในหน้าแรก",
-      "previous": "ส่วนก่อนหน้า: {section}",
-      "next": "ส่วนถัดไป: {section}",
+      "nextSection": "ส่วนถัดไป",
+      "skipReels": "ดูสินค้า",
       "hero": "หน้าแรก",
       "reels": "Reels",
       "shop": "เลือกซื้อ",
@@ -1134,6 +1134,8 @@
     "reviewCount": "{count, number} รีวิว",
     "loading": "กำลังโหลดรีวิว",
     "viewReviews": "ดูรีวิวสินค้า",
+    "sortReviews": "เรียงรีวิว",
+    "ratingDetails": "รายละเอียด",
     "eyebrow": "ความคิดเห็นจากลูกค้า", "title": "รีวิวจากลูกค้า", "writeReview": "เขียนรีวิว", "cancel": "ยกเลิก", "rate": "ให้คะแนน {productName}", "headlinePlaceholder": "เพิ่มหัวข้อ", "bodyPlaceholder": "คุณชอบหรือไม่ชอบอะไร? ขนาดและคุณภาพเป็นอย่างไร?", "submit": "ส่งรีวิว", "submitting": "กำลังส่ง…", "submitError": "ไม่สามารถส่งรีวิวได้", "moderationNote": "รีวิวจะได้รับการตรวจสอบก่อนเผยแพร่", "loadError": "ไม่สามารถโหลดรีวิวได้", "globalRatings": "{count} คะแนน", "mostHelpful": "มีประโยชน์ที่สุด", "mostRecent": "ล่าสุด", "empty": "ยังไม่มีรีวิว เป็นคนแรกที่แบ่งปันประสบการณ์ของคุณ", "verifiedPurchase": "ยืนยันการซื้อแล้ว", "helpful": "มีประโยชน์", "signInToVote": "เข้าสู่ระบบเพื่อลงคะแนน", "signIn": "เข้าสู่ระบบ", "previous": "ก่อนหน้า", "next": "ถัดไป"
   },
   "Footer": {

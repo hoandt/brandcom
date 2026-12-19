@@ -17,8 +17,8 @@ function normalizeSize(value: string) {
   return normalizeOption(value).replace(/^cup\s+/, "");
 }
 
-function packCount(value: string) {
-  return Number(packPattern.exec(normalizeOption(value))?.[1]) || 0;
+function packCount(value?: string) {
+  return Number(packPattern.exec(normalizeOption(value ?? ""))?.[1]) || 0;
 }
 
 export function getReelVariantOptions(variants: ReelVariant[]) {
@@ -79,14 +79,17 @@ export function getReelPackSavings<T extends ReelVariant & { options: string[] }
   if (quantity <= 1 || pack.price <= 0) return;
   const reference = variants.filter((variant) =>
     variant.stock > 0 && variant.price > 0 &&
+    variant.options.length === pack.options.length &&
     variant.options.every((option, position) => position === group || pack.options[position] === option) &&
     packCount(variant.options[group]) > 0 && packCount(variant.options[group]) < quantity,
-  ).sort((a, b) => packCount(b.options[group]) - packCount(a.options[group]) || a.price - b.price)[0];
+  ).sort((a, b) => packCount(a.options[group]) - packCount(b.options[group]) || a.price - b.price)[0];
   if (!reference) return;
 
-  const referenceTotal = reference.price * quantity / packCount(reference.options[group]);
-  const percent = Math.floor((1 - pack.price / referenceTotal) * 100 + Number.EPSILON * 100);
-  return percent > 0 ? { percent, reference: reference.options[group] } : undefined;
+  const referenceCount = packCount(reference.options[group]);
+  const referenceTotal = reference.price * quantity / referenceCount;
+  const amount = referenceTotal - pack.price;
+  const percent = Math.round(amount / referenceTotal * 100);
+  return percent > 0 ? { percent, amount, referenceCount } : undefined;
 }
 
 export function getReelSizeGuide(copy: (string | null)[], variants: ReelVariant[]): ReelSizeGuideEntry[] {

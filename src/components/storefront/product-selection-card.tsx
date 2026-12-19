@@ -45,11 +45,13 @@ export type SelectionProduct = {
 const imageSizes = "(min-width: 90rem) 320px, (min-width: 64rem) 25vw, 50vw";
 const addButton = `${styles.quickAdd} group/add grid size-11 place-items-center rounded-full text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`;
 
-export function ProductSelectionCard({ product, locale, initialVariantId, offerLabel }: {
+export function ProductSelectionCard({ product, locale, initialVariantId, offerLabel, compact = false, sizes = imageSizes }: {
   product: SelectionProduct;
   locale: string;
   initialVariantId?: string;
   offerLabel?: string;
+  compact?: boolean;
+  sizes?: string;
 }) {
   const t = useTranslations("Homepage.productSelection");
   const tHome = useTranslations("Homepage");
@@ -160,15 +162,15 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
   } as CSSProperties : undefined;
 
   return (
-    <li className={`${styles.card} flex min-w-0 flex-col`}>
+    <li className={cn(styles.card, "flex min-w-0 flex-col", compact && styles.compact)}>
       <div className={styles.frame}>
         <Link href={href} aria-label={product.name} className={`${styles.imageLink} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`}>
           <div className={styles.imageLayer} style={framingStyle}>
             {product.image ? (
               framing ? (
-                <Image src={product.image} alt={product.name} width={900} height={1200} sizes={imageSizes} className={styles.packshot} />
+                <Image src={product.image} alt={product.name} width={900} height={1200} sizes={sizes} className={styles.packshot} />
               ) : (
-                <Image src={product.image} alt={product.name} fill sizes={imageSizes} className={styles.fallbackImage} />
+                <Image src={product.image} alt={product.name} fill sizes={sizes} className={styles.fallbackImage} />
               )
             ) : (
               <span className="absolute inset-0 grid place-items-center px-3 text-center text-sm text-muted-foreground">{tHome("imagePlaceholder")}</span>
@@ -367,16 +369,16 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
         </span>
       </div>
 
-      <div className="mt-4 flex flex-1 flex-col px-1 lg:mt-5">
+      <div className={cn("flex flex-1 flex-col px-1", compact ? "mt-2" : "mt-4 lg:mt-5")}>
         <Link href={href} title={product.name} className="block min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
           <h3 className="m-0 line-clamp-2 break-words font-sans text-[15px] leading-[1.35] font-medium text-foreground transition-colors hover:text-primary">
             {product.title}
           </h3>
-          {product.details && <p title={product.details} className="mt-1.5 truncate text-xs leading-relaxed text-muted-foreground">{product.details}</p>}
+          {product.details && <p title={product.details} className={cn("truncate text-xs leading-relaxed text-muted-foreground", compact ? "mt-1" : "mt-1.5")}>{product.details}</p>}
         </Link>
 
         {product.swatches.length > 1 && (
-          <div role="group" aria-label={t("colorsLabel")} className="mt-2.5 flex flex-wrap gap-1">
+          <div role="group" aria-label={t("colorsLabel")} className={cn("flex flex-wrap gap-1", compact ? "mt-1" : "mt-2.5")}>
             {product.swatches.map((swatch) => (
               <button
                 key={swatch.id}
@@ -393,7 +395,7 @@ export function ProductSelectionCard({ product, locale, initialVariantId, offerL
           </div>
         )}
 
-        <p className="mt-auto pt-3.5 font-sans text-[15px] leading-5 font-semibold tracking-tight tabular-nums text-primary">{product.price}</p>
+        <p className={cn("mt-auto font-sans text-[15px] leading-5 font-semibold tracking-tight tabular-nums text-primary", compact ? "pt-1.5" : "pt-3.5")}>{product.price}</p>
       </div>
     </li>
   );

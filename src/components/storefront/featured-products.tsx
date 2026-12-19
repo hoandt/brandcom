@@ -11,17 +11,19 @@ import { ProductSelectionGrid } from "./product-selection-grid";
 
 const productGroups: ProductGroup[] = ["ao-dan", "mieng-dan-nguc"];
 const newProductAge = 30 * 24 * 60 * 60 * 1000;
+const featuredProductCount = 16;
+const latestPicksPerSelection = 4;
 
 async function loadFeaturedProducts(cacheSeconds: number, config?: FeaturedProductsComponent) {
   const manual = config?.displayType === "manual";
   const ids = config?.productIds ?? [];
   if (manual && ids.length === 0) return [];
 
-  const key = manual ? "products:homepage:cards:manual:" + ids.join(",") : "products:homepage:cards:latest";
+  const key = manual ? "products:homepage:cards:manual:" + ids.join(",") : `products:homepage:cards:latest:${featuredProductCount}`;
   const products = await storefrontCache(key, cacheSeconds, () =>
     prisma.product.findMany({
       where: { status: "ACTIVE", ...(manual ? { id: { in: ids } } : {}) },
-      take: manual ? ids.length : 4,
+      take: manual ? ids.length : featuredProductCount,
       orderBy: manual ? undefined : [{ createdAt: "desc" }, { id: "asc" }],
       select: {
         ...productSelectionCardSelect,
@@ -82,7 +84,20 @@ export async function FeaturedProducts({ locale }: { locale: string }) {
       Promise.all(selections.map((config) => loadFeaturedProducts(settings.collectionCacheSeconds, config))),
       getBogoCardVariants(),
     ]);
-    const uniqueProducts = Array.from(new Map(lists.flat().map((product) => [product.id, product])).values());
+    // Keep configured picks ahead of the additional arrivals used to fill the grid.
+    const picks = lists.flatMap((list, index) =>
+      selections[index]?.displayType === "manual" ? list : list.slice(0, latestPicksPerSelection),
+    );
+    const productsById = new Map(picks.map((product) => [product.id, product]));
+    if (productsById.size > 0 && productsById.size < featuredProductCount) {
+      const latest = lists.find((_, index) => selections[index]?.displayType !== "manual")
+        ?? await loadFeaturedProducts(settings.collectionCacheSeconds);
+      for (const product of latest) {
+        if (productsById.size === featuredProductCount) break;
+        if (!productsById.has(product.id)) productsById.set(product.id, product);
+      }
+    }
+    const uniqueProducts = [...productsById.values()];
     const bestseller = await getBestseller(uniqueProducts, settings.collectionCacheSeconds).catch((error) => {
       console.error("[HOMEPAGE_BESTSELLER]", error);
       return undefined;
@@ -112,21 +127,21 @@ export async function FeaturedProductsSkeleton() {
   const t = await getTranslations("Homepage.productSelection");
 
   return (
-    <section id="san-pham-auria" aria-labelledby="auria-products-title" aria-busy="true" className="storefront-container scroll-mt-6 py-10 lg:py-14">
-      <h2 id="auria-products-title" className="m-0 text-[2rem] leading-tight text-[#472132] lg:text-[2.75rem]">{t("title")}</h2>
+    <section id="san-pham-auria" aria-labelledby="auria-products-title" aria-busy="true" className="storefront-container scroll-mt-6 py-6 sm:py-8">
+      <h2 id="auria-products-title" className="m-0 text-2xl leading-tight text-[#472132] sm:text-3xl">{t("title")}</h2>
       <span role="status" className="sr-only">{t("loading")}</span>
-      <div aria-hidden="true" className="mt-3 h-11 border-b border-[#e3d9d5]" />
-      <div aria-hidden="true" className="mt-6 grid grid-cols-2 gap-x-4 gap-y-7 sm:gap-x-6 lg:grid-cols-4 lg:gap-x-8">
-        {[1, 2, 3, 4].map((index) => (
+      <div aria-hidden="true" className="mt-2 h-10 border-b border-[#e3d9d5]" />
+      <div aria-hidden="true" className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4 sm:mt-4 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+        {Array.from({ length: featuredProductCount }, (_, index) => (
           <div key={index} className="motion-safe:animate-pulse">
             <div className="aspect-square rounded-md bg-[#fef2f2]" />
-            <div className="mt-4 h-5 w-4/5 bg-[#f1e9e6] lg:mt-5" />
-            <div className="mt-1.5 h-4 w-1/2 bg-[#f1e9e6]" />
-            <div className="mt-3 h-5 w-1/3 bg-[#f1e9e6]" />
+            <div className="mt-2 h-4 w-4/5 bg-[#f1e9e6]" />
+            <div className="mt-1 h-3 w-1/2 bg-[#f1e9e6]" />
+            <div className="mt-1.5 h-4 w-1/3 bg-[#f1e9e6]" />
           </div>
         ))}
       </div>
-      <div aria-hidden="true" className="mt-8 flex h-11 items-center justify-center lg:mt-10">
+      <div aria-hidden="true" className="mt-5 flex h-11 items-center justify-center">
         <div className="h-4 w-36 bg-[#f1e9e6]" />
       </div>
     </section>

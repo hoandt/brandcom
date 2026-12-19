@@ -17,14 +17,9 @@
   filter: sepia(0.07) saturate(0.94) brightness(1.04);
 }
 
-.mediaBorder::after {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
-  border-radius: inherit;
-  pointer-events: none;
-  content: "";
+.photoPreview {
+  aspect-ratio: 3 / 4;
+  border-radius: 0;
 }
 
 .desktopVideoGallery {
@@ -111,11 +106,6 @@
 }
 
 @media (width < 64rem) {
-  .photoPreview {
-    margin-inline: var(--pdp-mobile-inset, 12px);
-    width: auto;
-  }
-
   .thumbnails {
     padding-inline: var(--pdp-mobile-inset, 12px);
     scroll-padding-inline: var(--pdp-mobile-inset, 12px);
@@ -123,6 +113,20 @@
 }
 
 @media (min-width: 64rem) {
+  .photoPreview {
+    border-radius: 0.75rem;
+  }
+
+  .mediaBorder::after {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
+    border-radius: inherit;
+    pointer-events: none;
+    content: "";
+  }
+
   .withRail {
     display: grid;
     grid-template-columns: clamp(3.5rem, 6vw, 4.75rem) minmax(0, 1fr);
@@ -140,7 +144,7 @@
     margin-top: 0;
   }
 
-  .thumbnails {
+  .withRail .thumbnails {
     position: absolute;
     inset: 0;
     flex-direction: column;

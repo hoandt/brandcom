@@ -26,7 +26,7 @@
     "sizeMeasurement": "Listed measurement",
     "sizeGuideFallback": "Sizing varies by style. Check the product details before choosing a size.",
     "packSavingsBadge": "−{percent}%",
-    "packSavingsBasis": "Save {percent}% per pair compared with the {reference} pack",
+    "packSavingsBasis": "{count, plural, one {Save {price} versus buying single pairs} other {Save {price} versus the #‑pair pack’s per-pair price}}",
     "pairVariant": "Choose an option",
     "playlist": "Explore videos",
     "playlistCount": "{count, plural, one {# video} other {# videos}}",
@@ -522,8 +522,8 @@
   "Homepage": {
     "sections": {
       "navigation": "Homepage sections",
-      "previous": "Previous section: {section}",
-      "next": "Next section: {section}",
+      "nextSection": "Next section",
+      "skipReels": "Shop products",
       "hero": "Home",
       "reels": "Reels",
       "shop": "Shop",
@@ -1143,6 +1143,8 @@
     "reviewCount": "{count, plural, one {# review} other {# reviews}}",
     "loading": "Loading reviews",
     "viewReviews": "View product reviews",
+    "sortReviews": "Sort reviews",
+    "ratingDetails": "Details",
     "eyebrow": "Customer feedback", "title": "Customer reviews", "writeReview": "Write a review", "cancel": "Cancel", "rate": "Rate {productName}", "headlinePlaceholder": "Add a headline", "bodyPlaceholder": "What did you like or dislike? How was the fit and quality?", "submit": "Submit review", "submitting": "Submitting…", "submitError": "Could not submit review", "moderationNote": "Reviews are checked before publishing.", "loadError": "Reviews could not be loaded.", "globalRatings": "{count} ratings", "mostHelpful": "Most helpful", "mostRecent": "Most recent", "empty": "No customer reviews yet. Be the first to share your experience.", "verifiedPurchase": "Verified purchase", "helpful": "Helpful", "signInToVote": "Sign in to vote", "signIn": "Sign in", "previous": "Previous", "next": "Next"
   },
   "Footer": {

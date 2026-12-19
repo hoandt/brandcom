@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import { HomepageReelsHeader } from "@/components/storefront/homepage-reels-header";
 import { isProductDetailsPath } from "@/components/storefront/product-urgency";
 import { ReelsViewerSkeleton, VideoCarouselSkeleton } from "@/components/storefront/reels-loading";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,13 +25,16 @@ export default function Loading() {
   if (pathname === "/" || pathname === `/${locale}`) {
     return (
       <>
-        <div className="hidden h-dvh md:block">
-          <ReelsViewerSkeleton />
-        </div>
-        <div className="md:hidden">
-          <div className="border-b border-border/40 bg-linear-to-br from-[#fdf2f2] to-[#fae8e8]">
+        <div className="flex flex-col md:h-dvh">
+          <HomepageReelsHeader loading />
+          <div className="hidden min-h-0 flex-1 md:block">
+            <ReelsViewerSkeleton />
+          </div>
+          <div className="border-b border-border/40 bg-linear-to-br from-[#fdf2f2] to-[#fae8e8] md:hidden">
             <VideoCarouselSkeleton />
           </div>
+        </div>
+        <div className="md:hidden">
           <div aria-hidden className="border-b border-border/40 bg-[#fff7f7]">
             <Skeleton className="aspect-6/5 rounded-none bg-[#f2dce3] motion-reduce:animate-none sm:aspect-2/1" />
             <div className="space-y-4 px-6 py-7">

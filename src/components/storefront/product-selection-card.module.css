@@ -41,6 +41,18 @@
   object-fit: contain;
 }
 
+.compact .frame {
+  aspect-ratio: 1;
+}
+
+.compact .imageLayer:has(.fallbackImage) {
+  inset: 2%;
+}
+
+.compact .fallbackImage {
+  padding: 0;
+}
+
 .contactShadow {
   position: absolute;
   top: var(--packshot-shadow-top);

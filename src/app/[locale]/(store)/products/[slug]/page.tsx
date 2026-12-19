@@ -6,6 +6,7 @@ import { isAdminEmail } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
 import { AdminProductQuickEdit } from "@/components/admin/admin-product-quick-edit";
 import { ProductClient } from "./product-client";
+import { ProductReviews } from "@/components/storefront/product-reviews";
 import { ProductSelectionCard } from "@/components/storefront/product-selection-card";
 import { RecentlyViewedProducts } from "@/components/storefront/recently-viewed-products";
 import { getProductSelectionCard } from "@/components/storefront/product-selection-data.server";
@@ -28,7 +29,12 @@ import { cn, formatPrice, formatStorefrontProductName } from "@/lib/utils";
 
 type Props = {
   params: Promise<{ locale: string; slug: string }>;
-  searchParams: Promise<{ preview?: string | string[]; variant?: string | string[]; quickOrder?: string | string[] }>;
+  searchParams: Promise<{
+    preview?: string | string[];
+    variant?: string | string[];
+    quickOrder?: string | string[];
+    view?: string | string[];
+  }>;
 };
 
 async function markdownToPlainText(input?: string | null): Promise<string> {
@@ -144,7 +150,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProductPage({ params, searchParams }: Props) {
   const { locale, slug } = await params;
-  const { preview, variant: variantId, quickOrder } = await searchParams;
+  const { preview, variant: variantId, quickOrder, view } = await searchParams;
+  const galleryView = view === "gallery";
   const confirmationId = typeof quickOrder === "string" && /^[a-f0-9]{32}$/.test(quickOrder) ? quickOrder : undefined;
   const reviewPreview = process.env.NODE_ENV === "development" && preview !== "off"
     ? createReviewPreview() : undefined;
@@ -286,7 +293,8 @@ export default async function ProductPage({ params, searchParams }: Props) {
       />
 
       <ProductClient
-        key={initialVariantId ?? product.id}
+        key={`${initialVariantId ?? product.id}:${galleryView ? "gallery" : "default"}`}
+        galleryView={galleryView}
         initialVariantId={initialVariantId}
         signedIn={Boolean(session?.user?.id && session.user.email)}
         quickOrderConfirmationId={confirmationId}
@@ -326,13 +334,13 @@ export default async function ProductPage({ params, searchParams }: Props) {
         }}
       />
       {related.length > 0 && (
-        <section className="storefront-content border-t border-border py-6 sm:py-9" aria-labelledby="related-products-title">
-          <h2 id="related-products-title" className="mb-4 font-heading text-xl font-medium sm:text-2xl">
+        <section className="storefront-content border-t border-border py-4 sm:py-5" aria-labelledby="related-products-title">
+          <h2 id="related-products-title" className="mt-0 mb-3 font-heading text-xl font-medium leading-tight sm:text-2xl">
             {tProduct("relatedProducts")}
           </h2>
-          <ul className="m-0 grid grid-cols-2 gap-x-3 gap-y-5 p-0 sm:gap-5 lg:grid-cols-4">
+          <ul className="m-0 grid grid-cols-2 gap-x-3 gap-y-4 p-0 sm:gap-x-4 lg:grid-cols-4">
             {related.map(item => (
-              <ProductSelectionCard key={item.id} locale={locale}
+              <ProductSelectionCard key={item.id} locale={locale} compact
                 product={getProductSelectionCard(item, tSelection, { locale, currency, bogoVariants })} />
             ))}
           </ul>
@@ -355,6 +363,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
           ))}
         </ol>
       </nav>
+      <ProductReviews key={product.id} productId={product.id} productName={product.name} preview={reviewPreview?.reviewData} />
       {isAdmin && (
         <AdminProductQuickEdit
           productId={product.id}

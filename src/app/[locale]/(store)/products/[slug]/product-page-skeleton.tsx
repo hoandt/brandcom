@@ -13,8 +13,8 @@ export function ProductPageSkeleton({ label }: { label: string }) {
         aria-hidden="true"
         className={cn("storefront-content motion-safe:animate-pulse motion-safe:[animation-duration:2.6s]", palette.productGrid, palette.productLayout)}
       >
-        <div className={cn(palette.productMedia, gallery.withRail, "min-w-0 pt-4")}>
-          <Skeleton className={cn(gallery.preview, gallery.mediaBorder, gallery.photoPreview, "relative aspect-[3/4] w-full animate-none rounded-[0.75rem] bg-primary/5")}>
+        <div className={cn(palette.productMedia, gallery.withRail, "min-w-0 lg:pt-4")}>
+          <Skeleton className={cn(gallery.preview, gallery.mediaBorder, gallery.photoPreview, "relative w-full animate-none bg-primary/5")}>
             <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-primary/10 px-3 py-2">
               <span className="h-1.5 w-3 rounded-full bg-white/80" />
               <span className="size-1.5 rounded-full bg-white/60" />
@@ -72,13 +72,14 @@ export function ProductPageSkeleton({ label }: { label: string }) {
             <Skeleton className={cn(placeholder, "h-3.5 w-4/5")} />
           </div>
         </div>
+      </div>
 
-        <div className={cn(palette.productReviews, "grid gap-4 border-t border-border px-4 py-7 sm:px-6 lg:px-0")}>
-          <Skeleton className={cn(placeholder, "h-7 w-44")} />
-          <div className="grid gap-2 border-t border-border pt-4">
-            <Skeleton className={cn(placeholder, "h-4 w-1/2")} />
-            <Skeleton className={cn(placeholder, "h-3.5 w-5/6")} />
-          </div>
+      <div aria-hidden="true" className="storefront-content grid gap-3 border-t border-border py-6 motion-safe:animate-pulse sm:py-8">
+        <Skeleton className={cn(placeholder, "h-6 w-44")} />
+        <Skeleton className={cn(placeholder, "h-5 w-52 max-w-full")} />
+        <div className="grid gap-1.5 border-t border-border pt-3">
+          <Skeleton className={cn(placeholder, "h-4 w-1/2")} />
+          <Skeleton className={cn(placeholder, "h-3.5 w-5/6")} />
         </div>
       </div>
     </div>

@@ -69,7 +69,7 @@ function productPlaylist({ product, videos }: ProductReelsScope, feed: Map<strin
   return [...reels.values()];
 }
 
-export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standalone", onExit, exitRef, productScope, onReelChange, loadingFallback }: {
+export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standalone", onExit, exitRef, productScope, playOnOpen, onReelChange, loadingFallback }: {
   locale: string;
   initialReel?: string;
   initialPoster?: string;
@@ -77,6 +77,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
   onExit?: () => void;
   exitRef?: Ref<HTMLButtonElement>;
   productScope?: ProductReelsScope;
+  playOnOpen?: boolean;
   onReelChange?: (id: string) => void;
   loadingFallback?: ReactNode;
 }) {
@@ -307,11 +308,11 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
     <button ref={exitRef} type="button" className={styles.hudButton} aria-label={t(productScope ? "exitProductReels" : "exitHomepageReels")} onClick={onExit}>
       <X size={19} aria-hidden />
     </button>
-  ) : (
-    <Link href={mode === "embedded" ? "#home-hero" : `/${locale}#home-shopping`} className={styles.hudButton} aria-label={t("backHome")}>
+  ) : mode !== "embedded" ? (
+    <Link href={`/${locale}#home-shopping`} className={styles.hudButton} aria-label={t("backHome")}>
       <X size={19} aria-hidden />
     </Link>
-  );
+  ) : null;
 
   if (isPending && !productScope) {
     return loadingFallback ?? <ReelsViewerSkeleton mode={mode} exit={exit} posterUrl={initialPoster} />;
@@ -351,7 +352,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
   );
 
   const playlistContent = (
-    <div ref={thumbnails.setViewport} className={`min-h-0 flex-1 overflow-y-auto p-3 ${mode === "embedded" ? "" : "overscroll-contain"}`} data-playlist-scroll>
+    <div ref={thumbnails.setViewport} className={cn(styles.playlistViewport, "min-h-0 flex-1 overflow-y-auto", mode !== "embedded" && "overscroll-contain")} data-playlist-scroll>
       {playlist.length === 0 && <p role="status" className="text-sm text-muted-foreground">{t("noTopicReels")}</p>}
       {productScope && isError && !data && (
         <p role="status" className="mb-2 text-sm text-muted-foreground">
@@ -374,7 +375,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
                 <ReelPlaylistCover posterUrl={thumbnails.showsPoster(index) ? playlistPosters[index] : ""} title={reel.shortTitle || reel.title}
                   duration={duration} status={current ? t(playingReelId === reel.id ? "nowPlaying" : "selectedVideo") : undefined}
                   eager onSettled={() => thumbnails.settlePoster(playlistPosters[index])} />
-                {feed.has(reel.id) && <span className="flex min-h-7 items-center justify-between gap-1 px-2 text-[11px] text-muted-foreground">
+                {feed.has(reel.id) && <span className={`${styles.playlistMetrics} flex items-center justify-between gap-1 px-2 text-[11px] text-muted-foreground`}>
                   <span className="inline-flex items-center gap-1" aria-label={t("views", { count: reel.views })}><Eye size={12} aria-hidden /> {compactCount.format(reel.views)}</span>
                   <span className="inline-flex items-center gap-1" aria-label={t("likes", { count: reel.likes })}><Heart size={12} aria-hidden /> {compactCount.format(reel.likes)}</span>
                 </span>}
@@ -387,9 +388,9 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
   );
 
   return (
-    <section className={cn(styles.viewer, mode === "standalone" && styles.standalone, mode === "modal" && styles.modalViewer)} aria-labelledby={titleId}>
+    <section className={cn(styles.viewer, mode === "standalone" && styles.standalone, mode === "modal" && styles.modalViewer)} aria-labelledby={mode === "embedded" ? undefined : titleId}>
       {mode === "standalone" ? <h1 id={titleId} className="sr-only">{t("title")}</h1>
-        : <h2 id={titleId} className="sr-only">{t("title")}</h2>}
+        : mode === "modal" && <h2 id={titleId} className="sr-only">{t("title")}</h2>}
       {data && (isFetching || isError) && <p role="status" className="sr-only">{t(isError && !isFetching ? "staleFeed" : "refreshingFeed")}</p>}
       <div className={styles.columns}>
         <aside ref={desktopPlaylist} data-reels-playlist className={styles.desktopPlaylist} aria-label={t("playlist")}>
@@ -419,7 +420,7 @@ export function ReelsViewer({ locale, initialReel, initialPoster, mode = "standa
             }}>
             {active ? (
               <ReelPlayer reel={active} clean={clean} compact={buying} desktop={desktopView}
-                autoplayDelay={mode === "modal" && !productScope && active.id === initialReel ? 0 : undefined}
+                autoplayDelay={mode === "modal" && (playOnOpen || !productScope) && active.id === initialReel ? 0 : undefined}
                 onNext={blocked || activeIndex + 1 >= currentQueue.length ? undefined : () => step(1)}
                 onQualifiedView={() => countView(active.id)} onEngagement={trackReel}
                 onPlaybackChange={updatePlayback} onDurationChange={updateDuration}>

@@ -27,17 +27,17 @@ export function RecentlyViewedProducts({ currentProductId }: { currentProductId:
   });
   if (!ids.length || (query.isSuccess && !query.data.products.length)) return null;
 
-  const grid = "m-0 grid grid-cols-2 gap-x-3 gap-y-5 p-0 sm:gap-5 lg:grid-cols-4";
+  const grid = "m-0 grid grid-cols-2 gap-x-3 gap-y-4 p-0 sm:gap-x-4 lg:grid-cols-4";
 
   return (
-    <section className="storefront-content border-t border-border py-6 sm:py-9" aria-labelledby="recent-products-title">
-      <h2 id="recent-products-title" className="mb-4 font-heading text-xl font-medium sm:text-2xl">
+    <section className="storefront-content border-t border-border py-4 sm:py-5" aria-labelledby="recent-products-title">
+      <h2 id="recent-products-title" className="mt-0 mb-3 font-heading text-xl font-medium leading-tight sm:text-2xl">
         {t("recentProducts")}
       </h2>
       {query.isPending && (
         <div className={grid} aria-busy="true">
           <span role="status" className="sr-only">{t("recentProductsLoading")}</span>
-          {ids.map(id => <div key={id} className="aspect-square rounded-sm bg-muted motion-safe:animate-pulse" />)}
+          {ids.map(id => <div key={id} className="aspect-square rounded-xl bg-muted motion-safe:animate-pulse" />)}
         </div>
       )}
       {query.isError && (
@@ -49,7 +49,7 @@ export function RecentlyViewedProducts({ currentProductId }: { currentProductId:
       {query.data && !query.isError && (
         <ul className={grid}>
           {query.data.products.map(product => (
-            <ProductSelectionCard key={product.id} product={product} locale={locale} />
+            <ProductSelectionCard key={product.id} product={product} locale={locale} compact />
           ))}
         </ul>
       )}

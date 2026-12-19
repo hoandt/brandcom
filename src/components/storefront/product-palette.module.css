@@ -60,7 +60,7 @@
     row-gap: 8px;
   }
 
-  .productLayout :is(.buyBox, .productDetails, .productReviews, .productComparison) {
+  .productLayout :is(.buyBox, .productDetails, .productComparison) {
     padding-inline: var(--pdp-mobile-inset);
   }
 }
@@ -73,10 +73,7 @@
   }
 
   .productLayout {
-    grid-template-areas:
-      "media info"
-      "reviews info";
-    grid-template-rows: auto 1fr;
+    grid-template-areas: "media info";
   }
 
   .productHeroGrid {
@@ -112,11 +109,6 @@
     flex-direction: column;
     gap: 1.25rem;
     grid-area: info;
-  }
-
-  .productLayout > .productReviews {
-    min-inline-size: 0;
-    grid-area: reviews;
   }
 
   .productLayout > .productComparison {

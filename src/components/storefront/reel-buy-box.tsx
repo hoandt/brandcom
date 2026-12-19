@@ -195,6 +195,14 @@ function PurchaseOptions({ data, related, locale, onAdded }: {
       variant.options.slice(group + 1).every((option, axis) => option === selected?.options[group + axis + 1]),
     ) ?? options[0];
   };
+  const packOptions = packGroupIndex === -1 ? [] : groups[packGroupIndex].values.map((value) => {
+    const variant = variantFor(packGroupIndex, value);
+    const saving = variant ? getReelPackSavings(variant, packGroupIndex, variants) : undefined;
+    const savingsLabel = saving ? t("packSavingsBasis", { price: money(saving.amount), count: saving.referenceCount }) : undefined;
+    return { value, variant, saving, savingsLabel };
+  });
+  const hasPackSavings = packOptions.some(({ saving }) => Boolean(saving));
+  const selectedPack = selected && packOptions.find(({ variant }) => variant?.id === selected.id);
   const pairOptions = suggestion?.variants.filter(canAdd) ?? [];
   const suggestedVariant = pairOptions.length === 1 ? pairOptions[0] : undefined;
   const selectedPair = pairOptions.find(({ id }) => id === pairId);
@@ -256,10 +264,8 @@ function PurchaseOptions({ data, related, locale, onAdded }: {
             </legend>
             {kind === "pack" ? (
               <div className={cn("grid items-stretch gap-1.5", values.length === 1 ? "grid-cols-1" : values.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
-                {values.map((value) => {
-                  const next = variantFor(group, value);
+                {packOptions.map(({ value, variant: next, saving, savingsLabel }) => {
                   const active = selected?.options[group] === value;
-                  const saving = next ? getReelPackSavings(next, group, variants) : undefined;
                   const count = Number(/^(\d+)/.exec(value)?.[1]) || 1;
                   const perPair = next && count > 1 ? next.price / count : undefined;
                   const compactUnitPrice = perPair ? Math.round(perPair / 100) / 10 : undefined;
@@ -268,18 +274,13 @@ function PurchaseOptions({ data, related, locale, onAdded }: {
                       ? `${compactUnitPrice * 1000 === Math.round(perPair) ? "" : "≈"}${compactUnitPrice.toLocaleString(locale)}k`
                       : money(perPair))
                     : undefined;
-                  const hasAnySaving = values.some((candidate) => {
-                    const candidateVariant = variantFor(group, candidate);
-                    return Boolean(candidateVariant && getReelPackSavings(candidateVariant, group, variants));
-                  });
-
                   return (
                     <button
                       key={value}
                       type="button"
                       aria-pressed={active}
                       disabled={!next}
-                      title={saving ? t("packSavingsBasis", saving) : undefined}
+                      title={savingsLabel}
                       onClick={() => { if (next) { setSelectedId(next.id); setQuantity(1); add.reset(); } }}
                       className={cn(
                         "relative flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-2 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40",
@@ -296,20 +297,20 @@ function PurchaseOptions({ data, related, locale, onAdded }: {
                           <Check className="size-2.5" strokeWidth={3} />
                         </span>
                       )}
-                      {hasAnySaving && (
+                      {hasPackSavings && (
                         <span className="flex h-3.5 w-full shrink-0 items-center justify-center">
                           {saving && (
                             <>
                               <span
                                 className={cn(
                                   "max-w-full truncate rounded-full px-1.5 py-0.5 text-[9.5px] leading-none font-medium",
-                                  active ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground",
+                                  active ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary",
                                 )}
                                 aria-hidden
                               >
                                 {t("packSavingsBadge", { percent: saving.percent })}
                               </span>
-                              <span className="sr-only">{t("packSavingsBasis", saving)}</span>
+                              <span className="sr-only">{savingsLabel}</span>
                             </>
                           )}
                         </span>
@@ -363,6 +364,9 @@ function PurchaseOptions({ data, related, locale, onAdded }: {
                   );
                 })}
               </div>
+            )}
+            {kind === "pack" && selectedPack?.savingsLabel && (
+              <p className="text-xs font-semibold text-primary" aria-live="polite">{selectedPack.savingsLabel}</p>
             )}
           </fieldset>
         ))}

@@ -2,11 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
-import { lazy, Suspense, use, useEffect, useRef, useState, type ComponentProps } from "react"
+import { lazy, Suspense, use, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 import { Dialog } from "@/components/ui/dialog"
 import type { HomepageVideoFeed } from "@/lib/homepage-media"
 import type { ReelThumbnail } from "@/lib/reels"
 import { useStorefrontReels } from "@/lib/storefront-reels-query"
+import { HomepageReelsHeader } from "./homepage-reels-header"
 import { ReelsViewerSkeleton, VideoCarouselSkeleton } from "./reels-loading"
 import { ReelsModalContent } from "./reels-modal-content"
 import { SocialVideoPreview } from "./social-video-preview"
@@ -35,7 +36,6 @@ export function DeferredHomepageVideos({ locale, thumbnails, mobilePreviews }: {
   mobilePreviews: Promise<HomepageVideoFeed | null>
 }) {
   const t = useTranslations("Homepage.media")
-  const reels = useTranslations("ReelsPage")
   const marker = useRef<HTMLElement>(null)
   const reelsTrigger = useRef<HTMLElement>(null)
   const desktop = useReelsDesktop()
@@ -56,6 +56,43 @@ export function DeferredHomepageVideos({ locale, thumbnails, mobilePreviews }: {
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   })
+
+  useLayoutEffect(() => {
+    const section = marker.current
+    if (!section || window.location.hash) return
+
+    window.history.replaceState(window.history.state, "", `#${section.id}`)
+    section.scrollIntoView({ behavior: "instant", block: "start" })
+  }, [])
+
+  useEffect(() => {
+    const section = marker.current
+    if (!desktop || !section) return
+
+    const snapReels = () => {
+      const { top, height } = section.getBoundingClientRect()
+      const scrolled = -top
+      if (scrolled <= 1 || scrolled >= height / 2) return
+      if (document.querySelector('[data-slot="dialog-content"][data-open], [data-slot="sheet-content"][data-open]')) return
+      section.scrollIntoView({ block: "start" })
+    }
+
+    if ("onscrollend" in document) {
+      document.addEventListener("scrollend", snapReels)
+      return () => document.removeEventListener("scrollend", snapReels)
+    }
+
+    let timer: number | undefined
+    const onScroll = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(snapReels, 150)
+    }
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("scroll", onScroll)
+    }
+  }, [desktop])
 
   useEffect(() => {
     if (!marker.current) return
@@ -88,8 +125,9 @@ export function DeferredHomepageVideos({ locale, thumbnails, mobilePreviews }: {
   )
 
   return (
-    <section id="home-reels" ref={marker} data-homepage-section tabIndex={-1} aria-label={reels("title")} className="outline-none">
-      <div className="hidden h-dvh overflow-hidden bg-[radial-gradient(ellipse_at_50%_0%,#38202d_0%,#1d141b_55%,#140f13_100%)] md:block">
+    <section id="home-reels" ref={marker} data-homepage-section tabIndex={-1} aria-labelledby="home-reels-title" className="flex flex-col outline-none md:h-dvh">
+      <HomepageReelsHeader />
+      <div className="hidden min-h-0 flex-1 overflow-hidden bg-[#140f13] md:block">
         {showDesktopViewer ? (
           <Suspense fallback={desktopPreview}>
             <HomepageReelsViewer locale={locale} mode="embedded" loadingFallback={desktopPreview} />

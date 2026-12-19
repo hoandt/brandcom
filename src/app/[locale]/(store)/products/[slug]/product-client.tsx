@@ -21,7 +21,7 @@ import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
 import { isAutomaticShippingBenefit } from "@/lib/voucher/shipping-discount";
 import { hasLiveBundlePrices } from "@/lib/auria-product-offers";
-import { ProductRatingInline, ProductReviews } from "@/components/storefront/product-reviews";
+import { ProductRatingInline } from "@/components/storefront/product-reviews";
 import palette from "@/components/storefront/product-palette.module.css";
 import { useProductActivity, useStorefrontHydration } from "@/components/storefront/product-urgency";
 import {
@@ -52,6 +52,7 @@ type Variant = {
 
 type ProductClientProps = {
   initialVariantId?: string;
+  galleryView: boolean;
   signedIn: boolean;
   quickOrderConfirmationId?: string;
   promotion: ProductPromotion | null;
@@ -99,7 +100,7 @@ function getDesktopSnapshot() {
 }
 
 export function ProductClient({
-  product, details, promotion, currency, ratingSummary, reviewPreview, initialVariantId, signedIn, quickOrderConfirmationId,
+  product, details, promotion, currency, ratingSummary, reviewPreview, initialVariantId, galleryView, signedIn, quickOrderConfirmationId,
 }: ProductClientProps) {
   useEffect(() => { recordProductView(product.id); }, [product.id]);
   const locale = useLocale();
@@ -112,6 +113,7 @@ export function ProductClient({
   const cartDrawerEnabled = activePromotion?.cartDrawer ?? false;
   const hydrated = useStorefrontHydration();
   const isDesktop = useSyncExternalStore(subscribeToDesktop, getDesktopSnapshot, () => false);
+  const inlineVideos = galleryView ? [] : product.videos;
   const activityQuery = useProductActivity(product.slug);
   const activity = hydrated && !activityQuery.isError ? activityQuery.data : undefined;
   const expressShipping = activity ? activity.expressShipping : activePromotion?.expressShipping;
@@ -297,7 +299,7 @@ export function ProductClient({
     const offer = offers.find((variant) => variant.id === variantId);
     if (offer?.imageUrl && (offer.pairCount === null || offer.size)) {
       const index = galleryImages.findIndex((image) => image.url === offer.imageUrl);
-      if (index >= 0) setActiveMediaIdx(product.videos.length + index);
+      if (index >= 0) setActiveMediaIdx(inlineVideos.length + index);
     }
     trackOffer("pdp_bundle_selected", { variant_id: variantId, pairs: offer?.pairCount, value: offer?.price });
   }
@@ -383,8 +385,7 @@ export function ProductClient({
     { key: "highlights", content: details.overview },
     { key: "productDescription", content: details.description },
   ] as const;
-  const hasVideo = product.videos.length > 0;
-  const desktopWithVideo = isDesktop && hasVideo;
+  const desktopWithVideo = isDesktop && inlineVideos.length > 0;
   const playbackSuspended = lightboxOpen || cartSheetOpen || purchaseBenefitsOpen || quickOrderAddressOpen;
 
   function openPhoto(index: number) {
@@ -396,7 +397,8 @@ export function ProductClient({
     <div className={palette.productMedia}>
       <ProductGallery
         images={previews}
-        videos={product.videos}
+        videos={inlineVideos}
+        videoThumbnails={galleryView ? product.videos : undefined}
         reelProduct={product.reelProduct}
         name={product.name}
         isDesktop={isDesktop}
@@ -602,7 +604,7 @@ export function ProductClient({
           <div className={cn("storefront-content", palette.productGrid, palette.productHeroGrid, collagePhotos.length > 0 && palette.productHeroWithPhotos)}>
             <div className={palette.productVideo}>
               <div className="absolute inset-0 flex">
-                <DesktopVideoGallery videos={product.videos} fallbackPoster={previews[0]?.url} playbackSuspended={playbackSuspended} />
+                <DesktopVideoGallery videos={inlineVideos} fallbackPoster={previews[0]?.url} playbackSuspended={playbackSuspended} />
                 {collagePhotos.length > 0 && <DesktopPhotoPreviews photos={collagePhotos} onZoom={openPhoto} />}
               </div>
             </div>
@@ -622,9 +624,6 @@ export function ProductClient({
             <ProductComparisonSection comparison={activePromotion.comparison} />
           </div>
         )}
-        <div className={palette.productReviews}>
-          <ProductReviews productId={product.id} productName={product.name} preview={reviewPreview?.reviewData} />
-        </div>
       </div>
 
       {showMobilePurchase && selectedVariant && !playbackSuspended && (

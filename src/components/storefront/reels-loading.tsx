@@ -48,18 +48,18 @@ export function ReelsViewerSkeleton({ mode = "embedded", exit, posterUrl, playli
           </div>
           {playlist?.items.length ? (
             <ReelPlaylistPreview {...playlist} />
-          ) : <div className="min-h-0 overflow-hidden p-3">
+          ) : <div className={`${styles.playlistViewport} min-h-0 overflow-hidden`}>
             <div className={`${styles.playlistGrid} ${styles.skeletonPulse}`}>
-              {Array.from({ length: 9 }, (_, index) => (
+              {Array.from({ length: 16 }, (_, index) => (
                 <div key={index} className="overflow-hidden rounded-lg border border-border">
-                  <div className="relative aspect-[9/14] bg-neutral-50/[.055]">
+                  <div className={`${styles.playlistCover} relative bg-neutral-50/[.055]`}>
                     <Bone className="absolute top-1.5 right-1.5 h-3 w-6" />
                     <div className="absolute inset-x-2 bottom-2 grid gap-1.5">
                       <Bone className="h-2 w-4/5" />
                       <Bone className={index % 2 ? "h-2 w-1/2" : "h-2 w-3/5"} />
                     </div>
                   </div>
-                  <div className="flex h-7 items-center justify-between px-2">
+                  <div className={`${styles.playlistMetrics} flex items-center justify-between px-2`}>
                     <Bone className="h-2 w-5" />
                     <Bone className="h-2 w-4" />
                   </div>
@@ -72,7 +72,7 @@ export function ReelsViewerSkeleton({ mode = "embedded", exit, posterUrl, playli
           <div className={`${styles.stage} ${styles.skeletonStage}`} data-reels-loading-stage>
             {poster && <Image src={poster} alt="" fill unoptimized loading={playlist ? "lazy" : "eager"} fetchPriority="high" className={styles.video} />}
             <div className={styles.hud}>
-              {exit ? <div data-reels-loading-exit>{exit}</div> : <Bone className={`${styles.skeletonExit} size-11 shrink-0`} />}
+              {exit ? <div data-reels-loading-exit>{exit}</div> : mode !== "embedded" && <Bone className={`${styles.skeletonExit} size-11 shrink-0`} />}
               <Bone className={`${styles.mobileControl} h-10 w-24`} />
               <div className="ml-auto flex gap-1">
                 <Bone className="size-11" />

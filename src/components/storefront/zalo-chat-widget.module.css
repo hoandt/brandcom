@@ -13,8 +13,8 @@
 
 :global([data-storefront-layout]):has(:global([data-storefront-homepage])) > .widget[data-zalo-launcher] {
   top: auto !important;
-  right: var(--homepage-dock-right) !important;
-  bottom: var(--homepage-dock-bottom) !important;
+  right: max(1.25rem, env(safe-area-inset-right)) !important;
+  bottom: max(1.25rem, env(safe-area-inset-bottom)) !important;
 }
 
 @media (width < 64rem) {

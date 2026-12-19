@@ -26,7 +26,7 @@
     "sizeMeasurement": "Số đo theo bảng",
     "sizeGuideFallback": "Thông số kích cỡ tùy từng mẫu. Xem thông tin sản phẩm để kiểm tra trước khi chọn.",
     "packSavingsBadge": "−{percent}%",
-    "packSavingsBasis": "Tiết kiệm {percent}% mỗi cặp so với gói {reference}",
+    "packSavingsBasis": "{count, plural, =1 {Tiết kiệm {price} so với mua lẻ} other {Tiết kiệm {price} so với đơn giá gói # cặp}}",
     "pairVariant": "Chọn phân loại",
     "playlist": "Khám phá video",
     "playlistCount": "{count, number} video",
@@ -522,8 +522,8 @@
   "Homepage": {
     "sections": {
       "navigation": "Các mục trên trang chủ",
-      "previous": "Mục trước: {section}",
-      "next": "Mục tiếp theo: {section}",
+      "nextSection": "Phần tiếp theo",
+      "skipReels": "Xem sản phẩm",
       "hero": "Trang chủ",
       "reels": "Reels",
       "shop": "Mua sắm",
@@ -1143,6 +1143,8 @@
     "reviewCount": "{count, number} đánh giá",
     "loading": "Đang tải đánh giá",
     "viewReviews": "Xem đánh giá sản phẩm",
+    "sortReviews": "Sắp xếp đánh giá",
+    "ratingDetails": "Chi tiết",
     "eyebrow": "Ý kiến khách hàng",
     "title": "Đánh giá sản phẩm",
     "writeReview": "Viết đánh giá",

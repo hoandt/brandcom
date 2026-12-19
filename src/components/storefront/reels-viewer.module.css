@@ -731,9 +731,40 @@
   gap: 0.5rem;
 }
 
+.playlistViewport {
+  padding: 0.75rem;
+}
+
+.playlistCover {
+  aspect-ratio: 9 / 14;
+}
+
+.playlistMetrics {
+  min-height: 1.75rem;
+}
+
 @media (min-width: 360px) {
   .playlistGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container reel-playlist (width >= 350px) {
+  .desktopPlaylist .playlistGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+
+  .desktopPlaylist .playlistViewport {
+    padding: 0.5rem;
+  }
+
+  .desktopPlaylist .playlistCover {
+    aspect-ratio: 1;
+  }
+
+  .desktopPlaylist .playlistMetrics {
+    min-height: 1.375rem;
   }
 }
 

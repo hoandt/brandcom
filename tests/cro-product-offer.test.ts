@@ -116,5 +116,22 @@ test("canonicalizes catalog whitespace/casing edge cases and powers Reels multi-
 
   const twoPairDaA = reelParsed.variants.find((v) => v.id === "r1")!;
   const savings = getReelPackSavings(twoPairDaA, 2, reelParsed.variants);
-  assert.equal(savings?.percent, 21);
+  assert.deepEqual(savings, { percent: 22, amount: 71000, referenceCount: 1 });
+});
+
+test("Reels uses the same matching single-pair price for both bundle discounts", () => {
+  const { variants } = getReelVariantOptions([
+    { id: "m-single", name: "M / 1 cặp", sku: "M1", price: 135000, stock: 10, imageUrl: null },
+    { id: "m-two", name: "M / 2 cặp", sku: "M2", price: 199000, stock: 10, imageUrl: null },
+    { id: "m-three", name: "M / 3 cặp", sku: "M3", price: 259000, stock: 10, imageUrl: null },
+    { id: "s-single", name: "S / 1 cặp", sku: "S1", price: 99000, stock: 10, imageUrl: null },
+  ]);
+  const [single, two, three, otherSize] = variants;
+
+  assert.deepEqual(getReelPackSavings(two, 1, variants), { percent: 26, amount: 71000, referenceCount: 1 });
+  assert.deepEqual(getReelPackSavings(three, 1, variants), { percent: 36, amount: 146000, referenceCount: 1 });
+  assert.deepEqual(getReelPackSavings(three, 1, [{ ...single, stock: 0 }, two, otherSize]), {
+    percent: 13, amount: 39500, referenceCount: 2,
+  });
+  assert.equal(getReelPackSavings(three, 1, [otherSize]), undefined);
 });

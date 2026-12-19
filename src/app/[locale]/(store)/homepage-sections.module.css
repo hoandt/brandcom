@@ -8,7 +8,7 @@
     scroll-snap-type: none;
   }
 
-  /* HomepageSectionNav applies the halfway threshold for Reels. */
+  /* The Reels section applies its own halfway scroll threshold. */
   .page :global(#home-reels) {
     scroll-snap-align: none;
   }
@@ -16,12 +16,6 @@
 
 .page [data-homepage-section] {
   scroll-snap-align: start;
-}
-
-@media (width < 64rem) {
-  .firstScreen :global([data-homepage-retailers]) {
-    padding-bottom: calc(var(--homepage-control-height) + var(--homepage-dock-bottom));
-  }
 }
 
 @media (min-width: 1024px) {

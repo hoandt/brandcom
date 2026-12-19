@@ -21,7 +21,7 @@ export function ReelPlaylistCover({ posterUrl, title, duration, status, eager = 
   const seconds = duration === undefined ? undefined : Math.floor(duration);
 
   return (
-    <span className="relative grid aspect-[9/14] w-full place-items-center overflow-hidden bg-muted">
+    <span className={`${styles.playlistCover} relative grid w-full place-items-center overflow-hidden bg-muted`}>
       {posterUrl ? <Image src={posterUrl} alt="" fill unoptimized loading={eager ? "eager" : "lazy"}
         onLoad={onSettled} onError={onSettled} className="object-cover" />
         : <Film size={20} aria-hidden />}
@@ -43,7 +43,7 @@ export function ReelPlaylistPreview({ items, locale }: { items: ReelThumbnail[];
   const { setViewport, settlePoster, showsPoster } = useReelThumbnailBatches(posters);
 
   return (
-    <div ref={setViewport} className="min-h-0 flex-1 overflow-y-auto p-3" data-reel-preview-list>
+    <div ref={setViewport} className={`${styles.playlistViewport} min-h-0 flex-1 overflow-y-auto`} data-reel-preview-list>
       <ul className={styles.playlistGrid} aria-label={t("playlist")}>
         {items.map((reel, index) => (
           <li key={reel.id} className="min-w-0" data-reel-thumbnail-batch={reelThumbnailBatch(index)}>
@@ -51,7 +51,7 @@ export function ReelPlaylistPreview({ items, locale }: { items: ReelThumbnail[];
               className="block overflow-hidden rounded-lg border border-border focus-visible:outline-2">
               <ReelPlaylistCover posterUrl={showsPoster(index) ? reel.posterUrl : ""} title={reel.shortTitle || reel.title}
                 duration={reel.durationSeconds} eager={desktop} onSettled={() => settlePoster(reel.posterUrl)} />
-              <span aria-hidden className="flex h-7 items-center justify-between px-2">
+              <span aria-hidden className={`${styles.playlistMetrics} flex items-center justify-between px-2`}>
                 <span className="h-2 w-5 rounded-full bg-white/[.13]" />
                 <span className="h-2 w-4 rounded-full bg-white/[.13]" />
               </span>
