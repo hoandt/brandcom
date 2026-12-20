@@ -1346,7 +1346,7 @@
     "freeShippingShort": "Freeship",
     "shippingIneligibleShort": "Chưa freeship",
     "stickySelection": "Đang chọn: <name>{selection}</name>",
-    "stickyQrPrice": "VietQR: {price}",
+    "stickyQrPrice": "Chuyển khoản qua QR: {price}",
     "outOfStock": "Hết hàng",
     "stockNote": "Còn {count, number} bộ",
     "countdownWithDays": "{days} ngày {time}",
