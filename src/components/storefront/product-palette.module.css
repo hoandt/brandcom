@@ -18,6 +18,13 @@
   font-family: var(--font-sans);
 }
 
+.purchaseTheme {
+  --foreground: #1f1f1f;
+  --heading-color: var(--foreground);
+  --muted-foreground: #575757;
+  --pdp-option-tint: color-mix(in srgb, var(--primary) 5%, white);
+}
+
 .purchaseButton {
   background-color: var(--primary);
   box-shadow: none;

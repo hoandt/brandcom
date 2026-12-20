@@ -2,7 +2,7 @@
 
 import { useState, type MouseEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, CheckCircle2, ChevronDown, Pencil, Star, ThumbsUp } from "lucide-react";
+import { CheckCircle2, ChevronDown, Pencil, Star, ThumbsUp } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -316,41 +316,24 @@ export function ProductRatingInline({ productId, sold, initialSummary, preview, 
   const hasReviews = summary.total > 0;
   const loading = !hasReviews && (!hydrated || query.isPending);
   const failed = !hasReviews && hydrated && query.isError;
-  const hasLeadingMeta = hasReviews || loading || failed || displayedSales > 0;
-
   const ratingTenths = Math.round(summary.average * 10);
   const formattedRating = (ratingTenths / 10).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const reviewCount = t("reviewCount", { count: summary.total });
-  const linkClassName = "group inline-flex min-h-6 items-center gap-2 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
-  const countClassName = "underline-offset-2   group-focus-visible:underline";
+  const linkClassName = "inline-flex min-h-6 items-center gap-1 rounded-sm whitespace-nowrap underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
   return (
-    <div className="flex flex-col gap-1.5 text-[0.8125rem] leading-5 text-muted-foreground">
-      {hasLeadingMeta && (
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-          {loading && <span role="status" className="my-1 h-4 w-40 rounded-sm bg-primary/10 motion-safe:animate-pulse"><span className="sr-only">{t("loading")}</span></span>}
-          {hasReviews && (
-            <a href="#reviews" onClick={jumpToReviews} className={linkClassName} aria-label={`${t("starRating", { rating: ratingTenths / 10 })}, ${reviewCount}`}>
-              <span className="font-medium tabular-nums text-foreground">{formattedRating}</span>
-              <RatingStars tenths={ratingTenths} />
-              <span className={countClassName}>{reviewCount}</span>
-            </a>
-          )}
-          {failed && (
-            <a href="#reviews" onClick={jumpToReviews} className={linkClassName}>
-              <span className={countClassName}>{t("viewReviews")}</span>
-            </a>
-          )}
-          {displayedSales > 0 && (
-            <span className={(hasReviews || loading || failed) ? "border-s border-border ps-2.5" : undefined}>
-              {tOffer("soldCount", { count: formatSalesCount(displayedSales, locale) })}
-            </span>
-          )}
-        </div>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 text-muted-foreground">
+      {loading && <span role="status" className="h-3 w-24 rounded-sm bg-primary/10 motion-safe:animate-pulse"><span className="sr-only">{t("loading")}</span></span>}
+      {hasReviews && (
+        <a href="#reviews" onClick={jumpToReviews} className={linkClassName} aria-label={`${t("starRating", { rating: ratingTenths / 10 })}, ${reviewCount}`}>
+          <Star className="size-3 shrink-0 fill-current text-[var(--pdp-rating)]" aria-hidden="true" />
+          <span className="font-semibold text-foreground tabular-nums">{formattedRating}</span>
+          <span>({reviewCount})</span>
+        </a>
       )}
-      <div className="group inline-flex min-h-7 items-center gap-2 rounded-sm text-[0.8125rem] font-medium text-foreground/90 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-      >
-
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" className="size-6 shrink-0">
+      {failed && <a href="#reviews" onClick={jumpToReviews} className={linkClassName}>{t("viewReviews")}</a>}
+      {displayedSales > 0 && <span className="whitespace-nowrap">{tOffer("soldCount", { count: formatSalesCount(displayedSales, locale) })}</span>}
+      <span className="inline-flex min-h-6 items-center gap-1 rounded-full border border-border bg-white px-1.5 font-medium whitespace-nowrap text-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true" className="size-3.5 shrink-0">
           <path
             fill="#009FA0"
             d="M10.4 2.5H23.5v8.8c0 3.75-2.3 6.75-5.75 7.35H.5V12.4C.5 6.95 4.95 2.5 10.4 2.5Z"
@@ -361,14 +344,8 @@ export function ProductRatingInline({ productId, sold, initialSummary, preview, 
           />
           <path fill="#E90D0B" d="M.5 19.85h16.95c-1.05.98-2.45 1.65-4.15 1.65H.5v-1.65Z" />
         </svg>
-        <span className={countClassName}>{tOffer("availableAtWatsons")}</span>
-        <a
-          href="https://www.watsons.vn/vi/all-brands/list/21178/auria"
-          target="_blank"
-          rel="noopener noreferrer"
-        > <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" />
-        </a>
-      </div>
+        {tOffer("availableAtWatsons")}
+      </span>
     </div>
   );
 }

@@ -188,7 +188,7 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
               placeholder="Tìm kiếm..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className={cn("w-full bg-secondary/50 h-9 pl-9 pr-3 text-sm outline-none focus:ring-1 focus:ring-primary border-none", square ? "rounded-none" : "rounded-md")}
+              className={cn("w-full bg-secondary/50 h-9 pl-9 pr-3 text-base outline-none focus:ring-1 focus:ring-primary border-none", square ? "rounded-none" : "rounded-md")}
             />
           </div>
         </div>

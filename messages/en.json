@@ -632,7 +632,6 @@
     "home": "Home",
     "quickOrder": {
       "title": "Quick order",
-      "subtitle": "Home delivery • Easy payment",
       "shippingAddress": "Delivery address",
       "shipping": "Shipping",
       "appliedPromotions": "Applied offers",
@@ -645,6 +644,7 @@
       "verifyToOrder": "Verify with Zalo to place your order",
       "enterAddress": "Enter a delivery address",
       "addAddressToOrder": "Add an address to order",
+      "placeOrder": "Place order",
       "reviewOrder": "Review your order details before placing your order.",
       "chooseAddress": "Choose a delivery address",
       "useSavedAddress": "Use a saved address",
@@ -696,6 +696,7 @@
     "breadcrumbLabel": "Breadcrumb",
     "variantLabel": "Variant",
     "addToBag": "Add to Bag",
+    "buyNow": "Buy now",
     "outOfStock": "Out of Stock",
     "viewBag": "View Bag",
     "availableVouchers": "Available Vouchers",

@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { useTranslations } from "next-intl";
-import { Check, CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Truck } from "lucide-react";
 import { cn, formatPrice } from "@/lib/utils";
 import type { PromotionSettings } from "@/lib/product-promotion";
 import {
@@ -42,7 +42,7 @@ export function OfferPrice({ offer, locale, currency }: {
   return (
     <span className="flex flex-wrap items-baseline gap-x-2.5 text-foreground">
       <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
-        <span className="text-[clamp(1.625rem,4vw,2rem)] font-semibold leading-none tracking-tight tabular-nums">{formatPrice(price, locale, currency)}</span>
+        <span className="text-2xl font-semibold leading-none tracking-tight tabular-nums">{formatPrice(price, locale, currency)}</span>
         {pairCount !== null && <span className="text-xs font-medium text-muted-foreground">/ {t("bundleQuantity", { count: pairCount })}</span>}
       </span>
       {referencePrice !== null && (
@@ -193,21 +193,21 @@ export function BundleSelector({
     const showSideBySide = hasColors && hasSizes && colors.length <= 3 && sizes.length <= 3;
 
     return (
-      <div className="grid gap-3.5">
+      <div className="grid gap-2">
         {(hasColors || hasSizes) && (
           <div
             className={cn(
-              "rounded-2xl border border-black/[0.07] bg-white p-3 shadow-[0_1px_4px_rgba(0,0,0,0.04)] sm:p-3.5",
-              showSideBySide ? "grid grid-cols-2 items-start gap-3 sm:gap-4" : "grid gap-3",
+              "rounded-xl border border-[#eee] bg-white p-3.5",
+              showSideBySide ? "flex items-center justify-evenly gap-2.5 sm:gap-3" : "grid gap-2.5",
             )}
           >
             {hasColors && (
               <fieldset className="min-w-0">
-                <legend className="mb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#5f5a5c]">
+                <legend className="mx-auto mb-1.5 max-w-full text-center text-[11px] font-semibold uppercase tracking-[0.04em] text-[#5f5a5c] wrap-anywhere">
                   {t("colorChoice")}
                   {selected?.color && <span className="font-semibold normal-case tracking-normal text-foreground"> · {selected.color}</span>}
                 </legend>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap justify-center gap-1.5">
                   {colors.map((color) => {
                     const next = pickByColor(color);
                     const isSelected = selected?.color === color;
@@ -220,10 +220,10 @@ export function BundleSelector({
                         disabled={!next}
                         onClick={() => next && onSelect(next.id)}
                         className={cn(
-                          "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[13px] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                          "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1 text-center text-xs wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                           isSelected
-                            ? "border-primary bg-[#fdf6f8] font-semibold text-primary ring-1 ring-inset ring-primary"
-                            : "border-black/[0.09] bg-white font-medium text-[#4a4547] hover:border-primary/45",
+                            ? "border-primary/35 bg-(--pdp-option-tint) font-semibold text-primary"
+                            : "border-[#eee] bg-white font-medium text-[#4a4547] hover:border-primary/45",
                           !next && "cursor-not-allowed opacity-40 line-through",
                         )}
                       >
@@ -242,20 +242,16 @@ export function BundleSelector({
               </fieldset>
             )}
 
+            {hasColors && hasSizes && (
+              <span aria-hidden="true" className={cn("shrink-0 bg-[#eee]", showSideBySide ? "w-px self-stretch" : "h-px")} />
+            )}
             {hasSizes && (
-              <fieldset
-                className={cn(
-                  "min-w-0",
-                  showSideBySide
-                    ? "border-l border-black/[0.07] pl-3 sm:pl-4"
-                    : hasColors && "border-t border-black/[0.07] pt-3",
-                )}
-              >
-                <legend className="mb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#5f5a5c]">
+              <fieldset className="min-w-0">
+                <legend className="mx-auto mb-1.5 max-w-full text-center text-[11px] font-semibold uppercase tracking-[0.04em] text-[#5f5a5c] wrap-anywhere">
                   {t("sizeChoice")}
                   {selected?.size && <span className="font-semibold normal-case tracking-normal text-foreground"> · {selected.size}</span>}
                 </legend>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap justify-center gap-1.5">
                   {sizes.map((size) => {
                     const next = pickBySize(size);
                     const isSelected = selected?.size === size;
@@ -267,10 +263,10 @@ export function BundleSelector({
                         disabled={!next}
                         onClick={() => next && onSelect(next.id)}
                         className={cn(
-                          "inline-flex min-h-9 min-w-11 items-center justify-center rounded-xl border px-3 py-1.5 text-[13px] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                          "inline-flex min-h-8 min-w-11 max-w-full items-center justify-center rounded-lg border px-2.5 py-1 text-center text-xs wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                           isSelected
-                            ? "border-primary bg-[#fdf6f8] font-semibold text-primary ring-1 ring-inset ring-primary"
-                            : "border-black/[0.09] bg-white font-medium text-[#4a4547] hover:border-primary/45",
+                            ? "border-primary/35 bg-(--pdp-option-tint) font-semibold text-primary"
+                            : "border-[#eee] bg-white font-medium text-[#4a4547] hover:border-primary/45",
                           !next && "cursor-not-allowed opacity-40 line-through",
                         )}
                       >
@@ -288,11 +284,11 @@ export function BundleSelector({
           <fieldset role="radiogroup" aria-labelledby={`${groupName}-label`} className="min-w-0">
             <legend
               id={`${groupName}-label`}
-              className="mb-2.5 text-xs font-semibold uppercase tracking-[0.04em] text-[#4a4547]"
+              className="mb-1.5 text-xs font-semibold uppercase tracking-[0.04em] text-[#4a4547]"
             >
               {t("bundleChoice")}
             </legend>
-            <div className={cn("grid items-stretch gap-2 lg:gap-x-3", bundleVariants.length === 1 ? "grid-cols-1" : bundleVariants.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
+            <div className={cn("grid items-stretch gap-2", bundleVariants.length === 1 ? "grid-cols-1" : bundleVariants.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
               {bundleVariants.map((variant) => {
                 const count = variant.pairCount;
                 const isSelected = selectedVariantId === variant.id;
@@ -308,65 +304,56 @@ export function BundleSelector({
                 const perk = perks[variant.id];
 
                 return (
-                  <label key={variant.id} className={cn("relative block min-w-0", isSelected && "z-10")}>
+                  <label key={variant.id} className="@container relative block min-w-0">
                     <input type="radio" name={groupName} value={variant.id} checked={isSelected} disabled={isOutOfStock}
                       onChange={() => onSelect(variant.id)} className="peer sr-only" />
                     <span className={cn(
-                      "relative flex h-full min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 py-2.5 text-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-45 sm:px-3 sm:py-3",
+                      "flex h-full cursor-pointer flex-col gap-1 rounded-xl border px-2 py-2 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-45 sm:px-2.5",
                       isSelected
-                        ? "border-primary bg-[#fdf6f8] ring-1 ring-inset ring-primary shadow-[0_2px_6px_rgba(0,0,0,0.05)]"
-                        : "border-black/[0.07] bg-white shadow-[0_1px_4px_rgba(0,0,0,0.04)] hover:border-primary/40",
+                        ? "border-primary/45 bg-(--pdp-option-tint)"
+                        : "border-[#eee] bg-white hover:border-primary/40",
                     )}>
-                      {isSelected && !isOutOfStock && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute top-2 right-2 grid size-3.5 place-items-center rounded-full bg-primary text-primary-foreground sm:size-4"
-                        >
-                          <Check className="size-2.5" strokeWidth={3} />
+                      <span className="grid min-w-0 items-center gap-x-1 gap-y-0.5 @[9rem]:grid-cols-[minmax(0,1fr)_auto]">
+                        <span className={cn(
+                          "col-start-1 text-xs leading-tight font-semibold text-foreground",
+                          hasBundleBadges && "row-start-2 @[9rem]:row-start-1",
+                        )}>
+                          {t("bundleQuantity", { count })}
                         </span>
-                      )}
-                      {hasBundleBadges && (
-                        <span className={cn("flex min-h-4 w-full shrink-0 items-center justify-center", isSelected && "pr-3")}>
-                          {!isOutOfStock && badge && (
-                            <span
-                              className={cn(
-                                "max-w-full rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-semibold sm:px-2",
-                                isBestValue ? "bg-primary text-primary-foreground" : "bg-[#f1f0f0] text-[#555555]",
-                              )}
-                              title={badge}
-                            >
-                              {badge}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                      <span className="text-sm leading-tight font-medium text-foreground">
-                        {t("bundleQuantity", { count })}
+                        {hasBundleBadges && (
+                          <span className="col-start-1 row-start-1 flex h-4 min-w-0 justify-end @[9rem]:col-start-2">
+                            {!isOutOfStock && badge && (
+                              <span title={badge} className={cn(
+                                "max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] leading-3 font-semibold",
+                                isBestValue ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
+                              )}>
+                                {badge}
+                              </span>
+                            )}
+                          </span>
+                        )}
                       </span>
                       <span className={cn(
-                        "max-w-full text-[clamp(0.875rem,3.8vw,1.125rem)] leading-tight font-bold tracking-tight tabular-nums",
+                        "text-sm leading-tight font-bold tracking-tight tabular-nums wrap-anywhere",
                         isSelected ? "text-primary" : "text-foreground",
                       )}>
                         {formatPrice(variant.price, locale, currency)}
                       </span>
-                      <span className="min-h-3.5 text-[11px] leading-tight text-muted-foreground tabular-nums">
-                        {count > 1 ? t("pricePerPair", { price: unitPrice }) : null}
-                      </span>
+                      {count > 1 && (
+                        <span className="text-[11px] leading-tight text-muted-foreground tabular-nums">{t("pricePerPair", { price: unitPrice })}</span>
+                      )}
                       {!isOutOfStock && showShippingOnCards && !showFreeShipping && (
                         <span className="sr-only">{t("shippingIneligibleShort")}</span>
                       )}
                       {(isOutOfStock || showFreeShipping || perk) && (
-                        <span className="mt-auto grid w-full gap-0.5 pt-1 text-[11px] leading-tight text-muted-foreground sm:flex sm:flex-wrap sm:justify-center sm:gap-x-2">
+                        <span className="grid gap-0.5 text-[11px] leading-tight text-muted-foreground sm:flex sm:flex-wrap sm:gap-x-2">
                           {isOutOfStock ? (
                             <span className="text-muted-foreground">{t("outOfStock")}</span>
                           ) : (
                             <>
                               {showFreeShipping && (
-                                <span className={cn(
-                                  "inline-flex items-center justify-center gap-1 whitespace-nowrap",
-                                  isSelected ? "font-medium text-primary/90" : "text-muted-foreground",
-                                )}>
-                                  <Check className={cn("size-3 shrink-0", isSelected ? "text-primary" : "text-muted-foreground")} strokeWidth={1.8} aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1">
+                                  <Truck className="size-3 shrink-0" strokeWidth={1.8} aria-hidden="true" />
                                   <span aria-hidden="true">{t("freeShippingShort")}</span>
                                   <span className="sr-only">{t("shippingEligibleShort")}</span>
                                 </span>
@@ -407,8 +394,8 @@ export function BundleSelector({
               className={cn(
                 "flex min-h-10 min-w-11 items-center justify-center rounded-xl border px-3.5 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                 isSelected
-                  ? "border-primary bg-white font-semibold text-primary ring-1 ring-inset ring-primary shadow-[0_3px_10px_-3px_rgba(102,29,49,0.22)]"
-                  : "border-border/75 bg-white/65 font-medium text-foreground/75 hover:border-primary/45 hover:bg-white",
+                  ? "border-primary/35 bg-(--pdp-option-tint) font-semibold text-primary"
+                  : "border-[#eee] bg-white font-medium text-foreground/75 hover:border-primary/45",
                 isOutOfStock && "cursor-not-allowed opacity-40",
               )}
             >

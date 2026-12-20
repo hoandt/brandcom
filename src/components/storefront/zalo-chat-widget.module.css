@@ -18,7 +18,7 @@
 }
 
 @media (width < 64rem) {
-  :global([data-storefront-layout]):has(:global([data-pdp-delivery-estimate])) > .widget[data-zalo-launcher] {
+  :global([data-storefront-layout]):has(:global([data-pdp-delivery-estimate]), :global([data-pdp-mobile-purchase])) > .widget[data-zalo-launcher] {
     /* The SDK sets the launcher position inline. */
     top: auto !important;
     right: max(12px, env(safe-area-inset-right)) !important;

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ComponentProps, type FormEvent, type ReactNode, type Ref } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Check, ChevronRight, Gift, LoaderCircle, MapPin, Minus, Plus, QrCode, Truck, Zap } from "lucide-react";
+import { ArrowRight, Banknote, Check, ChevronRight, Gift, LoaderCircle, MapPin, Minus, Package, Pencil, Plus, QrCode, Truck, Zap } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -62,6 +62,7 @@ type OrderRequest = { payload: Record<string, unknown>; selection: QuickOrderSel
 type OrderVerification = { id: string; phone: string; orderKey: string };
 
 type Props = {
+  ref: Ref<HTMLElement>;
   item: CartItem;
   productSlug: string;
   stock: number;
@@ -88,52 +89,25 @@ function orderDestination(locale: string, order: PlacedOrder, paymentMethod?: Qu
     : `/${locale}/account/orders/${encodeURIComponent(order.orderId)}`;
 }
 
-const quickCard = "overflow-hidden rounded-[12px] border border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)]";
-const quickSectionHeading = "m-0 font-sans text-[11px] leading-snug font-bold uppercase tracking-[0.04em] text-foreground";
-const quickLogoTile = "grid h-8 w-11 shrink-0 place-items-center overflow-hidden rounded-[7px] border border-black/[0.06] bg-white px-1";
-const quickIconTile = "grid h-8 w-11 shrink-0 place-items-center rounded-[7px] border border-black/[0.06] bg-[#faf8f6] text-foreground";
-const quickQuantityButton = "grid size-6 shrink-0 place-items-center rounded-full text-foreground/80 transition-colors hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:opacity-35";
-
-function QuickOrderItemPrice({ amount, locale, currency }: { amount: number; locale: string; currency: string }) {
-  const resolvedCurrency = currency === "VND" || currency === "USD" || currency === "THB"
-    ? currency
-    : locale === "vi" ? "VND" : locale === "th" ? "THB" : "USD";
-  const parts = new Intl.NumberFormat(locale === "vi" ? "vi-VN" : locale === "th" ? "th-TH" : "en-US", {
-    style: "currency",
-    currency: resolvedCurrency,
-  }).formatToParts(amount);
-
-  return (
-    <span className="inline-flex items-baseline text-[16px] leading-none font-bold tracking-tight text-primary tabular-nums">
-      {parts.map((part, index) =>
-        part.type === "currency" ? (
-          <span
-            key={index}
-            className={cn("text-[11px] font-medium text-muted-foreground", index === 0 ? "mr-0.5" : "ml-0.5")}
-          >
-            {part.value}
-          </span>
-        ) : part.type === "literal" && !part.value.trim() ? null : (
-          <span key={index}>{part.value}</span>
-        ),
-      )}
-    </span>
-  );
-}
+const quickOption = "flex w-full min-w-0 items-center gap-2 rounded-lg border border-transparent px-2 py-2.5 text-left transition-colors";
+const quickSelectedOption = "border-primary/25 bg-(--pdp-option-tint)";
+const quickSectionHeading = "m-0 font-sans text-sm leading-tight font-semibold text-foreground";
+const quickIconTile = "grid h-6 w-8 shrink-0 place-items-center text-foreground sm:w-9";
+const quickQuantityButton = "grid size-7 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-40 sm:size-8";
 
 function renderQuickCarrierLogo(carrierId: string, isInstant: boolean) {
   const normalized = carrierId.trim().toLowerCase();
   if (normalized === GRAB_CARRIER) {
     return (
-      <span className={quickLogoTile} aria-hidden="true">
-        <Image src="/grab-logo.webp" alt="" width={256} height={256} unoptimized className="h-6 w-full object-contain" />
+      <span className={quickIconTile} aria-hidden="true">
+        <Image src="/grab-logo.webp" alt="" width={256} height={256} unoptimized className="h-5 w-full object-contain" />
       </span>
     );
   }
   if (normalized === "spx" || normalized.includes("spx")) {
     return (
-      <span className={quickLogoTile} aria-hidden="true">
-        <Image src="/spx-express-logo.svg" alt="" width={75} height={30} unoptimized className="h-3.5 w-full object-contain" />
+      <span className={quickIconTile} aria-hidden="true">
+        <Image src="/spx-express-logo.svg" alt="" width={75} height={30} unoptimized className="h-3 w-full object-contain" />
       </span>
     );
   }
@@ -146,7 +120,7 @@ function renderQuickCarrierLogo(carrierId: string, isInstant: boolean) {
 }
 
 export function QuickOrderForm({
-  item, productSlug, stock, currency, signedIn, confirmationId, cartAction, offerDetails, deliveryDetails, addressOpen, onAddressOpenChange,
+  ref, item, productSlug, stock, currency, signedIn, confirmationId, cartAction, offerDetails, deliveryDetails, addressOpen, onAddressOpenChange,
 }: Props) {
   const t = useTranslations("Product.quickOrder");
   const checkout = useTranslations("Checkout");
@@ -516,6 +490,8 @@ export function QuickOrderForm({
 
   const showQuickOrder = stock > 0 || addressOpen || orderVerification || order.data || order.isPending || order.isError;
   const needsAddress = stock > 0 && !location && !isLoadingSavedAddress && !addressLoadError;
+  const isOrderBusy = isSubmittingOrder || Boolean(orderVerification);
+  const showPriceBreakdown = total !== undefined || discount > 0;
   const orderHref = order.data && orderDestination(locale, order.data, order.variables?.selection.paymentMethod);
   const payments: { value: QuickOrderPayment; label: string; subtitle?: string; savings: number }[] = [
     { value: "Cash on Delivery", label: checkout("cod"), subtitle: checkout("codDescription"), savings: codSavings },
@@ -524,25 +500,24 @@ export function QuickOrderForm({
 
   const quickOrderCard = showQuickOrder && (
     <section
+      ref={ref}
       id="quick-order"
       tabIndex={-1}
       aria-labelledby="quick-order-heading"
       aria-busy={isSubmittingOrder}
       inert={isSubmittingOrder || undefined}
-      className="grid min-w-0 scroll-mt-24 gap-3.5 rounded-[16px] border border-[#e6e1dc] bg-[#f4f1ee] p-3.5 sm:p-4"
+      className="grid min-w-0 scroll-mt-3 gap-3 rounded-xl border border-[#e8e8e8] bg-white p-4 lg:scroll-mt-24"
     >
-      <header className="flex items-center gap-2.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-[9px] border border-black/[0.06] bg-white text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]" aria-hidden="true">
-          <Zap className="size-4" strokeWidth={1.8} />
-        </span>
-        <div className="min-w-0">
-          <h2 id="quick-order-heading" className="m-0 font-sans text-base leading-tight font-semibold tracking-tight text-muted-foreground">{t("title")}</h2>
-          <p className="m-0 mt-0.5 text-xs leading-snug text-muted-foreground/85">{t("subtitle")}</p>
-        </div>
+      <header className="flex min-w-0 items-center gap-2 border-b border-border pb-2.5 text-primary">
+        <svg viewBox="0 0 32 32" fill="none" className="size-5 shrink-0" aria-hidden="true">
+          <path d="M8 10h16a2 2 0 0 1 2 1.7l2.1 14a2 2 0 0 1-2 2.3H5.9a2 2 0 0 1-2-2.3l2.1-14A2 2 0 0 1 8 10Z" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M11 12V8a5 5 0 0 1 10 0v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="m17.5 13.5-5.5 6h3.5l-.5 5.5 5.5-6.5H17l.5-5Z" fill="currentColor" />
+        </svg>
+        <h2 id="quick-order-heading" className="m-0 min-w-0 font-sans text-base leading-tight font-bold tracking-tight text-primary">{t("title")}</h2>
       </header>
-      <div className="grid min-w-0 gap-3">
       {order.data && orderHref ? (
-        <div className={cn(quickCard, "grid gap-3 p-3")}>
+        <div className="grid gap-3">
           <div role="status" className="flex items-start gap-2 text-sm">
             <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
             <div className="min-w-0">
@@ -555,56 +530,8 @@ export function QuickOrderForm({
           </Button>
         </div>
       ) : (
-        <form className="grid min-w-0 gap-2.5" onSubmit={submit}>
-          <fieldset disabled={isSubmittingOrder || Boolean(orderVerification)} className="grid min-w-0 gap-2.5">
-            {/* Compact Product Review Row */}
-            <div className={cn(quickCard, "flex items-center gap-2.5 px-3 py-2.5 sm:gap-3")}>
-              {item.image && (
-                <Image src={item.image} alt="" width={52} height={52} unoptimized className="size-12 shrink-0 rounded-[9px] border border-[#eae7e5] bg-white object-cover" />
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="m-0 line-clamp-2 text-[14px] leading-snug font-bold text-foreground break-words">
-                  {item.productName || item.variantName}
-                </p>
-                {(item.variantName || item.sku) && (
-                  <p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs leading-snug text-muted-foreground">
-                    {item.variantName && <span>{item.variantName}</span>}
-                    {item.variantName && item.sku && <span aria-hidden="true">·</span>}
-                    {item.sku && <span className="font-mono text-[11px] tracking-tight">SKU {item.sku}</span>}
-                  </p>
-                )}
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <QuickOrderItemPrice amount={subtotal} locale={locale} currency={currency} />
-                  {quantity > 1 && (
-                    <span className="text-[11px] tabular-nums text-muted-foreground">
-                      {quantity} × {price(item.price)}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div role="group" aria-label={t("quantity")} className="inline-flex shrink-0 items-center rounded-full border border-[#d6d2d0] bg-white px-0.5 py-0.5">
-                <button
-                  type="button"
-                  disabled={quantity <= 1}
-                  aria-label={t("decreaseQuantity")}
-                  onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: quantity - 1 })}
-                  className={quickQuantityButton}
-                >
-                  <Minus className="size-3" aria-hidden="true" />
-                </button>
-                <output className="min-w-6 text-center text-xs font-bold tabular-nums text-foreground">{quantity}</output>
-                <button
-                  type="button"
-                  disabled={quantity >= stock}
-                  aria-label={t("increaseQuantity")}
-                  onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: quantity + 1 })}
-                  className={quickQuantityButton}
-                >
-                  <Plus className="size-3" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
+        <form className="grid min-w-0 gap-3" onSubmit={submit}>
+          <fieldset disabled={isOrderBusy} className="grid min-w-0 gap-3">
             {(appliedPromoChips.length > 0 || (availableBogoOffer && stock >= 2)) && (
               <div
                 aria-label={t("appliedPromotions")}
@@ -634,70 +561,67 @@ export function QuickOrderForm({
 
             {/* Shipping Address */}
             <div role="group" aria-labelledby="quick-order-address-heading" className="min-w-0">
-              <div className="flex items-baseline justify-between gap-2 pb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-1">
                 <h3 id="quick-order-address-heading" className={quickSectionHeading}>{t("shippingAddress")}</h3>
                 {address && !isLoadingSavedAddress && !addressLoadError && (
                   <button
                     type="button"
+                    aria-haspopup="dialog"
                     onClick={() => onAddressOpenChange(true)}
-                    className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+                    className="inline-flex min-h-6 items-center gap-1 rounded-sm text-xs font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                   >
+                    <Pencil className="size-3" aria-hidden="true" />
                     {t("changeAddress")}
                   </button>
                 )}
               </div>
-              <div className={cn("overflow-hidden rounded-[10px] shadow-[0_1px_3px_rgba(0,0,0,0.04)]", needsAddress ? "border border-dashed border-[#c9c2bc] bg-white" : "border border-black/[0.07] bg-white")}>
-                {isLoadingSavedAddress ? (
-                  <div role="status" className="grid min-h-14 content-center gap-2 p-2.5 motion-safe:animate-pulse">
-                    <span className="sr-only">{t("loadingAddresses")}</span>
-                    <span aria-hidden="true" className="h-2.5 w-1/3 rounded-sm bg-muted" />
-                    <span aria-hidden="true" className="h-2.5 w-2/3 rounded-sm bg-muted" />
-                  </div>
-                ) : addressLoadError ? (
-                  <p role="alert" className="m-0 p-2.5 text-xs text-destructive">
-                    {t("addressesError")}{" "}
-                    <button type="button" className="font-medium underline" onClick={() => void addresses.refetch()}>{checkout("retryBundlePrices")}</button>
-                  </p>
-                ) : (
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    onClick={() => onAddressOpenChange(true)}
-                    className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition-colors hover:bg-[#f7f6f6] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-                  >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-[8px] border border-[#eae7e5] bg-white text-primary" aria-hidden="true">
-                      <MapPin className="size-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      {address ? (
-                        <>
-                          <span className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] leading-snug">
-                            <span className="min-w-0 font-bold capitalize text-foreground break-words">{address.name}</span>
-                            <span className="whitespace-nowrap font-normal text-foreground/85 tabular-nums">{address.phone}</span>
-                          </span>
-                          <span className="mt-0.5 block text-xs leading-snug break-words text-foreground/75">{addressLine}</span>
-                          {!location && <span className="block text-[11px] text-destructive">{t("completeAddress")}</span>}
-                        </>
-                      ) : (
-                        <span className="text-[13px] font-semibold text-primary">
-                          {t(editDeliveryDraft ? "enterAddress" : "chooseAddress")}
+              {isLoadingSavedAddress ? (
+                <div role="status" className="grid min-h-9 content-center gap-1.5 motion-safe:animate-pulse">
+                  <span className="sr-only">{t("loadingAddresses")}</span>
+                  <span aria-hidden="true" className="h-2.5 w-1/3 rounded-sm bg-muted" />
+                  <span aria-hidden="true" className="h-2.5 w-2/3 rounded-sm bg-muted" />
+                </div>
+              ) : addressLoadError ? (
+                <p role="alert" className="m-0 py-1.5 text-xs text-destructive">
+                  {t("addressesError")}{" "}
+                  <button type="button" className="font-medium underline" onClick={() => void addresses.refetch()}>{checkout("retryBundlePrices")}</button>
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => onAddressOpenChange(true)}
+                  className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md py-1 text-left transition-colors hover:bg-(--pdp-option-tint) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <MapPin className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    {address ? (
+                      <>
+                        <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-tight">
+                          <span className="min-w-0 truncate font-semibold capitalize text-foreground" title={address.name}>{address.name}</span>
+                          {address.name && address.phone && <span className="text-muted-foreground" aria-hidden="true">·</span>}
+                          <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">{address.phone}</span>
                         </span>
-                      )}
-                    </span>
-                    <ChevronRight className={cn("size-4 shrink-0", needsAddress ? "text-primary" : "text-foreground/70")} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
+                        <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground" title={addressLine}>{addressLine}</span>
+                        {!location && <span className="block text-[11px] text-destructive">{t("completeAddress")}</span>}
+                      </>
+                    ) : (
+                      <span className="text-xs font-semibold text-primary">{t(editDeliveryDraft ? "enterAddress" : "chooseAddress")}</span>
+                    )}
+                  </span>
+                  <ChevronRight className={cn("size-3.5 shrink-0", needsAddress ? "text-primary" : "text-muted-foreground")} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             {/* Shipping Carrier — always shows all available providers */}
             <div className="min-w-0 empty:hidden">
-              <div className="pb-1.5">
+              <div className="pb-1">
                 <h3 className={quickSectionHeading}>{t("shipping")}</h3>
               </div>
-              <div className="space-y-2">
+              <div className="space-y-1">
                 {carriers.isLoading ? (
-                  <div className="h-14 rounded-[10px] bg-muted/70 motion-safe:animate-pulse" />
+                  <div className="h-12 rounded-lg bg-muted/70 motion-safe:animate-pulse" />
                 ) : carriers.isError ? (
                   <p role="status" className="m-0 rounded-[9px] bg-destructive/5 p-2.5 text-xs text-destructive">
                     {checkout("shippingCarriersError")}{" "}
@@ -713,6 +637,7 @@ export function QuickOrderForm({
                     const estimate = option.estimatedDelivery === "1-3 business days"
                       ? checkout("shippingStandardEstimate")
                       : option.estimatedDelivery;
+                    const optionDetails = [service, estimate, option.operatingHoursLabel].filter(Boolean).join(" · ");
                     const optionBaseFee = isInstantOption
                       ? (canShip ? (instantQuote.data?.cheapestFee ?? option.quickOrderFee) : option.quickOrderFee)
                       : option.quickOrderFee;
@@ -740,10 +665,9 @@ export function QuickOrderForm({
                           }
                         }}
                         className={cn(
-                          "flex w-full items-center gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                          isSelected
-                            ? "border-primary bg-[#fdf6f8] ring-1 ring-inset ring-primary/30 shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
-                            : "border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:border-foreground/25",
+                          quickOption,
+                          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                          isSelected ? quickSelectedOption : "hover:bg-muted/55",
                         )}
                       >
                         {canShip && (
@@ -760,16 +684,14 @@ export function QuickOrderForm({
                         {renderQuickCarrierLogo(option.id, isInstantOption)}
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                            <span className="text-[13px] font-bold text-foreground">{option.name}</span>
+                            <span className="text-[13px] leading-tight font-semibold text-foreground wrap-anywhere">{option.name}</span>
                             {option.id === GRAB_CARRIER && (
                               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] leading-tight font-semibold text-primary">
                                 {checkout("shippingRecommended")}
                               </span>
                             )}
                           </span>
-                          <span className="mt-0.5 block text-[11px] leading-snug text-foreground/75">
-                            {[service, estimate, option.operatingHoursLabel].filter(Boolean).join(" · ")}
-                          </span>
+                          <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground" title={optionDetails}>{optionDetails}</span>
                         </span>
                         <span className="shrink-0 text-right text-[13px] font-bold whitespace-nowrap tabular-nums">
                           {showInstantPendingAddress ? (
@@ -777,14 +699,14 @@ export function QuickOrderForm({
                           ) : showInstantLoading ? (
                             <span className="inline-block h-4 w-14 rounded bg-muted align-middle motion-safe:animate-pulse" aria-hidden="true" />
                           ) : optionEffectiveFee === 0 ? (
-                            <span className="inline-flex items-baseline gap-1.5">
+                            <span className="inline-flex items-baseline gap-x-1.5 max-[360px]:flex-col max-[360px]:items-end">
                               {optionBaseFee > 0 && (
                                 <del className="text-[11px] font-normal text-muted-foreground">{price(optionBaseFee)}</del>
                               )}
                               <span className="text-primary">{checkout("free")}</span>
                             </span>
                           ) : optionAutoShipping.discount > 0 ? (
-                            <span className="inline-flex items-baseline gap-1.5">
+                            <span className="inline-flex items-baseline gap-x-1.5 max-[360px]:flex-col max-[360px]:items-end">
                               <del className="text-[11px] font-normal text-muted-foreground">{price(optionBaseFee)}</del>
                               <span className="text-primary">{price(optionEffectiveFee)}</span>
                             </span>
@@ -802,8 +724,8 @@ export function QuickOrderForm({
             {/* Payment Method — shown once a delivery address is entered */}
             {canShip && (
               <fieldset className="min-w-0">
-                <legend className={cn(quickSectionHeading, "pb-1.5")}>{checkout("paymentMethod")}</legend>
-                <div className="space-y-2">
+                <legend className={cn(quickSectionHeading, "pb-1")}>{checkout("paymentMethod")}</legend>
+                <div className="space-y-1">
                   {payments.map(({ value, label, subtitle, savings }) => {
                     const isSelected = payment === value;
                     return (
@@ -811,10 +733,9 @@ export function QuickOrderForm({
                         key={value}
                         data-pdp-vietqr={value === "VNPAY" ? "" : undefined}
                         className={cn(
-                          "relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
-                          isSelected
-                            ? "border-primary bg-[#fdf6f8] ring-1 ring-inset ring-primary/30 shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
-                            : "border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:border-foreground/25",
+                          quickOption,
+                          "relative cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+                          isSelected ? quickSelectedOption : "hover:bg-muted/55",
                         )}
                       >
                         <input
@@ -840,7 +761,7 @@ export function QuickOrderForm({
                           {value === "VNPAY" ? <QrCode className="size-4" /> : <Banknote className="size-4" />}
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-[13px] leading-snug font-bold text-foreground">
+                          <span className="block text-sm leading-snug font-semibold text-foreground wrap-anywhere">
                             {label}
                           </span>
                           {savings > 0 ? (
@@ -848,13 +769,13 @@ export function QuickOrderForm({
                               {checkout("paymentOptionSavings", { amount: price(savings) })}
                             </span>
                           ) : subtitle ? (
-                            <span className="mt-0.5 block text-[11px] leading-snug text-foreground/75">{subtitle}</span>
+                            <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{subtitle}</span>
                           ) : null}
                         </span>
                         {value === "VNPAY" && (
-                          <span className="flex shrink-0 items-center gap-1.5">
-                            <Image src="/vietqr-logo.png" alt="VietQR" width={52} height={18} unoptimized className="h-3.5 w-auto object-contain" />
-                            <Image src="/napas-logo.webp" alt="NAPAS" width={56} height={15} unoptimized className="h-3 w-auto object-contain opacity-85" />
+                          <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-[360px]:max-w-11">
+                            <Image src="/vietqr-logo.png" alt="VietQR" width={52} height={18} unoptimized className="h-3 w-auto object-contain sm:h-3.5" />
+                            <Image src="/napas-logo.webp" alt="NAPAS" width={56} height={15} unoptimized className="h-2.5 w-auto object-contain sm:h-3" />
                           </span>
                         )}
                       </label>
@@ -873,22 +794,21 @@ export function QuickOrderForm({
             </p>
           )}
 
-          {/* Compact Summary & CTA */}
-          <div className="grid gap-2.5 border-t border-black/[0.08] pt-3">
-            <dl className="m-0 grid gap-2 text-[13px] tabular-nums" aria-live="polite">
-              {(total !== undefined || discount > 0) && (
+          <div className="grid gap-2.5 border-t border-border pt-2.5">
+            <dl className="m-0 grid gap-2 text-sm tabular-nums" aria-live="polite">
+              {showPriceBreakdown && (
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-foreground/85">{total === undefined ? checkout("itemsTotal") : t("estimatedSubtotal")}</dt>
-                  <dd className="m-0 shrink-0 font-bold text-foreground">{price(subtotal)}</dd>
+                  <dt className="text-muted-foreground">{total === undefined ? checkout("itemsTotal") : t("estimatedSubtotal")}</dt>
+                  <dd className="m-0 shrink-0 font-semibold text-foreground">{price(subtotal)}</dd>
                 </div>
               )}
               {shippingFee !== undefined && total !== undefined && (
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-foreground/85">
+                  <dt className="text-muted-foreground">
                     {checkout("deliveryCharge")}
                     {carrier ? ` (${carrier.name})` : ""}
                   </dt>
-                  <dd className="m-0 shrink-0 font-bold">
+                  <dd className="m-0 shrink-0 font-semibold">
                     {shippingFee === 0 ? (
                       <span className="inline-flex items-baseline gap-1.5">
                         {baseShippingFee !== undefined && baseShippingFee > 0 && (
@@ -909,19 +829,22 @@ export function QuickOrderForm({
               )}
               {bogo > 0 && (
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-foreground/85">{getBogoReward(appliedBogo?.benefit) ? deals("rewardDiscount") : deals("bogo")}</dt>
+                  <dt className="text-muted-foreground">{getBogoReward(appliedBogo?.benefit) ? deals("rewardDiscount") : deals("bogo")}</dt>
                   <dd className="m-0 shrink-0 font-bold text-primary">−{price(bogo)}</dd>
                 </div>
               )}
               {(isCod ? codSavings : qrSavings) > 0 && (
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-foreground/85">{checkout(isCod ? "codDiscount" : "vietQrDiscount")}</dt>
+                  <dt className="text-muted-foreground">{checkout(isCod ? "codDiscount" : "vietQrDiscount")}</dt>
                   <dd className="m-0 shrink-0 font-bold text-primary">−{price(isCod ? codSavings : qrSavings)}</dd>
                 </div>
               )}
-              <div className="mt-1 flex items-baseline justify-between gap-2 rounded-[10px] border border-black/[0.06] bg-white px-3 py-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
-                <dt className="text-sm font-medium text-foreground/85">{total === undefined ? t("estimatedSubtotal") : checkout("grandTotal")}</dt>
-                <dd className="m-0 shrink-0 whitespace-nowrap text-[22px] leading-tight font-bold tracking-tight text-foreground tabular-nums">{price(total ?? estimatedSubtotal)}</dd>
+              <div className={cn(
+                "flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1",
+                showPriceBreakdown && "mt-0.5 border-t border-border pt-2.5",
+              )}>
+                <dt className="text-[15px] font-bold text-foreground">{total === undefined ? t("estimatedSubtotal") : checkout("grandTotal")}</dt>
+                <dd className="m-0 text-2xl leading-tight font-bold tracking-tight text-primary tabular-nums sm:text-[28px]">{price(total ?? estimatedSubtotal)}</dd>
               </div>
             </dl>
             {!canShip && <p className="m-0 text-xs text-muted-foreground">{t("shippingByAddress")}</p>}
@@ -932,17 +855,14 @@ export function QuickOrderForm({
               onClick={needsAddress ? () => onAddressOpenChange(true) : undefined}
               disabled={isSubmittingOrder || Boolean(orderVerification) || (!needsAddress && (!canSubmit || !payload))}
               aria-haspopup={needsAddress || !authenticated ? "dialog" : undefined}
-              className="h-auto min-h-11 w-full gap-2 rounded-[10px] px-3 py-2 text-center text-sm font-bold tracking-normal shadow-none hover:shadow-none sm:text-[15px]"
+              className="h-auto min-h-12 w-full gap-2.5 rounded-xl px-4 py-3 text-center text-base leading-snug font-bold tracking-normal shadow-none hover:shadow-none"
             >
-              {needsAddress ? t("addAddressToOrder") : checkout("placeOrder")}
+              {needsAddress ? t("addAddressToOrder") : t("placeOrder")}
+              <ArrowRight className="size-[18px] shrink-0" aria-hidden="true" />
             </Button>
           </div>
         </form>
       )}
-
-      {cartAction}
-      {offerDetails}
-      </div>
 
       {orderVerification && (
         <ZaloLoginDialog
@@ -958,6 +878,7 @@ export function QuickOrderForm({
         <AddressBookModal
           isOpen
           showMap
+          enableAddressAutocomplete={false}
           onOpenChange={onAddressOpenChange}
           draft={{ value: deliveryDraft, onConfirm: (address) => {
             saveQuickOrderAddress(address);
@@ -969,6 +890,7 @@ export function QuickOrderForm({
         <AddressBookModal
           isOpen
           showMap
+          enableAddressAutocomplete={false}
           onOpenChange={onAddressOpenChange}
           selectedAddressId={savedAddress?.id}
           onSelectAddress={(selected) => setAddressId(selected.id)}
@@ -979,6 +901,37 @@ export function QuickOrderForm({
 
   return (
     <>
+      {stock > 0 && !order.data && (
+        <div role="group" aria-label={t("quantity")} className="flex items-center justify-between gap-2.5">
+          <span aria-hidden="true" className="inline-flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+              <Package className="size-4" strokeWidth={1.8} />
+            </span>
+            {t("quantity")}
+          </span>
+          <div className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-(--pdp-option-tint) p-0.5">
+            <button
+              type="button"
+              disabled={isOrderBusy || quantity <= 1}
+              aria-label={t("decreaseQuantity")}
+              onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: quantity - 1 })}
+              className={cn(quickQuantityButton, "bg-primary/10 text-primary enabled:hover:bg-primary/20")}
+            >
+              <Minus className="size-3.5" aria-hidden="true" />
+            </button>
+            <output className="min-w-5 text-center text-sm font-semibold tabular-nums text-foreground">{quantity}</output>
+            <button
+              type="button"
+              disabled={isOrderBusy || quantity >= stock}
+              aria-label={t("increaseQuantity")}
+              onClick={() => setQuantityChoice({ variantId: item.variantId, quantity: quantity + 1 })}
+              className={cn(quickQuantityButton, "bg-primary text-primary-foreground enabled:hover:bg-primary-hover")}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
       {quickOrderCard && (
         <div className="relative isolate min-w-0">
           {quickOrderCard}
@@ -986,7 +939,7 @@ export function QuickOrderForm({
             role="status"
             aria-atomic="true"
             className={cn(
-              "absolute inset-0 z-10 grid place-items-center rounded-[14px] bg-background/65 px-3 motion-safe:transition-opacity motion-safe:duration-200",
+              "absolute inset-0 z-10 grid place-items-center rounded-xl bg-white/70 px-3 motion-safe:transition-opacity motion-safe:duration-200",
               isSubmittingOrder ? "opacity-100" : "pointer-events-none opacity-0",
             )}
           >
@@ -999,7 +952,11 @@ export function QuickOrderForm({
           </div>
         </div>
       )}
-      {!showQuickOrder && <>{cartAction}{offerDetails}<ProductDeliveryDetails {...deliveryDetails} /></>}
+      <div inert={isSubmittingOrder || undefined} className="grid min-w-0 gap-3">
+        {cartAction}
+        {offerDetails}
+        {!showQuickOrder && <ProductDeliveryDetails {...deliveryDetails} />}
+      </div>
       <ProductPurchaseAssurances {...deliveryDetails} />
     </>
   );

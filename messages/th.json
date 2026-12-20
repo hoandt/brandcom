@@ -632,7 +632,6 @@
     "home": "หน้าหลัก",
     "quickOrder": {
       "title": "สั่งซื้อด่วน",
-      "subtitle": "จัดส่งถึงบ้าน • ชำระเงินสะดวก",
       "shippingAddress": "ที่อยู่จัดส่ง",
       "shipping": "การจัดส่ง",
       "appliedPromotions": "โปรโมชันที่ใช้ได้",
@@ -645,6 +644,7 @@
       "verifyToOrder": "ยืนยันผ่าน Zalo เพื่อสั่งซื้อ",
       "enterAddress": "กรอกที่อยู่จัดส่ง",
       "addAddressToOrder": "กรอกที่อยู่เพื่อสั่งซื้อ",
+      "placeOrder": "สั่งซื้อเลย",
       "reviewOrder": "โปรดตรวจสอบรายละเอียดก่อนสั่งซื้อ",
       "chooseAddress": "เลือกที่อยู่จัดส่ง",
       "useSavedAddress": "ใช้ที่อยู่ที่บันทึกไว้",
@@ -696,6 +696,7 @@
     "breadcrumbLabel": "เส้นทางนำทาง",
     "variantLabel": "Variant",
     "addToBag": "Add to Bag",
+    "buyNow": "ซื้อเลย",
     "outOfStock": "Out of Stock",
     "viewBag": "View Bag",
     "availableVouchers": "คูปองที่ใช้ได้",

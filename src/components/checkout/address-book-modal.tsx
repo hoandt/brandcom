@@ -126,6 +126,7 @@ type AddressBookModalProps = {
     isOpen: boolean;
     onOpenChange: (open: boolean) => void;
     showMap?: boolean;
+    enableAddressAutocomplete?: boolean;
 } & (
     | { onSelectAddress: (address: Address) => void; quickEdit?: QuickAddressEdit | null; draft?: never }
     | { draft: { value?: AddressPayload; onConfirm: (address: AddressPayload) => void }; quickEdit?: never; onSelectAddress?: never }
@@ -175,7 +176,7 @@ type FormRowProps = {
     error?: string;
 };
 
-const addressInputClass = "h-12 min-w-0 border-0 bg-transparent px-0 text-[15px] shadow-none outline-none placeholder:text-muted-foreground/50 focus-visible:ring-0 focus-visible:border-0 aria-invalid:ring-0 aria-invalid:border-0";
+const addressInputClass = "h-12 min-w-0 border-0 bg-transparent px-0 text-base shadow-none outline-none placeholder:text-muted-foreground/50 focus-visible:ring-0 focus-visible:border-0 aria-invalid:ring-0 aria-invalid:border-0 md:text-base";
 
 function FormRow({
     icon: Icon,
@@ -234,6 +235,7 @@ export function AddressBookModal({
     onOpenChange,
     quickEdit,
     showMap: enableMap = true,
+    enableAddressAutocomplete = true,
     draft,
 }: AddressBookModalProps) {
     const queryClient = useQueryClient();
@@ -598,7 +600,7 @@ export function AddressBookModal({
 
     const clearStreetWhenWardChanges = (nextWardId?: string) => {
         const currentWardId = getValues("location")?.ward?.location_id;
-        if (currentWardId && currentWardId !== nextWardId) {
+        if (enableAddressAutocomplete && currentWardId && currentWardId !== nextWardId) {
             setValue("address", "", {
                 shouldDirty: true,
                 shouldTouch: true,
@@ -766,6 +768,41 @@ export function AddressBookModal({
                 />
             </FormRow>
         </div>
+    );
+
+    const streetField = enableAddressAutocomplete ? (
+        <Controller control={form.control} name="address" render={({ field }) => (
+            <DeliveryAddressAutocomplete id={streetId} name={field.name} value={field.value} inputRef={field.ref}
+                error={errors.address?.message} onBlur={field.onBlur}
+                area={[location?.ward?.name, location?.province?.name].filter(Boolean).join(", ").slice(0, 160)}
+                onChange={(value) => {
+                    field.onChange(value);
+                    const resetPin = showMap
+                        ? !value.trim() && (hasAutocompletePin || isReverseGeocoding)
+                        : hasAutocompletePin || hasDeliveryPin || isReverseGeocoding;
+                    if (resetPin) {
+                        reverseRequestRef.current += 1;
+                        setIsReverseGeocoding(false);
+                        setHasAutocompletePin(false);
+                        setHasDeliveryPin(false);
+                        setValue("mapCoordinates", {}, { shouldDirty: true });
+                    }
+                }}
+                onSelect={(suggestion) => void updateDeliveryLocation({ coordinates: suggestion.coordinates, suggestion })} />
+        )} />
+    ) : (
+        <FormRow icon={MapPin} error={errors.address?.message}>
+            <Input
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder={t("streetAddress")}
+                aria-label={t("streetAddress")}
+                aria-invalid={Boolean(errors.address)}
+                {...register("address")}
+                className={addressInputClass}
+            />
+        </FormRow>
     );
 
     const areaField = (
@@ -1144,56 +1181,13 @@ export function AddressBookModal({
                                 ] : "min-h-0 flex-1 space-y-2.5"
                             )}
                         >
-                            {showMap ? (
-                                <>
-                                    {contactFields}
-                                    <Controller control={form.control} name="address" render={({ field }) => (
-                                        <DeliveryAddressAutocomplete id={streetId} name={field.name} value={field.value} inputRef={field.ref}
-                                            error={errors.address?.message} onBlur={field.onBlur}
-                                            area={[location?.ward?.name, location?.province?.name].filter(Boolean).join(", ").slice(0, 160)}
-                                            onChange={(value) => {
-                                                field.onChange(value);
-                                                if (!value.trim() && (hasAutocompletePin || isReverseGeocoding)) {
-                                                    reverseRequestRef.current += 1;
-                                                    setIsReverseGeocoding(false);
-                                                    setHasAutocompletePin(false);
-                                                    setHasDeliveryPin(false);
-                                                    setValue("mapCoordinates", {}, { shouldDirty: true });
-                                                }
-                                            }}
-                                            onSelect={(suggestion) => void updateDeliveryLocation({ coordinates: suggestion.coordinates, suggestion })} />
-                                    )} />
-                                    {areaField}
-                                    {hasAutocompletePin && !location?.ward && !isResolvingLocation && (
-                                        <p role="status" className="px-1 text-xs text-muted-foreground">{addressCopy("addressAutocompleteChooseArea")}</p>
-                                    )}
-                                </>
-                            ) : (
-                                <>
-                                    <Controller control={form.control} name="address" render={({ field }) => (
-                                        <DeliveryAddressAutocomplete id={streetId} name={field.name} value={field.value} inputRef={field.ref}
-                                            error={errors.address?.message} onBlur={field.onBlur}
-                                            area={[location?.ward?.name, location?.province?.name].filter(Boolean).join(", ").slice(0, 160)}
-                                            onChange={(value) => {
-                                                field.onChange(value);
-                                                if (hasAutocompletePin || hasDeliveryPin || isReverseGeocoding) {
-                                                    reverseRequestRef.current += 1;
-                                                    setIsReverseGeocoding(false);
-                                                    setHasAutocompletePin(false);
-                                                    setHasDeliveryPin(false);
-                                                    setValue("mapCoordinates", {}, { shouldDirty: true });
-                                                }
-                                            }}
-                                            onSelect={(suggestion) => void updateDeliveryLocation({ coordinates: suggestion.coordinates, suggestion })} />
-                                    )} />
-                                    {areaField}
-                                    {hasAutocompletePin && !location?.ward && !isResolvingLocation && (
-                                        <p role="status" className="px-1 text-xs text-muted-foreground">{addressCopy("addressAutocompleteChooseArea")}</p>
-                                    )}
-                                    {contactFields}
-                                </>
+                            {showMap && contactFields}
+                            {streetField}
+                            {areaField}
+                            {hasAutocompletePin && !location?.ward && !isResolvingLocation && (
+                                <p role="status" className="px-1 text-xs text-muted-foreground">{addressCopy("addressAutocompleteChooseArea")}</p>
                             )}
-
+                            {!showMap && contactFields}
                         </div>
 
                         {/* Right Column: Full-Bleed Map (spans full height on desktop; clipped to 16px corners by parent overflow-hidden) */}

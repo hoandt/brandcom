@@ -134,7 +134,8 @@ export function ProductClient({
   const [quickOrderAddressOpen, setQuickOrderAddressOpen] = useState(false);
   const [cartSheetVariantId, setCartSheetVariantId] = useState<string>();
   const [expiredCampaignEnd, setExpiredCampaignEnd] = useState<string>();
-  const purchaseButtonRef = useRef<HTMLButtonElement>(null);
+  const purchaseRef = useRef<HTMLDivElement>(null);
+  const quickOrderRef = useRef<HTMLElement>(null);
   const shippingDetailsRef = useRef<HTMLDetailsElement>(null);
 
   const storedItems = useCartStore((state) => state.items);
@@ -150,11 +151,11 @@ export function ProductClient({
 
   const getCartQuantity = (id: string) => items.find((item) => item.variantId === id)?.quantity ?? 0;
   const chosenOffer = offers.find((offer) => offer.id === chosenVariantId);
-  const firstAvailableOffer = offers.find((offer) => offer.stock > 0) ?? offers[0];
-  const activeBaseOffer = chosenOffer ?? firstAvailableOffer;
-  const selectedSize = activeBaseOffer?.size;
-  const selectedColor = activeBaseOffer?.color;
-  const sizeOffers = offers.filter((offer) => offer.size === selectedSize && offer.color === selectedColor && offer.stock > 0);
+  const cheapestAvailableOffer = offers.filter((offer) => offer.stock > 0).sort((a, b) => a.price - b.price)[0];
+  const selectedVariant = chosenOffer ?? cheapestAvailableOffer ?? offers[0];
+  const sizeOffers = offers.filter((offer) =>
+    offer.size === selectedVariant?.size && offer.color === selectedVariant?.color && offer.stock > 0
+  );
   const [lowestUnitPrice, nextLowestUnitPrice] = sizeOffers
     .filter((offer) => offer.perPair !== null)
     .sort((a, b) => (a.perPair ?? Infinity) - (b.perPair ?? Infinity));
@@ -163,8 +164,6 @@ export function ProductClient({
     && lowestUnitPrice.perPair < nextLowestUnitPrice.perPair
     ? lowestUnitPrice : undefined;
   const suggestedBundle = sizeOffers.find((offer) => offer.pairCount === 2 && (offer.savings > 0 || offer.size !== null));
-  const preferredOffer = bestBundleVariant ?? suggestedBundle;
-  const selectedVariant = chosenOffer ?? preferredOffer ?? firstAvailableOffer;
   const purchaseOffers = useProductPurchaseOffers(product.id, selectedVariant?.id);
   const cartQuantity = selectedVariant ? getCartQuantity(selectedVariant.id) : 0;
   const isOutOfStock = !selectedVariant || selectedVariant.stock <= 0;
@@ -192,17 +191,14 @@ export function ProductClient({
   });
   const purchaseLabel = showViewBag ? t("viewBag") : isOutOfStock ? t("outOfStock") : t("addToBag");
   const purchaseDisabled = isOutOfStock && !showViewBag;
-  const priceText = selectedVariant ? formatPrice(selectedVariant.price, locale, currency) : "";
   const qrSavings = selectedVariant && !isOutOfStock
     ? getAutomaticPaymentDiscount(purchaseOffers.paymentOffers, { method: "online", subtotal: selectedVariant.price })
     : 0;
   const qrPriceText = selectedVariant && qrSavings > 0
     ? formatPrice(selectedVariant.price - qrSavings, locale, currency)
     : undefined;
-  const purchaseText = purchaseDisabled || showViewBag ? purchaseLabel
-    : `${purchaseLabel} · ${priceText}`;
   const mobilePurchaseEnabled = activePromotion?.stickyBar ?? true;
-  const showMobilePurchase = useStickyMobilePurchase(purchaseButtonRef, mobilePurchaseEnabled && !isDesktop && Boolean(selectedVariant));
+  const showMobilePurchase = useStickyMobilePurchase(quickOrderRef, mobilePurchaseEnabled && !isDesktop && !isOutOfStock);
 
   const galleryImages = [...product.images];
   for (const variant of product.variants) {
@@ -324,6 +320,16 @@ export function ProductClient({
     } else {
       router.push(`/${locale}/checkout`);
     }
+  }
+
+  function scrollToVariants() {
+    const purchase = purchaseRef.current;
+    if (!purchase) return;
+    purchase.focus({ preventScroll: true });
+    purchase.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      block: "start",
+    });
   }
 
   function handlePurchase() {
@@ -458,13 +464,12 @@ export function ProductClient({
   };
   const cartAction = (
     <Button
-      ref={purchaseButtonRef}
       type="button"
       variant="outline"
       size="sm"
       onClick={handlePurchase}
       disabled={purchaseDisabled}
-      className="h-auto min-h-11 w-full gap-2 rounded-[10px] border-primary bg-white px-3 py-2 text-center text-sm font-semibold tracking-normal hover:bg-[#fdf6f8]"
+      className="h-auto min-h-11 w-full gap-2 rounded-[10px] border-primary bg-white px-3 py-2 text-center text-sm font-semibold tracking-normal hover:bg-(--pdp-option-tint)"
     >
       <ShoppingCart className="size-4 shrink-0" aria-hidden="true" />
       {purchaseLabel}
@@ -474,16 +479,14 @@ export function ProductClient({
   const buyBox = (
     <div className={cn(
       palette.buyBox,
-      "flex min-w-0 flex-col max-lg:bg-[#faf8f6]",
-      desktopWithVideo ? "gap-3 py-3" : "gap-3 p-3 sm:p-4 lg:gap-4",
+      palette.purchaseTheme,
+      "flex min-w-0 flex-col text-foreground max-lg:bg-[#faf8f6]",
+      desktopWithVideo ? "gap-2.5 py-3" : "gap-2.5 p-3 sm:p-4",
     )} data-pdp-buy-box>
-      <div className="flex min-w-0 flex-col gap-2 lg:gap-2.5">
-        <div className="flex flex-col gap-1.5">
-          {expressShipping && !isOutOfStock && <ProductExpressDeliveryPill area={expressShipping.area} />}
-          <h1 className="m-0 font-sans text-[1.375rem] leading-[1.3] font-medium text-balance text-foreground lg:text-2xl lg:leading-[1.3]">
-            {product.name}
-          </h1>
-        </div>
+      <div className="flex min-w-0 flex-col">
+        <h1 className="m-0 mb-1 line-clamp-2 font-sans text-xl leading-tight font-semibold text-foreground lg:text-[22px]">
+          {product.name}
+        </h1>
         <ProductRatingInline
           productId={product.id}
           initialSummary={ratingSummary}
@@ -492,12 +495,14 @@ export function ProductClient({
           previewSold={reviewPreview?.sold}
         />
         {selectedVariant && (
-          <div className="mt-1 text-left" role="status" aria-atomic="true" data-pdp-price>
+          <div className="my-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-left" role="status" aria-atomic="true" data-pdp-price>
             <OfferPrice offer={selectedVariant} locale={locale} currency={currency} />
+            {lowStockNote && <span className="text-xs text-muted-foreground">{lowStockNote}</span>}
           </div>
         )}
+        {expressShipping && !isOutOfStock && <ProductExpressDeliveryPill area={expressShipping.area} />}
         {activePromotion?.benefits?.length ? (
-          <ul className="m-0 mt-1 flex flex-wrap gap-1.5 border-t border-border pt-3">
+          <ul className="m-0 mt-2 flex flex-wrap gap-1.5 border-t border-border pt-2">
             {activePromotion.benefits.map((benefit, index) => (
               <li key={`${benefit}-${index}`} className="inline-flex min-h-7 items-center gap-1.5 rounded-[0.4rem] border border-border bg-muted/55 px-2 py-1 text-xs text-foreground">
                 <Check className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden="true" />
@@ -505,16 +510,10 @@ export function ProductClient({
               </li>
             ))}
           </ul>
-        ) : activePromotion?.intro && <p className="m-0 mt-1 border-t border-border pt-3 text-sm text-muted-foreground">{activePromotion.intro}</p>}
+        ) : activePromotion?.intro && <p className="m-0 mt-2 border-t border-border pt-2 text-sm text-muted-foreground">{activePromotion.intro}</p>}
       </div>
 
-      <div id="product-purchase" className="flex scroll-mt-32 flex-col gap-3">
-        {lowStockNote && (
-          <p className="flex items-center gap-1.5 text-xs text-[#8A243B]">
-            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
-            {lowStockNote}
-          </p>
-        )}
+      <div ref={purchaseRef} id="product-purchase" tabIndex={-1} className="flex scroll-mt-4 flex-col gap-2 lg:scroll-mt-32">
         {offers.length > 1 && (
           <BundleSelector
             variants={offers}
@@ -531,6 +530,7 @@ export function ProductClient({
         {offers.length === 1 && <p className="text-sm text-muted-foreground">{offers[0].name}</p>}
         {selectedVariant ? (
           <QuickOrderForm
+            ref={quickOrderRef}
             item={createCartItem(selectedVariant)}
             productSlug={product.slug}
             stock={selectedVariant.stock}
@@ -631,9 +631,8 @@ export function ProductClient({
           selection={selectedVariant.pairCount
             ? tOffer("bundleQuantity", { count: selectedVariant.pairCount }) : selectedVariant.name}
           qrPrice={qrPriceText}
-          label={purchaseText}
-          disabled={purchaseDisabled}
-          onBuy={handlePurchase}
+          label={`${t("buyNow")} · ${formatPrice(selectedVariant.price, locale, currency)}`}
+          onBuy={scrollToVariants}
         />
       )}
 
