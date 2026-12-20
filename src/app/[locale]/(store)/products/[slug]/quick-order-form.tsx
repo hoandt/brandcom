@@ -9,12 +9,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AddressPayload } from "@/components/checkout/address-book-modal";
-import { addressBookQueryOptions, checkoutLocationFromAddress } from "@/components/checkout/address-book-query";
+import { addressBookQueryOptions, checkoutLocationFromAddress, saveAddress, updateSavedAddressCache } from "@/components/checkout/address-book-query";
 import { ProductDeliveryDetails, ProductPurchaseAssurances } from "@/components/store/product-purchase-benefits";
 import { productActivityQueryOptions } from "@/components/storefront/product-urgency";
 import { Button } from "@/components/ui/button";
 import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
-import { getCheckoutCarriers, getVisibleShippingCarriers, shippingCarriersQueryOptions } from "@/lib/shipping/storefront-carriers";
+import { getCheckoutCarriers, getVisibleShippingCarriers, shippingCarriersQueryOptions, type ShippingCarrier } from "@/lib/shipping/storefront-carriers";
 import { cn, formatPrice } from "@/lib/utils";
 import { checkoutPaymentPath } from "@/lib/vietqr-checkout-navigation";
 import { getBestBogoDiscount, getBogoReward, isBogoBenefit } from "@/lib/voucher/bogo";
@@ -33,6 +33,7 @@ import {
   type QuickOrderPayment,
   type QuickOrderSelection,
 } from "./quick-order-confirmation";
+import { QuickOrderPinDialog, type DeliveryPin, type DeliveryPinUpdate } from "./quick-order-pin-dialog";
 
 const AddressBookModal = dynamic(
   () => import("@/components/checkout/address-book-modal").then((module) => module.AddressBookModal),
@@ -80,7 +81,21 @@ function selectionKey({ variantId, quantity, address, carrierId, paymentMethod }
   return JSON.stringify([
     variantId, quantity, address.name, address.phone, address.address,
     address.provinceId, address.districtId, address.wardId, carrierId, paymentMethod,
+    ...(carrierId === GRAB_CARRIER ? [address.latitude, address.longitude] : []),
   ]);
+}
+
+function deliveryDestination(address: AddressPayload) {
+  return JSON.stringify(["id" in address ? address.id : null, address.address.trim(), address.provinceId, address.wardId]);
+}
+
+function savedDeliveryPin(address?: AddressPayload): DeliveryPin | undefined {
+  if (!address) return;
+  const { latitude, longitude } = address;
+  if (typeof latitude === "number" && Math.abs(latitude) <= 90
+    && typeof longitude === "number" && Math.abs(longitude) <= 180) {
+    return { latitude, longitude };
+  }
 }
 
 function orderDestination(locale: string, order: PlacedOrder, paymentMethod?: QuickOrderPayment) {
@@ -93,6 +108,7 @@ const quickOption = "flex w-full min-w-0 items-center gap-2 rounded-lg border bo
 const quickSelectedOption = "border-primary/25 bg-(--pdp-option-tint)";
 const quickSectionHeading = "m-0 font-sans text-sm leading-tight font-semibold text-foreground";
 const quickIconTile = "grid h-6 w-8 shrink-0 place-items-center text-foreground sm:w-9";
+const quickAddressAction = "inline-flex min-h-6 items-center gap-1 rounded-sm text-xs font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-primary";
 const quickQuantityButton = "grid size-7 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-40 sm:size-8";
 
 function renderQuickCarrierLogo(carrierId: string, isInstant: boolean) {
@@ -133,6 +149,7 @@ export function QuickOrderForm({
   const [deliveryDraft, setDeliveryDraft] = useState<AddressPayload>();
   const [preferTemporaryAddress, setPreferTemporaryAddress] = useState(false);
   const [carrierChoice, setCarrierChoice] = useState<{ provinceId: string; carrierId: string }>();
+  const [pinEditor, setPinEditor] = useState<{ destination: string; carrierId?: string }>();
   const [payment, setPayment] = useState<QuickOrderPayment>("Cash on Delivery");
   const [orderVerification, setOrderVerification] = useState<OrderVerification>();
   const [returningConfirmation, setReturningConfirmation] = useState<QuickOrderConfirmation>();
@@ -144,6 +161,7 @@ export function QuickOrderForm({
   const restoredId = useRef<string>(null);
   const attempt = useRef<{ selection: string; key: string }>(null);
   const submitting = useRef(false);
+  const chooseGrabAfterAddress = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -194,8 +212,13 @@ export function QuickOrderForm({
   const isLoadingSavedAddress = authenticated && addresses.isLoading && !preferTemporaryAddress;
   const addressLoadError = authenticated && addresses.isError && !deliveryDraft;
   const address = editDeliveryDraft ? deliveryDraft : savedAddress;
+  const destination = address && deliveryDestination(address);
+  const isPinEditorOpen = !!pinEditor && pinEditor.destination === destination;
+  const deliveryPin = savedDeliveryPin(address);
+  const latitude = deliveryPin?.latitude ?? null;
+  const longitude = deliveryPin?.longitude ?? null;
   const location = useMemo(() =>
-    address?.name && address.phone && address.address && address.provinceName && address.wardName
+    address?.name && address.phone && address.address.trim() && address.provinceName.trim() && address.wardName.trim()
       ? checkoutLocationFromAddress(address) : null, [address]);
   const addressLine = address && [...new Set([address.address, address.wardName, address.districtName, address.provinceName].filter(Boolean))].join(", ");
 
@@ -207,15 +230,23 @@ export function QuickOrderForm({
     .filter(({ isAvailableNow }) => isAvailableNow !== false);
   const displayedCarriers = canShip ? availableCarriers : visibleCarriers;
   const preferredCarrier = carrierChoice?.provinceId === address?.provinceId ? carrierChoice?.carrierId : undefined;
-  const carrier = availableCarriers.find(({ id }) => id === preferredCarrier) ?? availableCarriers[0];
-  const hasInstantCarrier = availableCarriers.some((option) =>
-    isInstantShipping({ carrier: option.id, serviceType: option.serviceType }),
-  );
+  const standardCarrier = availableCarriers.find(({ id }) => id !== GRAB_CARRIER);
+  const carrier = availableCarriers.find(({ id }) => id === preferredCarrier && (id !== GRAB_CARRIER || deliveryPin))
+    ?? standardCarrier
+    ?? (deliveryPin ? availableCarriers[0] : undefined);
+  const isInstantCarrier = isInstantShipping({ carrier: carrier?.id, serviceType: carrier?.serviceType });
+  const pinSave = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: DeliveryPinUpdate; carrierId?: string }) => saveAddress({ id, payload }),
+    onMutate: () => queryClient.cancelQueries({ queryKey: addressBookQueryOptions.queryKey }),
+    onSuccess: (saved, { carrierId }) => {
+      updateSavedAddressCache(queryClient, saved);
+      finishPinUpdate(saved, carrierId);
+      void queryClient.invalidateQueries({ queryKey: addressBookQueryOptions.queryKey });
+    },
+  });
   const instantQuoteStreet = address?.address?.trim() ?? "";
   const instantQuoteWard = address?.wardName?.trim() ?? "";
   const instantQuoteProvince = address?.provinceName?.trim() ?? "";
-  const instantQuoteLat = typeof address?.latitude === "number" && Number.isFinite(address.latitude) ? address.latitude : undefined;
-  const instantQuoteLng = typeof address?.longitude === "number" && Number.isFinite(address.longitude) ? address.longitude : undefined;
   const instantQuoteCod = isCod ? subtotal : 0;
   const instantQuote = useQuery<{
     ok: true;
@@ -228,35 +259,30 @@ export function QuickOrderForm({
       instantQuoteStreet,
       instantQuoteWard,
       instantQuoteProvince,
-      instantQuoteLat ?? null,
-      instantQuoteLng ?? null,
+      latitude,
+      longitude,
       instantQuoteCod,
     ],
-    enabled: canShip && hasInstantCarrier && Boolean(instantQuoteStreet && instantQuoteWard && instantQuoteProvince),
+    enabled: canShip && isInstantCarrier,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry: 1,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const response = await fetch("/api/shipping/instant-quote", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           street: instantQuoteStreet,
           ward: instantQuoteWard,
           province: instantQuoteProvince,
           cod: instantQuoteCod,
-          ...(instantQuoteLat !== undefined && instantQuoteLng !== undefined
-            ? { latitude: instantQuoteLat, longitude: instantQuoteLng }
-            : {}),
+          ...deliveryPin,
         }),
       });
       if (!response.ok) throw new Error("Instant quote unavailable");
       return response.json();
     },
-  });
-  const isInstantCarrier = isInstantShipping({
-    carrier: carrier?.id,
-    serviceType: carrier?.serviceType,
   });
   const isWaitingInstantQuote = canShip && isInstantCarrier && instantQuote.isPending;
   const baseShippingFee = !canShip || !carrier
@@ -404,15 +430,16 @@ export function QuickOrderForm({
   const isSubmittingOrder = order.isPending || isResumingOrder || isOpeningOrder
     || Boolean(returningConfirmation && (carriers.isFetching || offers.isFetching));
   const canSubmit = shippingFee !== undefined && !orderVerification && !isSubmittingOrder
+    && !isPinEditorOpen && !pinSave.isPending
     && !carriers.isError && !carriers.isFetching && !offers.isFetching
     && !isWaitingInstantQuote && !(isInstantCarrier && instantQuote.isFetching);
 
   const selection = useMemo<Selection | undefined>(() => address && carrier && baseShippingFee !== undefined && total !== undefined
     ? {
-      productSlug, variantId: item.variantId, quantity, address, carrierId: carrier.id,
+      productSlug, variantId: item.variantId, quantity, address: { ...address, latitude, longitude }, carrierId: carrier.id,
       paymentMethod: payment, currency, subtotal, shippingFee: baseShippingFee, total,
     }
-    : undefined, [address, baseShippingFee, carrier, currency, item.variantId, payment, productSlug, quantity, subtotal, total]);
+    : undefined, [address, baseShippingFee, carrier, currency, item.variantId, latitude, longitude, payment, productSlug, quantity, subtotal, total]);
   const payload = useMemo(() => selection && location && carrier && {
     customerName: selection.address.name,
     customerPhone: selection.address.phone,
@@ -432,14 +459,13 @@ export function QuickOrderForm({
       location,
       recipient: { name: selection.address.name, phone: selection.address.phone },
       address: selection.address.address,
-      ...(instantQuoteLat !== undefined && instantQuoteLng !== undefined
-        ? { latitude: instantQuoteLat, longitude: instantQuoteLng }
-        : {}),
+      latitude,
+      longitude,
       paymentMethod: payment,
       isCod,
       codAmount: selection.total,
     },
-  }, [bogo, carrier, instantQuoteLat, instantQuoteLng, isCod, items, location, payment, selection, subtotal]);
+  }, [bogo, carrier, isCod, items, latitude, location, longitude, payment, selection, subtotal]);
 
   const placeOrder = order.mutate;
   useEffect(() => {
@@ -486,6 +512,59 @@ export function QuickOrderForm({
 
     submitting.current = true;
     placeOrder({ payload, selection: confirmed });
+  }
+
+  function selectCarrier(option: ShippingCarrier) {
+    if (!canShip || !address) {
+      chooseGrabAfterAddress.current = option.id === GRAB_CARRIER;
+      onAddressOpenChange(true);
+      return;
+    }
+    if (option.id === GRAB_CARRIER && !deliveryPin) {
+      openPinEditor(address, GRAB_CARRIER);
+      return;
+    }
+    setCarrierChoice({ provinceId: address.provinceId, carrierId: option.id });
+  }
+
+  function handleAddressConfirmed(confirmed: AddressPayload) {
+    if (!chooseGrabAfterAddress.current) return;
+    const { province } = checkoutLocationFromAddress(confirmed);
+    if (!getCheckoutCarriers(carriers.data ?? [], province).some(({ id }) => id === GRAB_CARRIER)) return;
+
+    if (savedDeliveryPin(confirmed)) {
+      setCarrierChoice({ provinceId: confirmed.provinceId, carrierId: GRAB_CARRIER });
+    } else {
+      openPinEditor(confirmed, GRAB_CARRIER);
+    }
+  }
+
+  function openPinEditor(address: AddressPayload, carrierId?: string) {
+    pinSave.reset();
+    setPinEditor({ destination: deliveryDestination(address), carrierId });
+  }
+
+  function finishPinUpdate(updated: AddressPayload, carrierId?: string) {
+    if (carrierId) setCarrierChoice({ provinceId: updated.provinceId, carrierId });
+    setPinEditor(undefined);
+  }
+
+  function confirmPin(update: DeliveryPinUpdate) {
+    if (!address || !pinEditor || !isPinEditorOpen || pinSave.isPending) return;
+    if (!editDeliveryDraft && savedAddress) {
+      pinSave.mutate({ id: savedAddress.id, payload: update, carrierId: pinEditor.carrierId });
+      return;
+    }
+
+    const updated = { ...address, ...update };
+    saveQuickOrderAddress(updated);
+    setDeliveryDraft(updated);
+    finishPinUpdate(updated, pinEditor.carrierId);
+  }
+
+  function handleAddressOpenChange(open: boolean) {
+    if (!open) chooseGrabAfterAddress.current = false;
+    onAddressOpenChange(open);
   }
 
   const showQuickOrder = stock > 0 || addressOpen || orderVerification || order.data || order.isPending || order.isError;
@@ -564,15 +643,28 @@ export function QuickOrderForm({
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-1">
                 <h3 id="quick-order-address-heading" className={quickSectionHeading}>{t("shippingAddress")}</h3>
                 {address && !isLoadingSavedAddress && !addressLoadError && (
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    onClick={() => onAddressOpenChange(true)}
-                    className="inline-flex min-h-6 items-center gap-1 rounded-sm text-xs font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-                  >
-                    <Pencil className="size-3" aria-hidden="true" />
-                    {t("changeAddress")}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {deliveryPin && (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() => openPinEditor(address, carrier?.id)}
+                        className={quickAddressAction}
+                      >
+                        <MapPin className="size-3" aria-hidden="true" />
+                        {t("editPin")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => onAddressOpenChange(true)}
+                      className={quickAddressAction}
+                    >
+                      <Pencil className="size-3" aria-hidden="true" />
+                      {t("changeAddress")}
+                    </button>
+                  </div>
                 )}
               </div>
               {isLoadingSavedAddress ? (
@@ -633,16 +725,16 @@ export function QuickOrderForm({
                   displayedCarriers.map((option) => {
                     const isSelected = canShip && option.id === carrier?.id;
                     const isInstantOption = isInstantShipping({ carrier: option.id, serviceType: option.serviceType });
+                    const needsGrabPin = option.id === GRAB_CARRIER && !deliveryPin;
                     const service = checkout(isInstantOption ? "shippingInstant" : option.serviceType === 3 ? "shippingEconomy" : "shippingStandard");
                     const estimate = option.estimatedDelivery === "1-3 business days"
                       ? checkout("shippingStandardEstimate")
                       : option.estimatedDelivery;
                     const optionDetails = [service, estimate, option.operatingHoursLabel].filter(Boolean).join(" · ");
-                    const optionBaseFee = isInstantOption
-                      ? (canShip ? (instantQuote.data?.cheapestFee ?? option.quickOrderFee) : option.quickOrderFee)
+                    const optionBaseFee = isInstantOption && isSelected
+                      ? (instantQuote.data?.cheapestFee ?? option.quickOrderFee)
                       : option.quickOrderFee;
-                    const showInstantLoading = isInstantOption && canShip && instantQuote.isPending;
-                    const showInstantPendingAddress = isInstantOption && !canShip;
+                    const showInstantLoading = isInstantOption && isSelected && instantQuote.isPending;
                     const optionAutoShipping = getAutomaticShippingDiscount(eligibleOffers, {
                       subtotal,
                       shippingFee: optionBaseFee,
@@ -657,13 +749,8 @@ export function QuickOrderForm({
                         key={option.id}
                         type="button"
                         aria-pressed={canShip ? isSelected : undefined}
-                        onClick={() => {
-                          if (canShip && address) {
-                            setCarrierChoice({ provinceId: address.provinceId, carrierId: option.id });
-                          } else {
-                            onAddressOpenChange(true);
-                          }
-                        }}
+                        aria-haspopup={!canShip || needsGrabPin ? "dialog" : undefined}
+                        onClick={() => selectCarrier(option)}
                         className={cn(
                           quickOption,
                           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
@@ -694,10 +781,15 @@ export function QuickOrderForm({
                           <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground" title={optionDetails}>{optionDetails}</span>
                         </span>
                         <span className="shrink-0 text-right text-[13px] font-bold whitespace-nowrap tabular-nums">
-                          {showInstantPendingAddress ? (
+                          {needsGrabPin && canShip ? (
+                            <span className="text-xs font-semibold text-primary">{t("chooseGrabPin")}</span>
+                          ) : isInstantOption && !isSelected ? (
                             <span className="text-muted-foreground">—</span>
                           ) : showInstantLoading ? (
-                            <span className="inline-block h-4 w-14 rounded bg-muted align-middle motion-safe:animate-pulse" aria-hidden="true" />
+                            <span role="status">
+                              <span className="sr-only">{t("loadingShippingQuote")}</span>
+                              <span className="inline-block h-4 w-14 rounded bg-muted align-middle motion-safe:animate-pulse" aria-hidden="true" />
+                            </span>
                           ) : optionEffectiveFee === 0 ? (
                             <span className="inline-flex items-baseline gap-x-1.5 max-[360px]:flex-col max-[360px]:items-end">
                               {optionBaseFee > 0 && (
@@ -848,6 +940,9 @@ export function QuickOrderForm({
               </div>
             </dl>
             {!canShip && <p className="m-0 text-xs text-muted-foreground">{t("shippingByAddress")}</p>}
+            {canShip && isInstantCarrier && instantQuote.isError && (
+              <p role="status" className="m-0 text-xs text-muted-foreground">{t("estimatedShippingQuote")}</p>
+            )}
             {confirmationMessage && <p role="status" className="m-0 text-xs text-primary">{t(confirmationMessage)}</p>}
             {order.isError && <p role="alert" className="m-0 text-xs text-destructive">{order.error.message}</p>}
             <Button
@@ -877,25 +972,40 @@ export function QuickOrderForm({
       {addressOpen && !order.data && (editDeliveryDraft ? (
         <AddressBookModal
           isOpen
-          showMap
+          showMap={false}
           enableAddressAutocomplete={false}
-          onOpenChange={onAddressOpenChange}
+          onOpenChange={handleAddressOpenChange}
           draft={{ value: deliveryDraft, onConfirm: (address) => {
             saveQuickOrderAddress(address);
             setDeliveryDraft(address);
             setPreferTemporaryAddress(true);
+            handleAddressConfirmed(address);
           } }}
         />
       ) : (
         <AddressBookModal
           isOpen
-          showMap
+          showMap={false}
           enableAddressAutocomplete={false}
-          onOpenChange={onAddressOpenChange}
+          onOpenChange={handleAddressOpenChange}
           selectedAddressId={savedAddress?.id}
-          onSelectAddress={(selected) => setAddressId(selected.id)}
+          onSelectAddress={(selected) => {
+            setAddressId(selected.id);
+            handleAddressConfirmed(selected);
+          }}
         />
       ))}
+      {!addressOpen && !order.data && address && pinEditor && isPinEditorOpen && (
+        <QuickOrderPinDialog
+          address={address}
+          initialPin={deliveryPin}
+          forGrab={pinEditor.carrierId === GRAB_CARRIER}
+          isSaving={pinSave.isPending}
+          saveFailed={pinSave.isError}
+          onClose={() => setPinEditor(undefined)}
+          onConfirm={confirmPin}
+        />
+      )}
     </section>
   );
 

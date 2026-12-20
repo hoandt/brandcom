@@ -48,7 +48,7 @@ import {
 } from "./address-cascader";
 import { DeliveryAddressAutocomplete } from "./delivery-address-autocomplete";
 import { useAddressAutocompleteCopy } from "./address-autocomplete-copy";
-import { addressBookQueryOptions } from "./address-book-query";
+import { addressBookQueryOptions, saveAddress, updateSavedAddressCache } from "./address-book-query";
 
 const LocationMap = dynamic(() => import("./location-map").then((module) => module.LocationMap), {
     ssr: false,
@@ -112,9 +112,6 @@ export type Address = {
 };
 
 export type AddressPayload = Omit<Address, "id">;
-type AddressSaveInput =
-    | { id: null; payload: AddressPayload }
-    | { id: string; payload: Partial<AddressPayload> };
 
 export type QuickAddressEdit = {
     address: Address;
@@ -245,6 +242,7 @@ export function AddressBookModal({
     const streetId = useId();
 
     const showMap = enableMap;
+    const manualAddress = !showMap && !enableAddressAutocomplete;
     const initialAddress = draft?.value ?? quickEdit?.address;
     const [view, setView] = useState<"list" | "form">(quickEdit || draft ? "form" : "list");
     const [editingId, setEditingId] = useState<string | null>(quickEdit?.address.id ?? null);
@@ -371,27 +369,7 @@ export function AddressBookModal({
     }, [isOpen, isLoading, isError, addresses.length, view]);
 
     const saveMutation = useMutation({
-        mutationFn: async ({ id, payload }: AddressSaveInput): Promise<Address> => {
-            const url = id
-                ? `/api/user/addresses/${id}`
-                : "/api/user/addresses";
-
-            const response = await fetch(url, {
-                method: id ? "PUT" : "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(payload),
-            });
-
-            if (!response.ok) {
-                throw new Error("Failed to save address");
-            }
-
-            const result = await response.json();
-            if (!result.data?.id) throw new Error("Failed to save address");
-            return result.data;
-        },
+        mutationFn: saveAddress,
 
         onMutate: async ({ id, payload }) => {
             await queryClient.cancelQueries({ queryKey: ["user-addresses"] });
@@ -430,12 +408,7 @@ export function AddressBookModal({
                     : "Đã thêm địa chỉ"
             );
 
-            queryClient.setQueryData<Address[]>(["user-addresses"], (old = []) => {
-                const addresses = old.map((address) => address.id === savedAddress.id
-                    ? savedAddress
-                    : savedAddress.isDefault ? { ...address, isDefault: false } : address);
-                return old.some(({ id }) => id === savedAddress.id) ? addresses : [...addresses, savedAddress];
-            });
+            updateSavedAddressCache(queryClient, savedAddress);
             handleSelect(savedAddress);
         },
 
@@ -554,23 +527,26 @@ export function AddressBookModal({
             return;
         }
 
-        const hasResolvedPin = (showMap || hasDeliveryPin || hasAutocompletePin) && lat != null && lng != null;
-        const savedAddress = hasResolvedPin ? undefined : addresses.find(({ id }) => id === editingId);
-        const locationChanged = savedAddress && (
-            savedAddress.address.trim() !== data.address ||
-            savedAddress.provinceId !== data.location.province.location_id ||
-            savedAddress.wardId !== data.location.ward.location_id
+        const previousAddress = initialAddress ?? addresses.find(({ id }) => id === editingId);
+        const provinceId = String(data.location.province.location_id);
+        const wardId = String(data.location.ward.location_id);
+        const locationChanged = previousAddress && (
+            previousAddress.address.trim() !== data.address ||
+            previousAddress.provinceId !== provinceId ||
+            previousAddress.wardId !== wardId
         );
+        const hasResolvedPin = (showMap || hasDeliveryPin || hasAutocompletePin) && lat != null && lng != null
+            && !(manualAddress && locationChanged);
         const deliveryDetails = {
             address: data.address,
-            provinceId: String(data.location.province.location_id),
+            provinceId,
             provinceName: data.location.province.name,
             districtId: String(data.location.district?.location_id || data.location.ward?.parent_id || "0"),
             districtName: data.location.district?.name || "",
-            wardId: String(data.location.ward.location_id),
+            wardId,
             wardName: data.location.ward.name,
             ...(hasResolvedPin && { latitude: lat, longitude: lng }),
-            ...(locationChanged && !hasResolvedPin && { latitude: null, longitude: null }),
+            ...((manualAddress || locationChanged) && !hasResolvedPin && { latitude: null, longitude: null }),
         };
         const addressPayload = {
             ...deliveryDetails,
@@ -1181,13 +1157,13 @@ export function AddressBookModal({
                                 ] : "min-h-0 flex-1 space-y-2.5"
                             )}
                         >
-                            {showMap && contactFields}
+                            {(showMap || manualAddress) && contactFields}
                             {streetField}
                             {areaField}
                             {hasAutocompletePin && !location?.ward && !isResolvingLocation && (
                                 <p role="status" className="px-1 text-xs text-muted-foreground">{addressCopy("addressAutocompleteChooseArea")}</p>
                             )}
-                            {!showMap && contactFields}
+                            {!showMap && !manualAddress && contactFields}
                         </div>
 
                         {/* Right Column: Full-Bleed Map (spans full height on desktop; clipped to 16px corners by parent overflow-hidden) */}
