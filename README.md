@@ -53,6 +53,8 @@ ZALO_REDIRECT_URI=https://your-domain.example/api/auth/zalo/callback
 
 In **Zalo App Management → Login**, add the Web platform and register the exact `ZALO_REDIRECT_URI` on the storefront origin. Restart the application to show **Continue with Zalo** on the storefront login page. First-time sign-in creates a customer account keyed to the Zalo app and user ID. [Zalo callback configuration](https://docs.zaloplatforms.com/docs/Social/social-api/tham-khao/cau-hinh-app-callback-url)
 
+For domain verification, set `ZALO_SITE_VERIFICATION` to the `content` value Zalo provides. Deploy the storefront, then verify its HTTPS URL prefix under **Xác thực domain** in Zalo Developers.
+
 ## Zalo phone OTP service
 
 Vietnamese checkout authenticates customers through a server-side OTP service. Configure these values only in the server environment; never expose them through `NEXT_PUBLIC_*` variables.

@@ -67,6 +67,7 @@ type Props = {
 export default async function RootLayout({ children, params }: Props) {
   const { locale } = await params;
   const [messages, theme] = await Promise.all([getMessages(), getDynamicComponent("theme-settings")]);
+  const zaloSiteVerification = process.env.ZALO_SITE_VERIFICATION?.trim();
   const themeSettings = (theme as any) || {};
   
   const secondaryColor = themeSettings.secondaryColor;
@@ -108,6 +109,9 @@ export default async function RootLayout({ children, params }: Props) {
   return (
     <html lang={locale}>
       <head>
+        {zaloSiteVerification && (
+          <meta name="zalo-platform-site-verification" content={zaloSiteVerification} />
+        )}
         {googleFontsUrl && <link href={googleFontsUrl} rel="stylesheet" />}
       </head>
       <body className={`antialiased ${oldStandardTT.variable}`} style={dynamicStyles}>
