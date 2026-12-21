@@ -3,10 +3,10 @@ import {
   PhonePasswordLoginForm,
   ZaloOtpLoginButton,
 } from "@/components/auth/store-login-tools"
+import { ZaloSignInButton } from "@/components/auth/zalo-sign-in-button"
 import { Button } from "@/components/ui/button"
 import { safeStoreLoginRedirect } from "@/lib/auth/store-login-redirect"
 import { getZaloOAuthConfig } from "@/lib/auth/zalo-oauth"
-import { MessageCircleMore } from "lucide-react"
 import { getTranslations } from "next-intl/server"
 
 export default async function LoginPage(props: {
@@ -112,14 +112,9 @@ export default async function LoginPage(props: {
           <form action="/api/auth/zalo/start" method="get">
             <input type="hidden" name="locale" value={locale} />
             <input type="hidden" name="redirectTo" value={redirectTo} />
-            <Button
-              type="submit"
-              variant="outline"
-              className="h-12 w-full rounded-sm text-xs font-semibold uppercase tracking-wider"
-            >
-              <MessageCircleMore className="size-4" aria-hidden="true" />
+            <ZaloSignInButton type="submit">
               {t("continueWithZalo")}
-            </Button>
+            </ZaloSignInButton>
           </form>
         )}
 

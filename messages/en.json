@@ -979,7 +979,7 @@
     "authUnavailable": "Sign-in is temporarily unavailable. Please try again.",
     "continueWithGoogle": "Continue with Google",
     "continueWithApple": "Continue with Apple",
-    "continueWithZalo": "Continue with Zalo",
+    "continueWithZalo": "Sign in with Zalo",
     "continueWithZaloOtp": "Sign in with Zalo OTP",
     "zaloSignInError": "Zalo sign-in could not be completed. Please try again.",
     "zaloWebUnavailable": "Zalo web sign-in is temporarily unavailable.",

@@ -23,6 +23,7 @@ import {
 import { sendZaloAccountPhoneCode, verifyZaloAccountPhoneCode } from "@/app/actions/zalo-phone";
 import { PhonePasswordLoginForm } from "@/components/auth/phone-password-login-form";
 import { OtpCodeInput } from "@/components/auth/otp-code-input";
+import { ZaloSignInButton } from "@/components/auth/zalo-sign-in-button";
 import { formatVietnamesePhone, isValidVietnamesePhone } from "@/lib/auth/phone-otp";
 import { Button } from "@/components/ui/button";
 import {
@@ -448,9 +449,9 @@ export function ZaloLoginDialog({
                 </div>
               )}
               {onZaloWebSignIn && (
-                <Button type="button" variant="outline" onClick={onZaloWebSignIn} className="mt-3 min-h-11 w-full rounded-sm">
+                <ZaloSignInButton type="button" onClick={onZaloWebSignIn} className="mt-3">
                   {loginT("continueWithZalo")}
-                </Button>
+                </ZaloSignInButton>
               )}
             </div>
           ) : step === "otp" ? (

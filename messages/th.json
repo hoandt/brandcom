@@ -979,7 +979,7 @@
     "authUnavailable": "ไม่สามารถเข้าสู่ระบบได้ชั่วคราว กรุณาลองใหม่",
     "continueWithGoogle": "ดำเนินการต่อด้วย Google",
     "continueWithApple": "ดำเนินการต่อด้วย Apple",
-    "continueWithZalo": "ดำเนินการต่อด้วย Zalo",
+    "continueWithZalo": "เข้าสู่ระบบด้วย Zalo",
     "continueWithZaloOtp": "เข้าสู่ระบบด้วยรหัส OTP ทาง Zalo",
     "zaloSignInError": "เข้าสู่ระบบด้วย Zalo ไม่สำเร็จ โปรดลองอีกครั้ง",
     "zaloWebUnavailable": "การเข้าสู่ระบบด้วย Zalo ผ่านเว็บไม่พร้อมใช้งานชั่วคราว",

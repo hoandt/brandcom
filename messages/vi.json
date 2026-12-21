@@ -979,7 +979,7 @@
     "authUnavailable": "Hiện chưa thể đăng nhập. Vui lòng thử lại.",
     "continueWithGoogle": "Tiếp tục với Google",
     "continueWithApple": "Tiếp tục với Apple",
-    "continueWithZalo": "Tiếp tục với Zalo",
+    "continueWithZalo": "Đăng nhập bằng Zalo",
     "continueWithZaloOtp": "Đăng nhập bằng mã OTP qua Zalo",
     "zaloSignInError": "Không thể hoàn tất đăng nhập bằng Zalo. Vui lòng thử lại.",
     "zaloWebUnavailable": "Đăng nhập trực tiếp bằng Zalo đang tạm thời gián đoạn.",
