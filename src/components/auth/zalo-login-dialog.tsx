@@ -20,6 +20,7 @@ import {
   setInitialZaloPassword,
   signInWithZaloOtp,
 } from "@/app/actions/zalo-auth";
+import { sendZaloAccountPhoneCode, verifyZaloAccountPhoneCode } from "@/app/actions/zalo-phone";
 import { PhonePasswordLoginForm } from "@/components/auth/phone-password-login-form";
 import { OtpCodeInput } from "@/components/auth/otp-code-input";
 import { formatVietnamesePhone, isValidVietnamesePhone } from "@/lib/auth/phone-otp";
@@ -40,6 +41,7 @@ type ZaloLoginDialogProps = {
   onSuccess?: () => void | Promise<void>;
   showPasswordLogin?: boolean;
   orderConfirmation?: { phone: string };
+  verifyAccountPhone?: boolean;
 };
 
 type SendOtpResponse = {
@@ -60,12 +62,23 @@ class ZaloLoginError extends Error {
   }
 }
 
+async function sendSignInCode(phone: string): Promise<SendOtpResponse> {
+  const response = await fetch("/api/auth/zalo/send-otp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+  });
+  const result = (await response.json()) as SendOtpResponse;
+  return response.ok ? result : { ...result, success: false };
+}
+
 export function ZaloLoginDialog({
   open,
   onOpenChange,
   onSuccess,
   showPasswordLogin = false,
   orderConfirmation,
+  verifyAccountPhone = false,
 }: ZaloLoginDialogProps) {
   const t = useTranslations("ZaloLogin");
   const loginT = useTranslations("Login");
@@ -91,6 +104,7 @@ export function ZaloLoginDialog({
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && verifyAccountPhone && verifyOtpMutation.isPending) return;
     if (!nextOpen && pendingAuthCompleteRef.current) {
       void finishLogin();
       return;
@@ -123,14 +137,11 @@ export function ZaloLoginDialog({
 
   const sendOtpMutation = useMutation({
     mutationFn: async (requestedPhone: string) => {
-      const response = await fetch("/api/auth/zalo/send-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: requestedPhone }),
-      });
-      const result = (await response.json()) as SendOtpResponse;
+      const result: SendOtpResponse = verifyAccountPhone
+        ? await sendZaloAccountPhoneCode(requestedPhone)
+        : await sendSignInCode(requestedPhone);
 
-      if (!response.ok || !result.success || !result.data) {
+      if (!result.success || !result.data) {
         if (result.retryAfterSeconds) {
           setResendSeconds(result.retryAfterSeconds);
         }
@@ -154,7 +165,9 @@ export function ZaloLoginDialog({
 
   const verifyOtpMutation = useMutation({
     mutationFn: async () => {
-      const result = await signInWithZaloOtp(phone, otp);
+      const result = verifyAccountPhone
+        ? await verifyZaloAccountPhoneCode(phone, otp)
+        : await signInWithZaloOtp(phone, otp);
 
       if (!result.success) {
         throw new ZaloLoginError(result.code);
@@ -163,7 +176,7 @@ export function ZaloLoginDialog({
       return result;
     },
     onSuccess: async (result) => {
-      if (result.needsPasswordSetup && !orderConfirmation) {
+      if ("needsPasswordSetup" in result && result.needsPasswordSetup && !orderConfirmation) {
         pendingAuthCompleteRef.current = true;
         setPassword("");
         setConfirmPassword("");
@@ -314,11 +327,14 @@ export function ZaloLoginDialog({
               {loginMode === "password"
                 ? t("passwordAlternative")
                 : step === "phone"
-                  ? t(orderConfirmation ? "phoneLabel" : "title")
+                  ? t(verifyAccountPhone ? "addPhoneTitle" : orderConfirmation ? "phoneLabel" : "title")
                   : step === "otp"
                     ? t("otpTitle")
                     : t("passwordTitle")}
             </DialogTitle>
+            {verifyAccountPhone && step === "phone" && (
+              <DialogDescription>{t("addPhoneDescription")}</DialogDescription>
+            )}
             {isOtpStep && (
               <DialogDescription aria-live="polite">
                 {t.rich(otpDescription, {
@@ -455,7 +471,7 @@ export function ZaloLoginDialog({
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     {t("verifying")}
                   </>
-                ) : t(orderConfirmation ? "verifyOrder" : "verify")}
+                ) : t(verifyAccountPhone ? "verifyPhone" : orderConfirmation ? "verifyOrder" : "verify")}
               </Button>
 
               <div className="flex flex-wrap items-center justify-center gap-x-1 text-sm text-muted-foreground">
@@ -582,6 +598,16 @@ export function ZaloLoginDialog({
                 {t("skipPassword")}
               </button>
             </form>
+          )}
+          {verifyAccountPhone && (
+            <button
+              type="button"
+              className="mt-3 min-h-10 w-full text-sm font-semibold text-muted-foreground hover:underline"
+              onClick={() => handleOpenChange(false)}
+              disabled={verifyOtpMutation.isPending}
+            >
+              {t("skipPhoneVerification")}
+            </button>
           )}
         </div>
       </DialogContent>

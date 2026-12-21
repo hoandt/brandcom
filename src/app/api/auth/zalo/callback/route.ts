@@ -28,7 +28,10 @@ export async function GET(request: NextRequest) {
       }).catch(() => null)
 
       if (typeof result === "string" && new URL(result, origin).pathname === "/") {
-        return NextResponse.redirect(new URL(flow.redirectTo, origin), responseOptions)
+        const profile = new URL(`/${flow.locale}/account/profile`, origin)
+        profile.searchParams.set("verifyPhone", "1")
+        profile.searchParams.set("redirectTo", flow.redirectTo)
+        return NextResponse.redirect(profile, responseOptions)
       }
     } else {
       await clearZaloOAuthFlow(config, flow.state)

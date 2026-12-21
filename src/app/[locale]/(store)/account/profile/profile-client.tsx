@@ -1,50 +1,101 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
-import { Loader2 } from "lucide-react"
+import { useEffect, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useTranslations } from "next-intl"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+
+import { ZaloLoginDialog } from "@/components/auth/zalo-login-dialog"
 import { CheckoutSection, CheckoutSectionHeader } from "@/components/checkout/checkout-layout"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { AccountForm } from "../account-form"
 
 interface ProfileClientProps {
+  userId: string
   sessionName?: string | null
   locale: string
   title: string
+  phoneVerificationRedirect: string | null
 }
 
-export function ProfileClient({ sessionName, locale, title }: ProfileClientProps) {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["user-profile"],
-    queryFn: async () => {
-      const res = await fetch("/api/user/profile")
+interface ProfileResponse {
+  user: {
+    name: string | null
+    email: string | null
+    phone: string | null
+    password: string | null
+    canVerifyZaloPhone: boolean
+  }
+}
+
+export function ProfileClient({ userId, sessionName, locale, title, phoneVerificationRedirect }: ProfileClientProps) {
+  const t = useTranslations("Account")
+  const zaloT = useTranslations("ZaloLogin")
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const [phoneDialogOpen, setPhoneDialogOpen] = useState(Boolean(phoneVerificationRedirect))
+  const queryKey = ["user-profile", userId] as const
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey,
+    queryFn: async ({ signal }): Promise<ProfileResponse> => {
+      const res = await fetch("/api/user/profile", { signal, cache: "no-store" })
       if (!res.ok) throw new Error("Failed to fetch profile")
       return res.json()
     },
     refetchOnWindowFocus: false,
-    staleTime: 1000 * 60 * 5, // 5 minutes cache
+    staleTime: 5 * 60 * 1000,
   })
+
+  const canVerifyPhone = Boolean(data?.user.canVerifyZaloPhone)
+  const shouldContinue = Boolean(phoneVerificationRedirect && data && !canVerifyPhone)
+  useEffect(() => {
+    if (shouldContinue && phoneVerificationRedirect) router.replace(phoneVerificationRedirect)
+  }, [phoneVerificationRedirect, router, shouldContinue])
+
+  function onPhoneDialogOpenChange(open: boolean) {
+    setPhoneDialogOpen(open)
+    if (!open && phoneVerificationRedirect) router.replace(phoneVerificationRedirect)
+  }
 
   return (
     <div>
       <CheckoutSectionHeader label={title} />
       <CheckoutSection className="p-4 sm:p-5">
-        {isLoading ? (
-          <div className="flex justify-center items-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-primary/70" />
+        {isPending || shouldContinue ? (
+          <div className="grid gap-4 sm:grid-cols-2" aria-busy="true" aria-label={t("profileLoading")}>
+            <Skeleton className="h-12 rounded-sm" />
+            <Skeleton className="h-12 rounded-sm" />
+            <Skeleton className="h-12 rounded-sm sm:col-span-2" />
           </div>
         ) : isError || !data?.user ? (
-          <div className="py-6 text-center text-xs text-destructive">
-            Failed to load profile. Please try refreshing.
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-sm text-destructive">{t("profileLoadError")}</p>
+            <Button variant="outline" onClick={() => void refetch()}>{t("profileRetry")}</Button>
+            {phoneVerificationRedirect && (
+              <Link href={phoneVerificationRedirect} replace className="text-sm font-semibold text-primary underline">
+                {zaloT("skipPhoneVerification")}
+              </Link>
+            )}
           </div>
         ) : (
-          <div className="space-y-4">
-            <AccountForm
-              user={data.user}
-              sessionName={sessionName}
-              locale={locale}
-            />
-          </div>
+          <AccountForm
+            user={data.user}
+            sessionName={sessionName}
+            locale={locale}
+            onAddPhone={canVerifyPhone ? () => setPhoneDialogOpen(true) : undefined}
+          />
         )}
       </CheckoutSection>
+      {canVerifyPhone && (
+        <ZaloLoginDialog
+          verifyAccountPhone
+          open={phoneDialogOpen}
+          onOpenChange={onPhoneDialogOpenChange}
+          onSuccess={() => queryClient.invalidateQueries({ queryKey })}
+        />
+      )}
     </div>
   )
 }

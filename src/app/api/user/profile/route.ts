@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { zaloOAuthProviderId } from "@/lib/auth/zalo-oauth";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -16,6 +17,7 @@ export async function GET() {
         email: true,
         phone: true,
         password: true,
+        accounts: { where: { provider: zaloOAuthProviderId }, select: { id: true }, take: 1 },
       }
     });
 
@@ -29,8 +31,9 @@ export async function GET() {
         email: user.email,
         phone: user.phone,
         password: user.password ? "exists" : null,
+        canVerifyZaloPhone: !user.phone && user.accounts.length > 0,
       }
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Error fetching profile:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

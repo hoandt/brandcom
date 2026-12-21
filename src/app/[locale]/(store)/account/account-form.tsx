@@ -18,6 +18,7 @@ interface AccountFormProps {
   }
   sessionName?: string | null
   locale: string
+  onAddPhone?: () => void
 }
 
 function PasswordInput({ name, label }: { name: string, label: string }) {
@@ -47,8 +48,9 @@ function PasswordInput({ name, label }: { name: string, label: string }) {
   )
 }
 
-export function AccountForm({ user, sessionName, locale }: AccountFormProps) {
+export function AccountForm({ user, sessionName, locale, onAddPhone }: AccountFormProps) {
   const t = useTranslations("Account")
+  const zaloT = useTranslations("ZaloLogin")
   const [state, formAction, isPending] = useActionState(updateAccount, undefined)
 
   useEffect(() => {
@@ -71,13 +73,21 @@ export function AccountForm({ user, sessionName, locale }: AccountFormProps) {
 
         <div className="space-y-2">
           <label className="text-xs uppercase tracking-widest text-muted-foreground font-bold">{t("phone")}</label>
-          <Input
-            value={user?.phone ? formatVietnamesePhone(user.phone) : ""}
-            readOnly
-            aria-readonly="true"
-            className="h-12 bg-muted/50 text-muted-foreground"
-          />
-          <p className="text-xs text-muted-foreground">{t("phoneLocked")}</p>
+          {onAddPhone ? (
+            <Button type="button" variant="outline" onClick={onAddPhone} className="block h-12 rounded-sm">
+              {zaloT("addPhoneTitle")}
+            </Button>
+          ) : (
+            <>
+              <Input
+                value={user?.phone ? formatVietnamesePhone(user.phone) : ""}
+                readOnly
+                aria-readonly="true"
+                className="h-12 bg-muted/50 text-muted-foreground"
+              />
+              <p className="text-xs text-muted-foreground">{t("phoneLocked")}</p>
+            </>
+          )}
         </div>
 
         <div className="space-y-2 sm:col-span-2">
