@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { Logo } from "@/components/ui/logo"
 import { Search, Menu, User, X, ShoppingBag, LogOut } from "lucide-react"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { useLocale, useTranslations } from "next-intl"
 import { CartIcon } from "./cart-icon"
@@ -151,7 +152,16 @@ export function Navbar({ session, dynamicMenu, logoUrl }: { session: Session | n
                 <DropdownMenuTrigger
                   render={
                     <Button variant="ghost" size="icon" aria-label={session.user.name || t("accountAction")} className="size-11 text-foreground hover:bg-stone-100 hover:text-foreground">
-                      <User className="size-5" strokeWidth={1.65} />
+                      {session.user.image ? (
+                        <Avatar size="lg" aria-hidden="true">
+                          <AvatarImage src={session.user.image} alt="" referrerPolicy="no-referrer" />
+                          <AvatarFallback>
+                            <User className="size-5" strokeWidth={1.65} />
+                          </AvatarFallback>
+                        </Avatar>
+                      ) : (
+                        <User className="size-5" strokeWidth={1.65} aria-hidden="true" />
+                      )}
                     </Button>
                   }
                 />
