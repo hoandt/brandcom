@@ -273,7 +273,6 @@ export function ZaloLoginDialog({
   const isSendingOtp = isOtpStep && (sendOtpMutation.isPending || sendOtpMutation.isIdle);
   const otpDescription = isSendingOtp ? "otpSending" : sendOtpMutation.isSuccess ? "otpDescription" : "otpDestination";
   const displayPhone = formatVietnamesePhone(phone.replace(/\D/g, ""));
-  const maskedPhone = `${displayPhone.slice(0, 3)}•••${displayPhone.slice(-4)}`;
   const phoneTitle = verifyAccountPhone
     ? changeAccountPhone ? "changePhone" : "addPhoneTitle"
     : orderConfirmation ? "phoneLabel" : "title";
@@ -344,23 +343,24 @@ export function ZaloLoginDialog({
               <DialogDescription>{t(changeAccountPhone ? "changePhoneDescription" : "addPhoneDescription")}</DialogDescription>
             )}
             {isOtpStep && (
-              <DialogDescription aria-live="polite">
-                {t.rich(otpDescription, {
-                  number: maskedPhone,
-                  phone: (number) => isSendingOtp ? (
-                    <span className="font-medium whitespace-nowrap text-foreground tabular-nums">{number}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={changeOtpPhone}
-                      disabled={verifyOtpMutation.isPending}
-                      className="rounded-sm font-medium whitespace-nowrap text-primary tabular-nums underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary disabled:text-muted-foreground disabled:no-underline"
-                    >
-                      {number}<span className="sr-only"> {t("changePhone")}</span>
-                    </button>
-                  ),
-                })}
-              </DialogDescription>
+              <>
+                <DialogDescription aria-live="polite">
+                  {t.rich(otpDescription, {
+                    number: displayPhone,
+                    phone: (number) => (
+                      <strong className="font-semibold whitespace-nowrap text-foreground tabular-nums">{number}</strong>
+                    ),
+                  })}
+                </DialogDescription>
+                <button
+                  type="button"
+                  onClick={changeOtpPhone}
+                  disabled={isSendingOtp || verifyOtpMutation.isPending}
+                  className="min-h-9 self-start rounded-sm text-sm font-semibold text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary disabled:text-muted-foreground disabled:no-underline"
+                >
+                  {t("changePhone")}
+                </button>
+              </>
             )}
             {loginMode === "zalo" && step === "password" && (
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
