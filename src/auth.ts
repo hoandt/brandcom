@@ -66,7 +66,7 @@ if (zaloOAuth) {
         await clearZaloOAuthFlow(zaloOAuth, state);
         try {
           const profile = await fetchZaloOAuthProfile(zaloOAuth, code, flow.verifier);
-          return await findOrCreateZaloOAuthUser(zaloOAuth.appId, profile);
+          return await findOrCreateZaloOAuthUser(zaloOAuth.appId, profile, flow.phoneChangeUserId);
         } catch (error) {
           if (error instanceof ZaloOAuthError) throw error;
           throw new Error("Unable to save the Zalo customer account");

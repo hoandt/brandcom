@@ -25,13 +25,15 @@ export async function GET() {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
+    const hasZaloAccount = user.accounts.length > 0;
     return NextResponse.json({
       user: {
         name: user.name,
         email: user.email,
         phone: user.phone,
         password: user.password ? "exists" : null,
-        canVerifyZaloPhone: !user.phone && user.accounts.length > 0,
+        canVerifyZaloPhone: !user.phone && hasZaloAccount,
+        canChangeZaloPhone: Boolean(user.phone) && hasZaloAccount,
       }
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

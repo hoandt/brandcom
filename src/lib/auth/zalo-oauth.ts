@@ -14,6 +14,7 @@ export const zaloOAuthResponseHeaders = {
 }
 
 const flowLifetime = 10 * 60
+const phoneChangeLifetime = 10 * 60
 const verifierAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 const statePattern = /^[a-f0-9]{64}$/
 const loginLocale = z.enum(["vi", "en", "th"])
@@ -23,8 +24,13 @@ const flowSchema = z.object({
   verifier: z.string().regex(/^[A-Za-z0-9]{43}$/),
   locale: loginLocale,
   redirectTo: z.string(),
+  phoneChangeUserId: z.string().min(1).optional(),
   exp: z.number(),
 })
+
+export function getZaloLoginLocale(requestedLocale: string | null) {
+  return loginLocale.catch("vi").parse(requestedLocale)
+}
 
 export function getZaloOAuthConfig() {
   const appId = process.env.ZALO_APP_ID?.trim()
@@ -64,8 +70,9 @@ export async function beginZaloOAuth(
   config: ZaloOAuthConfig,
   requestedLocale: string | null,
   requestedRedirect: string | null,
+  phoneChangeUserId?: string,
 ) {
-  const locale = loginLocale.catch("vi").parse(requestedLocale)
+  const locale = getZaloLoginLocale(requestedLocale)
   const redirectTo = safeStoreLoginRedirect(requestedRedirect, locale)
   const state = randomBytes(32).toString("hex")
   let verifier: string
@@ -77,7 +84,7 @@ export async function beginZaloOAuth(
   const challenge = createHash("sha256").update(verifier, "ascii").digest("base64url")
   const cookieName = flowCookieName(config, state)
   const encryptedFlow = await encode({
-    token: { state, appId: config.appId, verifier, locale, redirectTo },
+    token: { state, appId: config.appId, verifier, locale, redirectTo, phoneChangeUserId },
     secret: config.authSecret,
     salt: cookieName,
     maxAge: flowLifetime,
@@ -113,6 +120,35 @@ export async function readZaloOAuthFlow(config: ZaloOAuthConfig, state: string) 
 export async function clearZaloOAuthFlow(config: ZaloOAuthConfig, state: string) {
   const jar = await cookies()
   jar.set(flowCookieName(config, state), "", { ...flowCookieOptions(config), maxAge: 0 })
+}
+
+function phoneChangeCookieName(config: ZaloOAuthConfig) {
+  return `${config.secure ? "__Host-" : ""}auria.zalo-phone-change`
+}
+
+export async function grantZaloPhoneChange(config: ZaloOAuthConfig, userId: string) {
+  const name = phoneChangeCookieName(config)
+  const value = await encode({
+    token: { sub: userId, appId: config.appId },
+    secret: config.authSecret,
+    salt: name,
+    maxAge: phoneChangeLifetime,
+  })
+  const jar = await cookies()
+  jar.set(name, value, { ...flowCookieOptions(config), maxAge: phoneChangeLifetime })
+}
+
+export async function canChangeZaloPhone(config: ZaloOAuthConfig, userId: string) {
+  const name = phoneChangeCookieName(config)
+  const token = (await cookies()).get(name)?.value
+  if (!token) return false
+  const grant = await decode({ token, secret: config.authSecret, salt: name }).catch(() => null)
+  return Boolean(grant?.sub === userId && grant.appId === config.appId && grant.exp && grant.exp * 1000 > Date.now())
+}
+
+export async function clearZaloPhoneChange(config: ZaloOAuthConfig) {
+  const jar = await cookies()
+  jar.set(phoneChangeCookieName(config), "", { ...flowCookieOptions(config), maxAge: 0 })
 }
 
 const tokenSchema = z.object({ access_token: z.string().min(1), error: z.literal(0).optional() })

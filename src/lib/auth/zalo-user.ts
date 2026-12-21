@@ -52,7 +52,7 @@ export async function findOrCreateZaloUser(phone: string) {
       }
 
       return tx.user.update({
-        where: { id: existingByPhone.id },
+        where: { id: existingByPhone.id, phone },
         data: { name, email },
       });
     }
@@ -67,7 +67,7 @@ export async function findOrCreateZaloUser(phone: string) {
       }
 
       return tx.user.update({
-        where: { id: existingByEmail.id },
+        where: { id: existingByEmail.id, email: identity.email, AND: { phone: existingByEmail.phone } },
         data: {
           phone,
           name: existingByEmail.name || identity.name,
@@ -88,6 +88,7 @@ export async function findOrCreateZaloUser(phone: string) {
 export async function findOrCreateZaloOAuthUser(
   appId: string,
   profile: { id: string; name: string | null; image: string | null },
+  expectedUserId?: string,
 ) {
   const identity = {
     provider: zaloOAuthProviderId,
@@ -96,6 +97,7 @@ export async function findOrCreateZaloOAuthUser(
   const where = { provider_providerAccountId: identity };
   const select = { user: { select: { id: true, name: true, email: true, image: true } } };
   const existing = await prisma.account.findUnique({ where, select });
+  if (expectedUserId) return existing?.user.id === expectedUserId ? existing.user : null;
   if (existing) return existing.user;
 
   try {

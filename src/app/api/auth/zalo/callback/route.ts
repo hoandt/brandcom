@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server"
 
-import { signIn } from "@/auth"
+import { auth, signIn } from "@/auth"
 import {
   clearZaloOAuthFlow,
   getZaloOAuthConfig,
+  grantZaloPhoneChange,
   readZaloOAuthFlow,
   zaloOAuthProviderId,
   zaloOAuthResponseHeaders,
@@ -18,8 +19,11 @@ export async function GET(request: NextRequest) {
   const responseOptions = { status: 303, headers: zaloOAuthResponseHeaders }
 
   if (config && flow) {
+    const phoneChangeUserId = flow.phoneChangeUserId
+    const profile = new URL(`/${flow.locale}/account/profile`, origin)
     const code = params.get("code")
-    if (code && !params.has("error")) {
+    const sameSession = !phoneChangeUserId || (await auth())?.user?.id === phoneChangeUserId
+    if (code && !params.has("error") && sameSession) {
       const result: unknown = await signIn(zaloOAuthProviderId, {
         code,
         state: flow.state,
@@ -28,13 +32,22 @@ export async function GET(request: NextRequest) {
       }).catch(() => null)
 
       if (typeof result === "string" && new URL(result, origin).pathname === "/") {
-        const profile = new URL(`/${flow.locale}/account/profile`, origin)
-        profile.searchParams.set("verifyPhone", "1")
-        profile.searchParams.set("redirectTo", flow.redirectTo)
+        if (phoneChangeUserId) {
+          await grantZaloPhoneChange(config, phoneChangeUserId)
+          profile.searchParams.set("changePhone", "1")
+        } else {
+          profile.searchParams.set("verifyPhone", "1")
+          profile.searchParams.set("redirectTo", flow.redirectTo)
+        }
         return NextResponse.redirect(profile, responseOptions)
       }
     } else {
       await clearZaloOAuthFlow(config, flow.state)
+    }
+
+    if (phoneChangeUserId) {
+      profile.searchParams.set("changePhoneError", "1")
+      return NextResponse.redirect(profile, responseOptions)
     }
   }
 

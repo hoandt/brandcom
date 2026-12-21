@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 
-import { beginZaloOAuth, getZaloOAuthConfig, zaloOAuthResponseHeaders } from "@/lib/auth/zalo-oauth"
+import { auth } from "@/auth"
+import { beginZaloOAuth, getZaloLoginLocale, getZaloOAuthConfig, zaloOAuthResponseHeaders } from "@/lib/auth/zalo-oauth"
 
 export async function GET(request: NextRequest) {
   const config = getZaloOAuthConfig()
@@ -9,6 +10,14 @@ export async function GET(request: NextRequest) {
   }
 
   const params = request.nextUrl.searchParams
-  const authorization = await beginZaloOAuth(config, params.get("locale"), params.get("redirectTo"))
-  return NextResponse.redirect(authorization, { status: 303, headers: zaloOAuthResponseHeaders })
+  const locale = params.get("locale")
+  const wantsPhoneChange = params.get("changePhone") === "1"
+  const userId = wantsPhoneChange ? (await auth())?.user?.id : undefined
+  const responseOptions = { status: 303, headers: zaloOAuthResponseHeaders }
+  if (wantsPhoneChange && !userId) {
+    return NextResponse.redirect(new URL(`/${getZaloLoginLocale(locale)}/login`, config.origin), responseOptions)
+  }
+
+  const authorization = await beginZaloOAuth(config, locale, params.get("redirectTo"), userId)
+  return NextResponse.redirect(authorization, responseOptions)
 }

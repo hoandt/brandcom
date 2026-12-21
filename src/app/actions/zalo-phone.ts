@@ -7,8 +7,9 @@ import { auth } from "@/auth"
 import { Prisma } from "@/generated/prisma/client"
 import { formatVietnamesePhone, normalizeVietnamesePhone, PhoneOtpError } from "@/lib/auth/phone-otp"
 import { consumeRateLimit } from "@/lib/auth/rate-limit"
-import { getZaloOAuthConfig, zaloOAuthProviderId } from "@/lib/auth/zalo-oauth"
+import { canChangeZaloPhone, clearZaloPhoneChange, getZaloOAuthConfig, zaloOAuthProviderId } from "@/lib/auth/zalo-oauth"
 import { requestZaloOtp, verifyZaloOtp, ZaloOtpServiceError } from "@/lib/auth/zalo-otp-service"
+import { getZaloUserIdentity } from "@/lib/auth/zalo-user"
 import { prisma } from "@/lib/prisma"
 
 const challengeLifetime = 5 * 60
@@ -24,6 +25,8 @@ type PhoneVerificationFailure = {
     | "RATE_LIMITED"
     | "VERIFY_RATE_LIMITED"
     | "PHONE_ALREADY_SET"
+    | "PHONE_UNCHANGED"
+    | "PHONE_CHANGE_REAUTH_REQUIRED"
     | "PHONE_IN_USE"
     | "OTP_DELIVERY_UNAVAILABLE"
     | "OTP_VERIFICATION_UNAVAILABLE"
@@ -40,7 +43,7 @@ type VerifyCodeResult = PhoneVerificationFailure | { success: true }
 function getZaloCustomer(id: string) {
   return prisma.user.findUnique({
     where: { id, accounts: zaloAccount },
-    select: { phone: true },
+    select: { phone: true, email: true },
   })
 }
 
@@ -48,7 +51,7 @@ function challengeCookieName(secure: boolean) {
   return `${secure ? "__Host-" : ""}auria.zalo-phone`
 }
 
-export async function sendZaloAccountPhoneCode(rawPhone: string): Promise<SendCodeResult> {
+export async function sendZaloAccountPhoneCode(rawPhone: string, replaceExisting = false): Promise<SendCodeResult> {
   try {
     const id = (await auth())?.user?.id
     if (!id) return { success: false, code: "UNAUTHORIZED" }
@@ -60,7 +63,14 @@ export async function sendZaloAccountPhoneCode(rawPhone: string): Promise<SendCo
     const phone = normalizeVietnamesePhone(rawPhone)
     const user = await getZaloCustomer(id)
     if (!user) return { success: false, code: "UNAUTHORIZED" }
-    if (user.phone) return { success: false, code: "PHONE_ALREADY_SET" }
+    const previousPhone = user.phone
+    if (previousPhone) {
+      if (replaceExisting !== true) return { success: false, code: "PHONE_ALREADY_SET" }
+      if (!(await canChangeZaloPhone(config, id))) {
+        return { success: false, code: "PHONE_CHANGE_REAUTH_REQUIRED" }
+      }
+      if (phone === previousPhone) return { success: false, code: "PHONE_UNCHANGED" }
+    }
 
     const rate = await consumeRateLimit({
       namespace: "zalo-account-phone-send",
@@ -77,7 +87,7 @@ export async function sendZaloAccountPhoneCode(rawPhone: string): Promise<SendCo
 
     const maxAge = Math.min(Math.ceil(sent.expiresInSeconds), challengeLifetime)
     const name = challengeCookieName(config.secure)
-    const token = await encode({ token: { sub: id, phone }, secret: config.authSecret, salt: name, maxAge })
+    const token = await encode({ token: { sub: id, phone, previousPhone }, secret: config.authSecret, salt: name, maxAge })
     const jar = await cookies()
     jar.set(name, token, { httpOnly: true, secure: config.secure, sameSite: "strict", path: "/", maxAge })
 
@@ -106,7 +116,6 @@ export async function verifyZaloAccountPhoneCode(rawPhone: string, otp: string):
     const user = await getZaloCustomer(id)
     if (!user) return { success: false, code: "UNAUTHORIZED" }
     if (user.phone === phone) return { success: true }
-    if (user.phone) return { success: false, code: "PHONE_ALREADY_SET" }
 
     const name = challengeCookieName(config.secure)
     const jar = await cookies()
@@ -114,6 +123,11 @@ export async function verifyZaloAccountPhoneCode(rawPhone: string, otp: string):
     const challenge = token && await decode({ token, secret: config.authSecret, salt: name }).catch(() => null)
     if (!challenge || challenge.sub !== id || challenge.phone !== phone || !challenge.exp || challenge.exp * 1000 <= Date.now()) {
       return { success: false, code: "OTP_EXPIRED" }
+    }
+    const previousPhone = typeof challenge.previousPhone === "string" ? challenge.previousPhone : null
+    if (previousPhone !== user.phone) return { success: false, code: "OTP_EXPIRED" }
+    if (previousPhone && !(await canChangeZaloPhone(config, id))) {
+      return { success: false, code: "PHONE_CHANGE_REAUTH_REQUIRED" }
     }
 
     const rate = await consumeRateLimit({
@@ -126,16 +140,18 @@ export async function verifyZaloAccountPhoneCode(rawPhone: string, otp: string):
 
     if (await verifyZaloOtp(phone, otp) !== phone) return { success: false, code: "INVALID_OTP" }
 
-    // A simultaneous request cannot overwrite a phone that was just verified.
+    const clearPhoneAlias = previousPhone && user.email === getZaloUserIdentity(previousPhone).email
+    // Compare the original phone and email before replacing a login number or its generated alias.
     const updated = await prisma.user.updateMany({
-      where: { id, phone: null, accounts: zaloAccount },
-      data: { phone },
+      where: { id, phone: previousPhone, accounts: zaloAccount, ...(previousPhone ? { email: user.email } : {}) },
+      data: { phone, ...(clearPhoneAlias ? { email: null, emailVerified: null } : {}) },
     })
     if (!updated.count && (await getZaloCustomer(id))?.phone !== phone) {
-      return { success: false, code: "PHONE_ALREADY_SET" }
+      return { success: false, code: "OTP_EXPIRED" }
     }
 
     jar.set(name, "", { httpOnly: true, secure: config.secure, sameSite: "strict", path: "/", maxAge: 0 })
+    if (previousPhone) await clearZaloPhoneChange(config)
     return { success: true }
   } catch (error) {
     if (error instanceof PhoneOtpError) return { success: false, code: error.code }

@@ -19,6 +19,7 @@ interface AccountFormProps {
   sessionName?: string | null
   locale: string
   onAddPhone?: () => void
+  phoneChangeHref?: string
 }
 
 function PasswordInput({ name, label }: { name: string, label: string }) {
@@ -48,7 +49,7 @@ function PasswordInput({ name, label }: { name: string, label: string }) {
   )
 }
 
-export function AccountForm({ user, sessionName, locale, onAddPhone }: AccountFormProps) {
+export function AccountForm({ user, sessionName, locale, onAddPhone, phoneChangeHref }: AccountFormProps) {
   const t = useTranslations("Account")
   const zaloT = useTranslations("ZaloLogin")
   const [state, formAction, isPending] = useActionState(updateAccount, undefined)
@@ -85,14 +86,20 @@ export function AccountForm({ user, sessionName, locale, onAddPhone }: AccountFo
                 aria-readonly="true"
                 className="h-12 bg-muted/50 text-muted-foreground"
               />
-              <p className="text-xs text-muted-foreground">{t("phoneLocked")}</p>
+              {phoneChangeHref ? (
+                <a href={phoneChangeHref} className="inline-flex min-h-9 items-center text-sm font-semibold text-primary underline underline-offset-2">
+                  {zaloT("changePhone")}
+                </a>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t("phoneLocked")}</p>
+              )}
             </>
           )}
         </div>
 
         <div className="space-y-2 sm:col-span-2">
           <label className="text-xs uppercase tracking-widest text-muted-foreground font-bold">{t("email")}</label>
-          <Input name="email" defaultValue={user?.email || ""} disabled className="h-12 bg-muted/50 opacity-70" />
+          <Input name="email" value={user?.email || ""} disabled className="h-12 bg-muted/50 opacity-70" />
         </div>
       </div>
 

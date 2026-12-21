@@ -41,7 +41,7 @@ type ZaloLoginDialogProps = {
   onSuccess?: () => void | Promise<void>;
   showPasswordLogin?: boolean;
   orderConfirmation?: { phone: string };
-  verifyAccountPhone?: boolean;
+  accountPhone?: "add" | "change";
 };
 
 type SendOtpResponse = {
@@ -78,10 +78,12 @@ export function ZaloLoginDialog({
   onSuccess,
   showPasswordLogin = false,
   orderConfirmation,
-  verifyAccountPhone = false,
+  accountPhone,
 }: ZaloLoginDialogProps) {
   const t = useTranslations("ZaloLogin");
   const loginT = useTranslations("Login");
+  const verifyAccountPhone = Boolean(accountPhone);
+  const changeAccountPhone = accountPhone === "change";
   const initialPhone = orderConfirmation?.phone ?? "";
   const sendOnOpen = Boolean(orderConfirmation && isValidVietnamesePhone(initialPhone));
   const [step, setStep] = useState<"phone" | "otp" | "password">(sendOnOpen ? "otp" : "phone");
@@ -138,7 +140,7 @@ export function ZaloLoginDialog({
   const sendOtpMutation = useMutation({
     mutationFn: async (requestedPhone: string) => {
       const result: SendOtpResponse = verifyAccountPhone
-        ? await sendZaloAccountPhoneCode(requestedPhone)
+        ? await sendZaloAccountPhoneCode(requestedPhone, changeAccountPhone)
         : await sendSignInCode(requestedPhone);
 
       if (!result.success || !result.data) {
@@ -269,6 +271,9 @@ export function ZaloLoginDialog({
   const otpDescription = isSendingOtp ? "otpSending" : sendOtpMutation.isSuccess ? "otpDescription" : "otpDestination";
   const displayPhone = formatVietnamesePhone(phone.replace(/\D/g, ""));
   const maskedPhone = `${displayPhone.slice(0, 3)}•••${displayPhone.slice(-4)}`;
+  const phoneTitle = verifyAccountPhone
+    ? changeAccountPhone ? "changePhone" : "addPhoneTitle"
+    : orderConfirmation ? "phoneLabel" : "title";
 
   return (
     <Dialog
@@ -327,13 +332,13 @@ export function ZaloLoginDialog({
               {loginMode === "password"
                 ? t("passwordAlternative")
                 : step === "phone"
-                  ? t(verifyAccountPhone ? "addPhoneTitle" : orderConfirmation ? "phoneLabel" : "title")
+                  ? t(phoneTitle)
                   : step === "otp"
                     ? t("otpTitle")
                     : t("passwordTitle")}
             </DialogTitle>
             {verifyAccountPhone && step === "phone" && (
-              <DialogDescription>{t("addPhoneDescription")}</DialogDescription>
+              <DialogDescription>{t(changeAccountPhone ? "changePhoneDescription" : "addPhoneDescription")}</DialogDescription>
             )}
             {isOtpStep && (
               <DialogDescription aria-live="polite">
@@ -606,7 +611,7 @@ export function ZaloLoginDialog({
               onClick={() => handleOpenChange(false)}
               disabled={verifyOtpMutation.isPending}
             >
-              {t("skipPhoneVerification")}
+              {t(changeAccountPhone ? "close" : "skipPhoneVerification")}
             </button>
           )}
         </div>

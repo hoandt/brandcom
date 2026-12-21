@@ -18,6 +18,8 @@ interface ProfileClientProps {
   locale: string
   title: string
   phoneVerificationRedirect: string | null
+  phoneChangeAuthorized: boolean
+  phoneChangeError: boolean
 }
 
 interface ProfileResponse {
@@ -27,15 +29,18 @@ interface ProfileResponse {
     phone: string | null
     password: string | null
     canVerifyZaloPhone: boolean
+    canChangeZaloPhone: boolean
   }
 }
 
-export function ProfileClient({ userId, sessionName, locale, title, phoneVerificationRedirect }: ProfileClientProps) {
+export function ProfileClient({
+  userId, sessionName, locale, title, phoneVerificationRedirect, phoneChangeAuthorized, phoneChangeError,
+}: ProfileClientProps) {
   const t = useTranslations("Account")
   const zaloT = useTranslations("ZaloLogin")
   const router = useRouter()
   const queryClient = useQueryClient()
-  const [phoneDialogOpen, setPhoneDialogOpen] = useState(Boolean(phoneVerificationRedirect))
+  const [phoneDialogOpen, setPhoneDialogOpen] = useState(Boolean(phoneVerificationRedirect) || phoneChangeAuthorized)
   const queryKey = ["user-profile", userId] as const
   const { data, isPending, isError, refetch } = useQuery({
     queryKey,
@@ -49,6 +54,10 @@ export function ProfileClient({ userId, sessionName, locale, title, phoneVerific
   })
 
   const canVerifyPhone = Boolean(data?.user.canVerifyZaloPhone)
+  const showPhoneChange = phoneChangeAuthorized && Boolean(data?.user.canChangeZaloPhone)
+  const phoneChangeHref = data?.user.canChangeZaloPhone
+    ? `/api/auth/zalo/start?${new URLSearchParams({ locale, changePhone: "1" })}`
+    : undefined
   const shouldContinue = Boolean(phoneVerificationRedirect && data && !canVerifyPhone)
   useEffect(() => {
     if (shouldContinue && phoneVerificationRedirect) router.replace(phoneVerificationRedirect)
@@ -57,12 +66,16 @@ export function ProfileClient({ userId, sessionName, locale, title, phoneVerific
   function onPhoneDialogOpenChange(open: boolean) {
     setPhoneDialogOpen(open)
     if (!open && phoneVerificationRedirect) router.replace(phoneVerificationRedirect)
+    else if (!open && showPhoneChange) router.replace(`/${locale}/account/profile`)
   }
 
   return (
     <div>
       <CheckoutSectionHeader label={title} />
       <CheckoutSection className="p-4 sm:p-5">
+        {phoneChangeError && (
+          <p role="alert" className="mb-4 text-sm text-destructive">{zaloT("errors.PHONE_CHANGE_REAUTH_REQUIRED")}</p>
+        )}
         {isPending || shouldContinue ? (
           <div className="grid gap-4 sm:grid-cols-2" aria-busy="true" aria-label={t("profileLoading")}>
             <Skeleton className="h-12 rounded-sm" />
@@ -85,12 +98,13 @@ export function ProfileClient({ userId, sessionName, locale, title, phoneVerific
             sessionName={sessionName}
             locale={locale}
             onAddPhone={canVerifyPhone ? () => setPhoneDialogOpen(true) : undefined}
+            phoneChangeHref={phoneChangeHref}
           />
         )}
       </CheckoutSection>
-      {canVerifyPhone && (
+      {(canVerifyPhone || showPhoneChange) && (
         <ZaloLoginDialog
-          verifyAccountPhone
+          accountPhone={showPhoneChange ? "change" : "add"}
           open={phoneDialogOpen}
           onOpenChange={onPhoneDialogOpenChange}
           onSuccess={() => queryClient.invalidateQueries({ queryKey })}
