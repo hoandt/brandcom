@@ -969,6 +969,8 @@
     "continueWithGoogle": "Tiếp tục với Google",
     "continueWithApple": "Tiếp tục với Apple",
     "continueWithZalo": "Tiếp tục với Zalo",
+    "continueWithZaloOtp": "Đăng nhập bằng mã OTP qua Zalo",
+    "zaloSignInError": "Không thể hoàn tất đăng nhập bằng Zalo. Vui lòng thử lại.",
     "socialUnavailable": "Hiện chưa có phương thức đăng nhập nào khả dụng.",
     "orContinueWith": "Hoặc tiếp tục bằng",
     "identifier": "Email hoặc số điện thoại",

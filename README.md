@@ -41,6 +41,18 @@ Put a local logo in `public/` and use a root-relative URL such as `/your-brand-l
 
 Products, categories, content pages, orders, and store settings live in the configured database. Use a separate database for a fully independent brand catalog, then add products through the admin area or the supported import flow. Changing `NEXT_PUBLIC_CART_STORAGE_KEY` prevents carts from colliding when two brands share a parent domain.
 
+## Zalo Social sign-in
+
+Configure these values in the server environment alongside the existing `AUTH_SECRET` or `NEXTAUTH_SECRET`.
+
+```env
+ZALO_APP_ID=your-app-id
+ZALO_SECRET_KEY=your-app-secret-key
+ZALO_REDIRECT_URI=https://your-domain.example/api/auth/zalo/callback
+```
+
+In **Zalo App Management → Login**, add the Web platform and register the exact `ZALO_REDIRECT_URI` on the storefront origin. Restart the application to show **Continue with Zalo** on the storefront login page. First-time sign-in creates a customer account keyed to the Zalo app and user ID. [Zalo callback configuration](https://docs.zaloplatforms.com/docs/Social/social-api/tham-khao/cau-hinh-app-callback-url)
+
 ## Zalo phone OTP service
 
 Vietnamese checkout authenticates customers through a server-side OTP service. Configure these values only in the server environment; never expose them through `NEXT_PUBLIC_*` variables.

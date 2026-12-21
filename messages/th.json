@@ -969,6 +969,8 @@
     "continueWithGoogle": "ดำเนินการต่อด้วย Google",
     "continueWithApple": "ดำเนินการต่อด้วย Apple",
     "continueWithZalo": "ดำเนินการต่อด้วย Zalo",
+    "continueWithZaloOtp": "เข้าสู่ระบบด้วยรหัส OTP ทาง Zalo",
+    "zaloSignInError": "เข้าสู่ระบบด้วย Zalo ไม่สำเร็จ โปรดลองอีกครั้ง",
     "socialUnavailable": "ขณะนี้ยังไม่มีวิธีเข้าสู่ระบบที่พร้อมใช้งาน",
     "orContinueWith": "หรือดำเนินการต่อด้วย",
     "identifier": "อีเมลหรือหมายเลขโทรศัพท์",

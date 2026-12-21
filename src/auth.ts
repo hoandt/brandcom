@@ -8,7 +8,14 @@ import { authConfig } from "./auth.config";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { getAppleClientSecret } from "./lib/apple-auth";
 import { verifyZaloOtp } from "@/lib/auth/zalo-otp-service";
-import { findOrCreateZaloUser } from "@/lib/auth/zalo-user";
+import { findOrCreateZaloOAuthUser, findOrCreateZaloUser } from "@/lib/auth/zalo-user";
+import {
+  clearZaloOAuthFlow,
+  fetchZaloOAuthProfile,
+  getZaloOAuthConfig,
+  readZaloOAuthFlow,
+  zaloOAuthProviderId,
+} from "@/lib/auth/zalo-oauth";
 import { isAdminEmail } from "@/lib/admin-access";
 import { normalizeVietnamesePhone } from "@/lib/auth/phone-otp";
 import type { NextAuthConfig } from "next-auth";
@@ -38,6 +45,31 @@ if (hasAppleConfiguration) {
     AppleProvider({
       clientId: process.env.NEXT_PUBLIC_APPLE_CLIENT_ID!,
       clientSecret: appleClientSecret,
+    }),
+  );
+}
+
+const zaloOAuth = getZaloOAuthConfig();
+if (zaloOAuth) {
+  providers.push(
+    CredentialsProvider({
+      id: zaloOAuthProviderId,
+      name: "Zalo",
+      credentials: { code: {}, state: {} },
+      async authorize({ code, state }) {
+        if (typeof code !== "string" || !code || typeof state !== "string") return null;
+
+        const flow = await readZaloOAuthFlow(zaloOAuth, state);
+        if (!flow) return null;
+
+        await clearZaloOAuthFlow(zaloOAuth, state);
+        try {
+          const profile = await fetchZaloOAuthProfile(zaloOAuth, code, flow.verifier);
+          return await findOrCreateZaloOAuthUser(zaloOAuth.appId, profile);
+        } catch {
+          throw new Error("Unable to complete Zalo account sign-in");
+        }
+      },
     }),
   );
 }

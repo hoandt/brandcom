@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 
 export { PhonePasswordLoginForm } from "@/components/auth/phone-password-login-form"
 
-export function ZaloLoginButton({
+export function ZaloOtpLoginButton({
   redirectTo,
 }: {
   redirectTo?: string
@@ -27,7 +27,7 @@ export function ZaloLoginButton({
         className="h-12 w-full rounded-lg text-xs font-semibold uppercase tracking-wider"
         onClick={() => setOpen(true)}
       >
-        {t("continueWithZalo")}
+        {t("continueWithZaloOtp")}
       </Button>
       <ZaloLoginDialog
         open={open}

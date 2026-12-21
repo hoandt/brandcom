@@ -1,29 +1,21 @@
 import { signIn } from "@/auth"
 import {
   PhonePasswordLoginForm,
-  ZaloLoginButton,
+  ZaloOtpLoginButton,
 } from "@/components/auth/store-login-tools"
 import { Button } from "@/components/ui/button"
+import { safeStoreLoginRedirect } from "@/lib/auth/store-login-redirect"
+import { getZaloOAuthConfig } from "@/lib/auth/zalo-oauth"
 import { getTranslations } from "next-intl/server"
 
-function safeRedirectTo(value: string | undefined, locale: string) {
-  const fallback = `/${locale}/account`
-
-  if (!value?.startsWith("/") || value.startsWith("//")) {
-    return fallback
-  }
-
-  return value
-}
-
 export default async function LoginPage(props: {
-  searchParams: Promise<{ redirectTo?: string }>
+  searchParams: Promise<{ redirectTo?: string; zaloError?: string }>
   params: Promise<{ locale: string }>
 }) {
   const searchParams = await props.searchParams
   const { locale } = await props.params
   const t = await getTranslations({ locale, namespace: "Login" })
-  const redirectTo = safeRedirectTo(searchParams.redirectTo, locale)
+  const redirectTo = safeStoreLoginRedirect(searchParams.redirectTo, locale)
   const isVietnameseMarket = locale === "vi"
   const hasGoogle = Boolean(
     process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
@@ -34,7 +26,8 @@ export default async function LoginPage(props: {
       process.env.APPLE_KEY_ID &&
       process.env.APPLE_PRIVATE_KEY,
   )
-  const hasSocialProvider = hasGoogle || hasApple
+  const hasZalo = Boolean(getZaloOAuthConfig())
+  const hasSocialProvider = hasGoogle || hasApple || hasZalo
 
   return (
     <div className="container mx-auto max-w-md px-4 py-24">
@@ -48,6 +41,12 @@ export default async function LoginPage(props: {
       </div>
 
       <div className="flex flex-col gap-3">
+        {searchParams.zaloError === "1" && (
+          <p role="alert" className="text-center text-sm text-destructive">
+            {t("zaloSignInError")}
+          </p>
+        )}
+
         {isVietnameseMarket ? (
           <>
             <PhonePasswordLoginForm redirectTo={redirectTo} />
@@ -61,7 +60,6 @@ export default async function LoginPage(props: {
                 </span>
               </div>
             </div>
-            <ZaloLoginButton redirectTo={redirectTo} />
           </>
         ) : (
           <>
@@ -106,6 +104,22 @@ export default async function LoginPage(props: {
             )}
           </>
         )}
+
+        {hasZalo && (
+          <form action="/api/auth/zalo/start" method="get">
+            <input type="hidden" name="locale" value={locale} />
+            <input type="hidden" name="redirectTo" value={redirectTo} />
+            <Button
+              type="submit"
+              variant="outline"
+              className="h-12 w-full rounded-sm text-xs font-semibold uppercase tracking-wider"
+            >
+              {t("continueWithZalo")}
+            </Button>
+          </form>
+        )}
+
+        {isVietnameseMarket && <ZaloOtpLoginButton redirectTo={redirectTo} />}
       </div>
     </div>
   )

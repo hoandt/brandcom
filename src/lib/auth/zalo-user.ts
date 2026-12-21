@@ -1,7 +1,9 @@
 import "server-only";
 
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { formatVietnamesePhone } from "@/lib/auth/phone-otp";
+import { zaloOAuthProviderId } from "@/lib/auth/zalo-oauth";
 
 function getFrontendHostname() {
   const configuredUrl =
@@ -81,4 +83,38 @@ export async function findOrCreateZaloUser(phone: string) {
       },
     });
   });
+}
+
+export async function findOrCreateZaloOAuthUser(
+  appId: string,
+  profile: { id: string; name: string | null; image: string | null },
+) {
+  const identity = {
+    provider: zaloOAuthProviderId,
+    providerAccountId: `${appId}:${profile.id}`,
+  };
+  const where = { provider_providerAccountId: identity };
+  const select = { user: { select: { id: true, name: true, email: true, image: true } } };
+  const existing = await prisma.account.findUnique({ where, select });
+  if (existing) return existing.user;
+
+  try {
+    const account = await prisma.account.create({
+      data: {
+        ...identity,
+        type: "oauth",
+        user: { create: { name: profile.name, image: profile.image } },
+      },
+      select,
+    });
+    return account.user;
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
+      throw error;
+    }
+
+    // The nested write rolls back if a concurrent callback creates this account first.
+    const account = await prisma.account.findUniqueOrThrow({ where, select });
+    return account.user;
+  }
 }

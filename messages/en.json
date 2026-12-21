@@ -969,6 +969,8 @@
     "continueWithGoogle": "Continue with Google",
     "continueWithApple": "Continue with Apple",
     "continueWithZalo": "Continue with Zalo",
+    "continueWithZaloOtp": "Sign in with Zalo OTP",
+    "zaloSignInError": "Zalo sign-in could not be completed. Please try again.",
     "socialUnavailable": "No sign-in method is currently available.",
     "orContinueWith": "Or continue with",
     "identifier": "Email or phone number",
