@@ -73,8 +73,8 @@ export async function beginZaloOAuth(
     verifier = Array.from({ length: 43 }, () => verifierAlphabet[randomInt(verifierAlphabet.length)]).join("")
   } while (!/[A-Z]/.test(verifier) || !/[a-z]/.test(verifier) || !/[0-9]/.test(verifier))
 
-  // Zalo hashes the ASCII verifier and uses standard Base64 without padding.
-  const challenge = createHash("sha256").update(verifier, "ascii").digest("base64").replace(/=+$/, "")
+  // Zalo's token endpoint expects the unpadded Base64url S256 challenge.
+  const challenge = createHash("sha256").update(verifier, "ascii").digest("base64url")
   const cookieName = flowCookieName(config, state)
   const encryptedFlow = await encode({
     token: { state, appId: config.appId, verifier, locale, redirectTo },
@@ -123,8 +123,45 @@ const profileSchema = z.object({
   error: z.literal(0).optional(),
 })
 
+const providerErrorCode = z.union([z.number().int(), z.string().regex(/^-?\d{1,8}$/)]).optional().catch(undefined)
+const providerErrorSchema = z.object({ error: providerErrorCode, error_code: providerErrorCode })
+
+export class ZaloOAuthError extends Error {}
+
+async function requestZaloOAuth<T>(
+  step: "token exchange" | "profile lookup",
+  url: string,
+  init: RequestInit,
+  schema: z.ZodType<T>,
+) {
+  const response = await fetch(url, {
+    ...init,
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => {
+    throw new ZaloOAuthError(`Zalo ${step} request failed`)
+  })
+
+  const body: unknown = await response.json().catch(() => null)
+  const parsed = schema.safeParse(body)
+  if (response.ok && parsed.success) return parsed.data
+
+  const providerError = providerErrorSchema.safeParse(body)
+  const code = providerError.success ? providerError.data.error ?? providerError.data.error_code : undefined
+  const details = [`HTTP ${response.status}`]
+  if (code !== undefined && Number(code) !== 0) {
+    details.push(`Zalo error ${code}`)
+  } else if (response.ok && !parsed.success) {
+    const fields = parsed.error.issues.map((issue) => issue.path.join(".") || "response")
+    details.push(`invalid ${[...new Set(fields)].join(", ")}`)
+  }
+
+  throw new ZaloOAuthError(`Zalo ${step} failed (${details.join(", ")})`)
+}
+
 export async function fetchZaloOAuthProfile(config: ZaloOAuthConfig, code: string, verifier: string) {
-  const tokenResponse = await fetch("https://oauth.zaloapp.com/v4/access_token", {
+  const token = await requestZaloOAuth("token exchange", "https://oauth.zaloapp.com/v4/access_token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", secret_key: config.secretKey },
     body: new URLSearchParams({
@@ -133,26 +170,16 @@ export async function fetchZaloOAuthProfile(config: ZaloOAuthConfig, code: strin
       grant_type: "authorization_code",
       code_verifier: verifier,
     }),
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  })
-  const token = tokenResponse.ok ? tokenSchema.safeParse(await tokenResponse.json().catch(() => null)) : null
-  if (!token?.success) throw new Error("Zalo authorization code exchange failed")
+  }, tokenSchema)
 
-  const profileResponse = await fetch("https://graph.zalo.me/v2.0/me?fields=id,name,picture", {
-    headers: { access_token: token.data.access_token },
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  })
-  const profile = profileResponse.ok ? profileSchema.safeParse(await profileResponse.json().catch(() => null)) : null
-  if (!profile?.success) throw new Error("Zalo profile request failed")
+  const profile = await requestZaloOAuth("profile lookup", "https://graph.zalo.me/v2.0/me?fields=id,name,picture", {
+    headers: { access_token: token.access_token },
+  }, profileSchema)
 
-  const pictureUrl = profile.data.picture?.data?.url
+  const pictureUrl = profile.picture?.data?.url
   return {
-    id: profile.data.id,
-    name: profile.data.name?.trim() || null,
+    id: profile.id,
+    name: profile.name?.trim() || null,
     image: pictureUrl?.startsWith("https://") && URL.canParse(pictureUrl) ? pictureUrl : null,
   }
 }

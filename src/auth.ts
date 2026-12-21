@@ -14,6 +14,7 @@ import {
   fetchZaloOAuthProfile,
   getZaloOAuthConfig,
   readZaloOAuthFlow,
+  ZaloOAuthError,
   zaloOAuthProviderId,
 } from "@/lib/auth/zalo-oauth";
 import { isAdminEmail } from "@/lib/admin-access";
@@ -66,8 +67,9 @@ if (zaloOAuth) {
         try {
           const profile = await fetchZaloOAuthProfile(zaloOAuth, code, flow.verifier);
           return await findOrCreateZaloOAuthUser(zaloOAuth.appId, profile);
-        } catch {
-          throw new Error("Unable to complete Zalo account sign-in");
+        } catch (error) {
+          if (error instanceof ZaloOAuthError) throw error;
+          throw new Error("Unable to save the Zalo customer account");
         }
       },
     }),
