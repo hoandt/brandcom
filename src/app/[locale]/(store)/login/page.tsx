@@ -29,8 +29,8 @@ export default async function LoginPage(props: {
   )
   const hasZalo = Boolean(getZaloOAuthConfig())
   const hasSocialProvider = hasGoogle || hasApple || hasZalo
-  const zaloRegionBlocked = searchParams.zaloError === "region"
-  const openZaloOtp = zaloRegionBlocked && Boolean(process.env.ZALO_OTP_SERVICE_URL?.trim())
+  const zaloUnavailable = searchParams.zaloError === "unavailable" || searchParams.zaloError === "region"
+  const openZaloOtp = zaloUnavailable && Boolean(process.env.ZALO_OTP_SERVICE_URL?.trim())
 
   return (
     <div className="container mx-auto max-w-md px-4 py-24">
@@ -44,9 +44,9 @@ export default async function LoginPage(props: {
       </div>
 
       <div className="flex flex-col gap-3">
-        {(searchParams.zaloError === "1" || zaloRegionBlocked) && (
+        {(searchParams.zaloError === "1" || zaloUnavailable) && (
           <p role="alert" className="text-center text-sm text-destructive">
-            {t(zaloRegionBlocked ? "zaloWebUnavailable" : "zaloSignInError")}
+            {t(zaloUnavailable ? "zaloWebUnavailable" : "zaloSignInError")}
           </p>
         )}
 

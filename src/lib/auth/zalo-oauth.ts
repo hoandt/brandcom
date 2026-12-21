@@ -1,6 +1,8 @@
 import "server-only"
 
 import { createHash, randomBytes, randomInt } from "node:crypto"
+import { get } from "node:https"
+import { json } from "node:stream/consumers"
 import { cookies } from "next/headers"
 import { decode, encode } from "next-auth/jwt"
 import { z } from "zod"
@@ -163,7 +165,31 @@ const providerErrorCode = z.union([z.number().int(), z.string().regex(/^-?\d{1,8
 const providerErrorSchema = z.object({ error: providerErrorCode, error_code: providerErrorCode })
 
 export class ZaloOAuthError extends Error {}
-export class ZaloProfileRegionError extends ZaloOAuthError {}
+export class ZaloProfileUnavailableError extends ZaloOAuthError {}
+
+function requestZaloProfileThroughTunnel(
+  url: string,
+  headers: HeadersInit | undefined,
+  port: string,
+  signal: AbortSignal,
+) {
+  const endpoint = new URL(url)
+  return new Promise<Pick<Response, "status" | "ok" | "json">>((resolve, reject) => {
+    get(endpoint, {
+      hostname: "127.0.0.1",
+      port,
+      // Keep the Zalo TLS identity and HTTP host when connecting to the SSH listener.
+      servername: endpoint.hostname,
+      headers: { ...Object.fromEntries(new Headers(headers)), host: endpoint.host },
+      agent: false,
+      rejectUnauthorized: true,
+      signal,
+    }, (response) => {
+      const status = response.statusCode ?? 502
+      resolve({ status, ok: status >= 200 && status < 300, json: () => json(response) })
+    }).once("error", reject)
+  })
+}
 
 async function requestZaloOAuth<T>(
   step: "token exchange" | "profile lookup",
@@ -171,16 +197,22 @@ async function requestZaloOAuth<T>(
   init: RequestInit,
   schema: z.ZodType<T>,
 ) {
-  const response = await fetch(url, {
-    ...init,
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  }).catch(() => {
-    throw new ZaloOAuthError(`Zalo ${step} request failed`)
-  })
+  const signal = AbortSignal.timeout(10_000)
+  const tunnelPort = step === "profile lookup" ? process.env.ZALO_PROFILE_TUNNEL_PORT?.trim() : undefined
+  const request = tunnelPort
+    ? requestZaloProfileThroughTunnel(url, init.headers, tunnelPort, signal)
+    : fetch(url, { ...init, cache: "no-store", redirect: "error", signal })
+  function throwRequestFailure(): never {
+    const message = `Zalo ${step} request failed`
+    if (tunnelPort) throw new ZaloProfileUnavailableError(message)
+    throw new ZaloOAuthError(message)
+  }
 
-  const body: unknown = await response.json().catch(() => null)
+  const response = await request.catch(throwRequestFailure)
+  const body: unknown = await response.json().catch((error: unknown) => {
+    if (tunnelPort && !(error instanceof SyntaxError)) throwRequestFailure()
+    return null
+  })
   const parsed = schema.safeParse(body)
   if (response.ok && parsed.success) return parsed.data
 
@@ -196,7 +228,7 @@ async function requestZaloOAuth<T>(
 
   const message = `Zalo ${step} failed (${details.join(", ")})`
   if (step === "profile lookup" && Number(code) === -501) {
-    throw new ZaloProfileRegionError(message)
+    throw new ZaloProfileUnavailableError(message)
   }
   throw new ZaloOAuthError(message)
 }
