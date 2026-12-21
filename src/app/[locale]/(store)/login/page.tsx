@@ -6,6 +6,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { safeStoreLoginRedirect } from "@/lib/auth/store-login-redirect"
 import { getZaloOAuthConfig } from "@/lib/auth/zalo-oauth"
+import { MessageCircleMore } from "lucide-react"
 import { getTranslations } from "next-intl/server"
 
 export default async function LoginPage(props: {
@@ -28,6 +29,8 @@ export default async function LoginPage(props: {
   )
   const hasZalo = Boolean(getZaloOAuthConfig())
   const hasSocialProvider = hasGoogle || hasApple || hasZalo
+  const zaloRegionBlocked = searchParams.zaloError === "region"
+  const openZaloOtp = zaloRegionBlocked && Boolean(process.env.ZALO_OTP_SERVICE_URL?.trim())
 
   return (
     <div className="container mx-auto max-w-md px-4 py-24">
@@ -41,9 +44,9 @@ export default async function LoginPage(props: {
       </div>
 
       <div className="flex flex-col gap-3">
-        {searchParams.zaloError === "1" && (
+        {(searchParams.zaloError === "1" || zaloRegionBlocked) && (
           <p role="alert" className="text-center text-sm text-destructive">
-            {t("zaloSignInError")}
+            {t(zaloRegionBlocked ? "zaloWebUnavailable" : "zaloSignInError")}
           </p>
         )}
 
@@ -114,12 +117,13 @@ export default async function LoginPage(props: {
               variant="outline"
               className="h-12 w-full rounded-sm text-xs font-semibold uppercase tracking-wider"
             >
+              <MessageCircleMore className="size-4" aria-hidden="true" />
               {t("continueWithZalo")}
             </Button>
           </form>
         )}
 
-        {isVietnameseMarket && <ZaloOtpLoginButton redirectTo={redirectTo} />}
+        {(isVietnameseMarket || openZaloOtp) && <ZaloOtpLoginButton redirectTo={redirectTo} initialOpen={openZaloOtp} />}
       </div>
     </div>
   )

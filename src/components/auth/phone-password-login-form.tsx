@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useTranslations } from "next-intl"
 import { useRouter } from "next/navigation"
 import { useMutation } from "@tanstack/react-query"
-import { Eye, EyeOff, Loader2 } from "lucide-react"
+import { Eye, EyeOff, Loader2, LogIn } from "lucide-react"
 
 import { signInWithPhonePassword } from "@/app/actions/zalo-auth"
 import { isValidVietnamesePhone } from "@/lib/auth/phone-otp"
@@ -132,8 +132,10 @@ export function PhonePasswordLoginForm({
           password.length === 0
         }
       >
-        {loginMutation.isPending && (
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        {loginMutation.isPending ? (
+          <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
+        ) : (
+          <LogIn className="size-4" aria-hidden="true" />
         )}
         {loginMutation.isPending ? t("signingIn") : t("signIn")}
       </Button>

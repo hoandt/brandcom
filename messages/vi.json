@@ -982,6 +982,7 @@
     "continueWithZalo": "Tiếp tục với Zalo",
     "continueWithZaloOtp": "Đăng nhập bằng mã OTP qua Zalo",
     "zaloSignInError": "Không thể hoàn tất đăng nhập bằng Zalo. Vui lòng thử lại.",
+    "zaloWebUnavailable": "Đăng nhập trực tiếp bằng Zalo đang tạm thời gián đoạn.",
     "socialUnavailable": "Hiện chưa có phương thức đăng nhập nào khả dụng.",
     "orContinueWith": "Hoặc tiếp tục bằng",
     "identifier": "Email hoặc số điện thoại",

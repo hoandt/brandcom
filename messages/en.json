@@ -982,6 +982,7 @@
     "continueWithZalo": "Continue with Zalo",
     "continueWithZaloOtp": "Sign in with Zalo OTP",
     "zaloSignInError": "Zalo sign-in could not be completed. Please try again.",
+    "zaloWebUnavailable": "Zalo web sign-in is temporarily unavailable.",
     "socialUnavailable": "No sign-in method is currently available.",
     "orContinueWith": "Or continue with",
     "identifier": "Email or phone number",

@@ -163,6 +163,7 @@ const providerErrorCode = z.union([z.number().int(), z.string().regex(/^-?\d{1,8
 const providerErrorSchema = z.object({ error: providerErrorCode, error_code: providerErrorCode })
 
 export class ZaloOAuthError extends Error {}
+export class ZaloProfileRegionError extends ZaloOAuthError {}
 
 async function requestZaloOAuth<T>(
   step: "token exchange" | "profile lookup",
@@ -193,7 +194,11 @@ async function requestZaloOAuth<T>(
     details.push(`invalid ${[...new Set(fields)].join(", ")}`)
   }
 
-  throw new ZaloOAuthError(`Zalo ${step} failed (${details.join(", ")})`)
+  const message = `Zalo ${step} failed (${details.join(", ")})`
+  if (step === "profile lookup" && Number(code) === -501) {
+    throw new ZaloProfileRegionError(message)
+  }
+  throw new ZaloOAuthError(message)
 }
 
 export async function fetchZaloOAuthProfile(config: ZaloOAuthConfig, code: string, verifier: string) {

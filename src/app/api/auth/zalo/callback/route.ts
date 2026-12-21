@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { AuthError } from "next-auth"
 
 import { auth, signIn } from "@/auth"
 import {
@@ -8,6 +9,7 @@ import {
   readZaloOAuthFlow,
   zaloOAuthProviderId,
   zaloOAuthResponseHeaders,
+  ZaloProfileRegionError,
 } from "@/lib/auth/zalo-oauth"
 
 export async function GET(request: NextRequest) {
@@ -17,6 +19,7 @@ export async function GET(request: NextRequest) {
   const flow = config && state ? await readZaloOAuthFlow(config, state) : null
   const origin = config?.origin ?? request.nextUrl.origin
   const responseOptions = { status: 303, headers: zaloOAuthResponseHeaders }
+  let profileRegionBlocked = false
 
   if (config && flow) {
     const phoneChangeUserId = flow.phoneChangeUserId
@@ -29,7 +32,11 @@ export async function GET(request: NextRequest) {
         state: flow.state,
         redirect: false,
         redirectTo: "/",
-      }).catch(() => null)
+      }).catch((error: unknown) => {
+        const cause = error instanceof AuthError ? error.cause?.err : error
+        profileRegionBlocked = cause instanceof ZaloProfileRegionError
+        return null
+      })
 
       if (typeof result === "string" && new URL(result, origin).pathname === "/") {
         if (phoneChangeUserId) {
@@ -52,7 +59,7 @@ export async function GET(request: NextRequest) {
   }
 
   const login = new URL(`/${flow?.locale ?? "vi"}/login`, origin)
-  login.searchParams.set("zaloError", "1")
+  login.searchParams.set("zaloError", profileRegionBlocked ? "region" : "1")
   if (flow) login.searchParams.set("redirectTo", flow.redirectTo)
   return NextResponse.redirect(login, responseOptions)
 }
