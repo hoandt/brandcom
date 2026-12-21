@@ -1,39 +1,23 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { DELETED_ORDER_STATUS } from "@/lib/order-management";
+import { noStoreHeaders as headers } from "@/lib/storefront-cache";
+import { getStorefrontCustomer, storefrontOrderWhere } from "@/lib/storefront-order-access";
 
 export async function GET(req: Request) {
   try {
-    const session = await auth();
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const customer = await getStorefrontCustomer();
+    if (!customer) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
     }
 
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status") || "all";
 
-    // Find the user ID
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email }
-    });
-
-    // Build the query
-    const whereClause: any = {
-      NOT: { orderStatus: DELETED_ORDER_STATUS },
-      OR: [
-        { userId: user?.id },
-        { customerEmail: session.user.email }
-      ]
-    };
-
-    if (status !== "all") {
-      whereClause.orderStatus = status.toUpperCase();
-    }
+    const baseWhere = storefrontOrderWhere(customer);
 
     // Fetch orders
     const orders = await prisma.order.findMany({
-      where: whereClause,
+      where: { ...baseWhere, ...(status !== "all" && { orderStatus: status.toUpperCase() }) },
       include: {
         items: true
       },
@@ -59,17 +43,9 @@ export async function GET(req: Request) {
     const variantMap = Object.fromEntries(variants.map(v => [v.id, v]));
 
     // Fetch counts for all statuses
-    const baseWhereClause = {
-      NOT: { orderStatus: DELETED_ORDER_STATUS },
-      OR: [
-        { userId: user?.id },
-        { customerEmail: session.user.email }
-      ]
-    };
-
     const countsData = await prisma.order.groupBy({
       by: ['orderStatus'],
-      where: baseWhereClause,
+      where: baseWhere,
       _count: {
         id: true,
       },
@@ -91,9 +67,9 @@ export async function GET(req: Request) {
       counts.all += item._count.id;
     });
 
-    return NextResponse.json({ orders, variantMap, counts });
+    return NextResponse.json({ orders, variantMap, counts }, { headers });
   } catch (error) {
     console.error("Error fetching orders:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500, headers });
   }
 }

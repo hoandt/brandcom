@@ -7,7 +7,7 @@ import { vietQrAppPlatform } from "@/lib/vietqr-bank-apps";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  if (!(await auth())?.user?.email) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers });
+  if (!(await auth())?.user?.id) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers });
 
   const platform = vietQrAppPlatform.safeParse(new URL(request.url).searchParams.get("platform") ?? "android");
   if (!platform.success) return NextResponse.json({ error: "INVALID_PLATFORM" }, { status: 400, headers });

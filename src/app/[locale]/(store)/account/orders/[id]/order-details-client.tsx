@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { BuyAgainButton } from "@/components/account/buy-again-button";
 import { OrderCancelButton } from "@/components/account/order-cancel-button";
+import { OrderPhoneSignIn } from "@/components/account/order-phone-sign-in";
 import { OrderProgress } from "@/components/account/order-progress";
 import { CheckoutSection, CheckoutSectionHeader } from "@/components/checkout/checkout-layout";
 import { PaymentSupportButton } from "@/components/checkout/payment-support-button";
@@ -13,15 +14,17 @@ import { VietQrPayment } from "@/components/checkout/vietqr-payment";
 import { VietQrReportTime } from "@/components/checkout/vietqr-report-time";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { isPendingVietQrOrder, useStorefrontOrder } from "@/lib/storefront-order-query";
+import { isPendingVietQrOrder, OrderSignInRequired, useStorefrontOrder } from "@/lib/storefront-order-query";
 import { formatPrice } from "@/lib/utils";
 
 const panel = "rounded-[14px] border border-border/65 bg-card";
 
-export function OrderDetailsClient({ id, locale }: { id: string; locale: string }) {
+export function OrderDetailsClient({ id, locale, hasZaloWebLogin }: { id: string; locale: string; hasZaloWebLogin: boolean }) {
   const t = useTranslations("Account");
   const ordersHref = `/${locale}/account/orders`;
-  const { data, isPending, isError, isFetching, refetch } = useStorefrontOrder(id);
+  const { data, error, isPending, isError, isFetching, refetch } = useStorefrontOrder(id);
+
+  if (error instanceof OrderSignInRequired) return <OrderPhoneSignIn hasZaloWebLogin={hasZaloWebLogin} />;
 
   if (isPending) {
     return (

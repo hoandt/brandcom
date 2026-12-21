@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { CassoDeeplinkError } from "@/lib/casso-deeplink";
 import { createCassoCheckoutDeeplink } from "@/lib/casso-vietqr.server";
 import { getCheckoutBankPayment } from "@/lib/order-bank-link.server";
 import { noStoreHeaders as headers } from "@/lib/storefront-cache";
+import { getStorefrontCustomer } from "@/lib/storefront-order-access";
 import { vietQrAppId, vietQrAppPlatform } from "@/lib/vietqr-bank-apps";
 import { bankCheckoutReceiptSchema } from "@/lib/vietqr-checkout-navigation";
 
@@ -22,13 +22,13 @@ export async function POST(request: Request) {
   if (request.headers.get("sec-fetch-site") === "cross-site") return failure("FORBIDDEN", 403);
 
   try {
-    const email = (await auth())?.user?.email;
-    if (!email) return failure("UNAUTHORIZED", 401);
+    const customer = await getStorefrontCustomer();
+    if (!customer) return failure("UNAUTHORIZED", 401);
     const input = inputSchema.safeParse(await request.json().catch(() => null));
     if (!input.success) return failure("INVALID_BANK_SELECTION", 400);
 
     const { orderId, app, platform } = input.data;
-    const result = await getCheckoutBankPayment({ orderId, email });
+    const result = await getCheckoutBankPayment({ orderId, customer });
     if ("error" in result) return failure(result.error, result.status);
     if (!result.payment) return failure("PAYMENT_DETAILS_UNAVAILABLE", 409);
 

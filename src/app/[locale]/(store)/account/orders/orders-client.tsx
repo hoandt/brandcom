@@ -4,12 +4,18 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
-import { PackageOpen, Store, Loader2 } from "lucide-react"
+import { useTranslations } from "next-intl"
+import { PackageOpen, Store } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { formatPrice } from "@/lib/utils"
 import { BuyAgainButton } from "@/components/account/buy-again-button"
+import { OrderPhoneSignIn } from "@/components/account/order-phone-sign-in"
+import { OrderSignInRequired } from "@/lib/storefront-order-query"
 
 interface OrdersClientProps {
+  customerId: string;
+  hasZaloWebLogin: boolean;
   locale: string;
   initialStatus: string;
   translations: {
@@ -61,7 +67,8 @@ interface OrdersResponse {
   counts: Record<string, number>;
 }
 
-export function OrdersClient({ locale, initialStatus, translations }: OrdersClientProps) {
+export function OrdersClient({ customerId, hasZaloWebLogin, locale, initialStatus, translations }: OrdersClientProps) {
+  const t = useTranslations("Account")
   const [currentStatus, setCurrentStatus] = useState(initialStatus)
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
@@ -73,13 +80,15 @@ export function OrdersClient({ locale, initialStatus, translations }: OrdersClie
     { id: "cancelled", label: translations.ordersCancelled },
   ]
 
-  const { data, isLoading, isFetching } = useQuery({
-    queryKey: ["orders", currentStatus],
-    queryFn: async () => {
-      const res = await fetch(`/api/user/orders?status=${currentStatus}`)
-      if (!res.ok) throw new Error("Failed to fetch")
+  const { data, error, isError, isPending, isFetching, refetch } = useQuery({
+    queryKey: ["orders", customerId, currentStatus],
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/user/orders?${new URLSearchParams({ status: currentStatus })}`, { signal, cache: "no-store" })
+      if (res.status === 401) throw new OrderSignInRequired("Sign in to load orders")
+      if (!res.ok) throw new Error("Failed to load orders")
       return (await res.json()) as OrdersResponse
     },
+    retry: (failureCount, error) => !(error instanceof OrderSignInRequired) && failureCount < 3,
     refetchOnWindowFocus: false,
     staleTime: 1000 * 60 * 5, // Cache for 5 minutes
   })
@@ -121,6 +130,8 @@ export function OrdersClient({ locale, initialStatus, translations }: OrdersClie
     window.addEventListener("popstate", handleHistoryChange)
     return () => window.removeEventListener("popstate", handleHistoryChange)
   }, [])
+
+  if (error instanceof OrderSignInRequired) return <OrderPhoneSignIn hasZaloWebLogin={hasZaloWebLogin} />
 
   const orders = data?.orders || []
   const variantMap = new Map(Object.entries(data?.variantMap || {}))
@@ -171,14 +182,22 @@ export function OrdersClient({ locale, initialStatus, translations }: OrdersClie
 
       {/* Orders List */}
       <div className="flex-1 flex flex-col bg-muted/20 sm:bg-muted/5 p-0 sm:p-3 pb-10 sm:pb-3 min-h-[300px] justify-center">
-        {isLoading ? (
-          <div className="flex justify-center items-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-primary/70" />
+        {isPending ? (
+          <div className="space-y-3 p-3" role="status" aria-label={t("ordersLoading")}>
+            <Skeleton className="h-28 rounded-sm" />
+            <Skeleton className="h-28 rounded-sm" />
+          </div>
+        ) : isError ? (
+          <div className="flex flex-col items-center gap-3 p-4 text-center">
+            <p role="alert" className="text-sm text-destructive">{t("ordersLoadError")}</p>
+            <Button type="button" variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+              {t("orderRetry")}
+            </Button>
           </div>
         ) : orders.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-6 opacity-50 bg-card">
             <PackageOpen className="w-12 h-12 mb-3 text-muted-foreground" />
-            <p className="text-muted-foreground uppercase tracking-widest text-xs">No orders found.</p>
+            <p className="text-muted-foreground uppercase tracking-widest text-xs">{t("ordersEmpty")}</p>
           </div>
         ) : (
           <div className={`space-y-2 sm:space-y-3 transition-opacity duration-200 ${isFetching ? "opacity-60" : "opacity-100"}`}>

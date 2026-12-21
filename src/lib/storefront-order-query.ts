@@ -2,6 +2,8 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { VietQrPaymentDetails } from "@/lib/vietqr";
 
+export class OrderSignInRequired extends Error {}
+
 interface OrderItem {
   id: string;
   variantId: string;
@@ -49,23 +51,25 @@ export function storefrontOrderQueryOptions(id: string) {
     queryFn: async ({ signal }): Promise<StorefrontOrderDetails | null> => {
       const response = await fetch(`/api/orders/${encodeURIComponent(id)}`, { cache: "no-store", signal });
       if (response.status === 404) return null;
+      if (response.status === 401) throw new OrderSignInRequired("Sign in to load this order");
       if (!response.ok) throw new Error("Failed to load order details");
       return response.json();
     },
+    retry: (failureCount, error) => !(error instanceof OrderSignInRequired) && failureCount < 3,
     staleTime: 30_000,
     refetchOnWindowFocus: ({ state }) => {
       const order = state.data?.order;
-      if (isPendingVietQrOrder(order)) return false;
+      if (state.error instanceof OrderSignInRequired || isPendingVietQrOrder(order)) return false;
       return order?.orderStatus === "PENDING" || order?.orderStatus === "PROCESSING" || order?.orderStatus === "SHIPPED";
     },
-    refetchInterval: ({ state }) => isPendingVietQrOrder(state.data?.order) ? 10_000 : false,
+    refetchInterval: ({ state }) => !(state.error instanceof OrderSignInRequired) && isPendingVietQrOrder(state.data?.order) ? 10_000 : false,
   });
 }
 
 export function useStorefrontOrder(id: string) {
   const query = useQuery(storefrontOrderQueryOptions(id));
   const { refetch } = query;
-  const pending = isPendingVietQrOrder(query.data?.order);
+  const pending = !(query.error instanceof OrderSignInRequired) && isPendingVietQrOrder(query.data?.order);
 
   useEffect(() => {
     if (!pending) return;

@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   const bank = checkoutBankSelectionSchema.safeParse(parseField(form?.get("bank") ?? null));
   if (!input.success || !bank.success) return failure("CHECKOUT_FAILED");
 
-  if (!(await auth())?.user?.email) return failure("CHECKOUT_FAILED");
+  if (!(await auth())?.user?.id) return failure("CHECKOUT_FAILED");
   if (!getVietQrConfig().configured || (await getStoreSettings()).currency !== "VND") return failure("CHECKOUT_FAILED");
 
   const { vietQrCheckoutKey: checkoutKey } = input.data;

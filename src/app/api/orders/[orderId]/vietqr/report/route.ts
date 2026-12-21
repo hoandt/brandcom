@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { noStoreHeaders } from "@/lib/storefront-cache";
+import { getStorefrontCustomer } from "@/lib/storefront-order-access";
 import { isTransferReportTableMissing, reportVietQrTransfer } from "@/lib/vietqr-transfer-reports";
 
 function failure(status: number) {
@@ -10,15 +10,14 @@ function failure(status: number) {
 export async function POST(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
   if (request.headers.get("sec-fetch-site") === "cross-site") return failure(403);
 
-  const session = await auth();
-  const email = session?.user?.email;
-  if (!email) return failure(401);
-
-  const { orderId } = await params;
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(orderId)) return failure(404);
-
   try {
-    const result = await reportVietQrTransfer(orderId, email);
+    const customer = await getStorefrontCustomer();
+    if (!customer) return failure(401);
+
+    const { orderId } = await params;
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(orderId)) return failure(404);
+
+    const result = await reportVietQrTransfer(orderId, customer);
     if (result.status !== 200) return failure(result.status);
     return NextResponse.json({ transferReportedAt: result.transferReportedAt }, { headers: noStoreHeaders });
   } catch (error) {

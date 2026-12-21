@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
-import { DELETED_ORDER_STATUS } from "@/lib/order-management";
 import { prisma } from "@/lib/prisma";
+import { getStorefrontCustomer, storefrontOrderWhere } from "@/lib/storefront-order-access";
 import { generateVietQrPng, generateVietQrSvg, getVietQrOrderPayment, isVietQrPaymentMethod } from "@/lib/vietqr";
 
 export const runtime = "nodejs";
@@ -13,20 +12,12 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ orderId: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user?.email) return failure("Unauthorized", 401);
+  const customer = await getStorefrontCustomer();
+  if (!customer) return failure("Unauthorized", 401);
 
   const { orderId } = await params;
-  const user = await prisma.user.findUnique({
-    where: { email: session.user.email },
-    select: { id: true },
-  });
   const order = await prisma.order.findUnique({
-    where: {
-      id: orderId,
-      orderStatus: { not: DELETED_ORDER_STATUS },
-      OR: [{ userId: user?.id }, { customerEmail: session.user.email }],
-    },
+    where: { ...storefrontOrderWhere(customer), id: orderId },
     select: {
       orderNumber: true,
       totalAmount: true,

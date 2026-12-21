@@ -296,7 +296,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
         key={`${initialVariantId ?? product.id}:${galleryView ? "gallery" : "default"}`}
         galleryView={galleryView}
         initialVariantId={initialVariantId}
-        signedIn={Boolean(session?.user?.id && session.user.email)}
+        signedIn={Boolean(session?.user?.id)}
         quickOrderConfirmationId={confirmationId}
         promotion={promotion}
         reviewPreview={reviewPreview}

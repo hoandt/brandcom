@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { dispatchCassoPayments, reconcileCassoOrderPayment } from "@/lib/casso-order-reconciliation";
 import { prisma } from "@/lib/prisma";
-import { DELETED_ORDER_STATUS } from "@/lib/order-management";
 import { noStoreHeaders as headers } from "@/lib/storefront-cache";
+import { getStorefrontCustomer, storefrontOrderWhere } from "@/lib/storefront-order-access";
 import { getVietQrPaymentDetails, isVietQrPaymentMethod } from "@/lib/vietqr";
 import { getVietQrTransferReports } from "@/lib/vietqr-transfer-reports";
 
@@ -12,22 +11,15 @@ export async function GET(
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session?.user?.email) {
+    const customer = await getStorefrontCustomer();
+    if (!customer) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
     }
 
     const { orderId } = await params;
 
     let order = await prisma.order.findUnique({
-      where: {
-        id: orderId,
-        orderStatus: { not: DELETED_ORDER_STATUS },
-        OR: [
-          { user: { is: { email: session.user.email } } },
-          { customerEmail: session.user.email }
-        ]
-      },
+      where: { ...storefrontOrderWhere(customer), id: orderId },
       include: {
         items: true
       }

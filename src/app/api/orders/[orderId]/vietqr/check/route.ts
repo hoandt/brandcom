@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { dispatchCassoPayments, reconcileCassoOrderPayment } from "@/lib/casso-order-reconciliation";
-import { DELETED_ORDER_STATUS } from "@/lib/order-management";
 import { dispatchOrderWebhooksAfterResponse } from "@/lib/order-webhooks";
 import { dispatchPancakeAfterResponse } from "@/lib/pancake-orders";
 import { prisma } from "@/lib/prisma";
 import { noStoreHeaders } from "@/lib/storefront-cache";
+import { getStorefrontCustomer, storefrontOrderWhere } from "@/lib/storefront-order-access";
 import { isVietQrPaymentMethod } from "@/lib/vietqr";
 import { reconcileSavedBankEmail } from "@/lib/vietqr-email-reconciliation";
 
@@ -14,18 +13,13 @@ const respond = (paymentStatus: "PENDING" | "PAID") => NextResponse.json({ payme
 
 export async function POST(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
   if (request.headers.get("sec-fetch-site") === "cross-site") return failure(403);
-  const email = (await auth())?.user?.email;
-  if (!email) return failure(401);
-
-  const { orderId } = await params;
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(orderId)) return failure(404);
-  const where = {
-    id: orderId,
-    orderStatus: { not: DELETED_ORDER_STATUS },
-    OR: [{ user: { is: { email } } }, { customerEmail: email }],
-  };
-
   try {
+    const customer = await getStorefrontCustomer();
+    if (!customer) return failure(401);
+
+    const { orderId } = await params;
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(orderId)) return failure(404);
+    const where = { ...storefrontOrderWhere(customer), id: orderId };
     const order = await prisma.order.findUnique({ where });
     if (!order) return failure(404);
     if (!isVietQrPaymentMethod(order.paymentMethod) || order.orderStatus === "CANCELLED") return failure(409);

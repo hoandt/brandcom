@@ -42,6 +42,7 @@ type ZaloLoginDialogProps = {
   showPasswordLogin?: boolean;
   orderConfirmation?: { phone: string };
   accountPhone?: "add" | "change";
+  onZaloWebSignIn?: () => void;
 };
 
 type SendOtpResponse = {
@@ -79,6 +80,7 @@ export function ZaloLoginDialog({
   showPasswordLogin = false,
   orderConfirmation,
   accountPhone,
+  onZaloWebSignIn,
 }: ZaloLoginDialogProps) {
   const t = useTranslations("ZaloLogin");
   const loginT = useTranslations("Login");
@@ -444,6 +446,11 @@ export function ZaloLoginDialog({
                     {t("passwordAlternative")}
                   </button>
                 </div>
+              )}
+              {onZaloWebSignIn && (
+                <Button type="button" variant="outline" onClick={onZaloWebSignIn} className="mt-3 min-h-11 w-full rounded-sm">
+                  {loginT("continueWithZalo")}
+                </Button>
               )}
             </div>
           ) : step === "otp" ? (

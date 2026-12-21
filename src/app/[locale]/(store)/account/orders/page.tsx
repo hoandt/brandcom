@@ -1,6 +1,7 @@
 import { auth } from "@/auth"
 import { redirect } from "next/navigation"
 import { getTranslations, getLocale } from "next-intl/server"
+import { getZaloOAuthConfig } from "@/lib/auth/zalo-oauth"
 import { OrdersClient } from "./orders-client"
 
 export default async function OrdersPage({
@@ -39,6 +40,8 @@ export default async function OrdersPage({
 
   return (
     <OrdersClient
+      customerId={session.user.id}
+      hasZaloWebLogin={Boolean(getZaloOAuthConfig())}
       locale={locale}
       initialStatus={currentStatus}
       translations={translations}

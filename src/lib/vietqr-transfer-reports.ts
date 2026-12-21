@@ -1,6 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DELETED_ORDER_STATUS } from "@/lib/order-management";
+import type { StorefrontCustomer } from "@/lib/storefront-order-access";
 import { isVietQrPaymentMethod } from "@/lib/vietqr";
 
 type LockedOrder = {
@@ -29,16 +30,15 @@ export async function getVietQrTransferReports(orderIds: string[]) {
   }
 }
 
-export function reportVietQrTransfer(orderId: string, email: string) {
+export function reportVietQrTransfer(orderId: string, { id, email }: StorefrontCustomer) {
   return prisma.$transaction(async (tx) => {
     // Use the same order-row lock as the bank callback before accepting a report.
     const [order] = await tx.$queryRaw<LockedOrder[]>`
       SELECT o.id, o."orderStatus", o."paymentStatus", o."paymentMethod"
       FROM "Order" AS o
-      LEFT JOIN "User" AS u ON u.id = o."userId"
       WHERE o.id = ${orderId}
         AND o."orderStatus" <> ${DELETED_ORDER_STATUS}
-        AND (u.email = ${email} OR o."customerEmail" = ${email})
+        AND (o."userId" = ${id} OR (o."userId" IS NULL AND o."customerEmail" = ${email}))
       FOR UPDATE OF o
     `;
     if (!order) return { status: 404 } as const;

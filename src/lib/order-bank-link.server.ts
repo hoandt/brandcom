@@ -2,13 +2,13 @@ import "server-only";
 
 import { CassoDeeplinkError } from "@/lib/casso-deeplink";
 import { getCassoOrderBankAction } from "@/lib/casso-vietqr.server";
-import { DELETED_ORDER_STATUS } from "@/lib/order-management";
 import { prisma } from "@/lib/prisma";
+import { storefrontOrderWhere, type StorefrontCustomer } from "@/lib/storefront-order-access";
 import { buildVietQrPayload, getVietQrOrderPayment, isVietQrPaymentMethod } from "@/lib/vietqr";
 import type { BankAction, VietQrAppPlatform } from "@/lib/vietqr-bank-apps";
 import { getVietQrTransferReports } from "@/lib/vietqr-transfer-reports";
 
-type OrderPaymentRequest = { orderId: string; email: string; expectedAmount?: number };
+type OrderPaymentRequest = { orderId: string; customer: StorefrontCustomer; expectedAmount?: number };
 type OrderPaymentError = { error: string; status: 404 | 409 };
 type OrderPayment = { payment: ReturnType<typeof getVietQrOrderPayment> } | OrderPaymentError;
 type Result = { action: BankAction } | OrderPaymentError | { error: string; status: 429 };
@@ -19,13 +19,9 @@ const androidLaunchLinks = new Map([
   ["mb", "intent://#Intent;scheme=mbbank;package=com.mbmobile;end"],
 ]);
 
-export async function getCheckoutBankPayment({ orderId, email, expectedAmount }: OrderPaymentRequest): Promise<OrderPayment> {
+export async function getCheckoutBankPayment({ orderId, customer, expectedAmount }: OrderPaymentRequest): Promise<OrderPayment> {
   const order = await prisma.order.findUnique({
-    where: {
-      id: orderId,
-      orderStatus: { not: DELETED_ORDER_STATUS },
-      OR: [{ user: { is: { email } } }, { customerEmail: email }],
-    },
+    where: { ...storefrontOrderWhere(customer), id: orderId },
     select: { orderNumber: true, totalAmount: true, paymentMethod: true, paymentStatus: true, orderStatus: true, vietQrPayment: true },
   });
 

@@ -1,31 +1,22 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/auth";
 import { restoreOrderInventory } from "@/lib/inventory";
 import { DELETED_ORDER_STATUS } from "@/lib/order-management";
 import { dispatchPancakeAfterResponse, queuePancakeOrders } from "@/lib/pancake-orders";
 import { dispatchOrderWebhooksAfterResponse, enqueueOrderWebhooks } from "@/lib/order-webhooks";
+import { getStorefrontCustomer } from "@/lib/storefront-order-access";
 
 export async function POST(
   _req: Request,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session?.user?.email) {
+    const customer = await getStorefrontCustomer();
+    if (!customer) {
       return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
     }
 
     const { orderId } = await params;
-
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-      select: { id: true }
-    });
-
-    if (!user) {
-      return NextResponse.json({ success: false, message: "User not found" }, { status: 404 });
-    }
 
     // Find the order
     const order = await prisma.order.findUnique({
@@ -33,7 +24,7 @@ export async function POST(
         id: orderId,
         orderStatus: { not: DELETED_ORDER_STATUS },
         // Make sure it belongs to the current user
-        userId: user.id
+        userId: customer.id
       },
       include: {
         items: true
@@ -59,7 +50,7 @@ export async function POST(
         throw new Error(`Order cannot be cancelled because it is ${transactionalOrder.orderStatus}`);
       }
       const [updatedOrder] = await tx.order.updateManyAndReturn({
-        where: { id: order.id, orderStatus: { in: ["PENDING", "PROCESSING"] } },
+        where: { id: order.id, userId: customer.id, orderStatus: { in: ["PENDING", "PROCESSING"] } },
         data: { orderStatus: "CANCELLED" },
       });
       if (!updatedOrder) throw new Error("Order status changed. Refresh and try again.");

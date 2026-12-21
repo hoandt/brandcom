@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { allocateCheckoutInventory } from "@/lib/checkout-inventory";
 import { DEFAULT_TENANT_ID, getStoreSettings } from "@/lib/store-settings";
 import { sendNewOrderNotification } from "@/lib/order-notification";
@@ -23,6 +22,7 @@ import { isCarrierOpenNow } from "@/lib/shipping/carrier-schedule";
 import { resolveInstantShippingFee } from "@/lib/shipping/instant-quote.server";
 import { getEnabledCarrier, getQuickOrderShippingFee, getSPXParcel, SPX_CARRIER } from "@/lib/shipping/settings";
 import { getCheckoutVietQrReference } from "@/lib/checkout-vietqr-reference";
+import { getStorefrontCustomer } from "@/lib/storefront-order-access";
 import { getVietQrConfig, getVietQrTransferContent, isVietQrPaymentMethod } from "@/lib/vietqr";
 import { resumePendingVietQrCheckout } from "@/lib/vietqr-checkout-resume";
 
@@ -95,9 +95,7 @@ export async function POST(req: Request) {
           product: { select: { slug: true, status: true } },
         },
       }),
-      auth().then((session) => session?.user?.email
-        ? prisma.user.findUnique({ where: { email: session.user.email }, select: { id: true } })
-        : null),
+      getStorefrontCustomer(),
       getStoreSettings(),
       prisma.voucher.findMany({
         where: {
