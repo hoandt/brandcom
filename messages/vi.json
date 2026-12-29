@@ -793,6 +793,31 @@
     "percentageLabel": "Giảm {percent}% cho sản phẩm mua kèm"
   },
   "PancakeOrderSync": {
+    "column": "Đồng bộ Pancake",
+    "filterUnavailable": "Hiện chưa thể lọc theo trạng thái đồng bộ Pancake. Chọn Tất cả trong bộ lọc Đồng bộ Pancake để xem đơn hàng.",
+    "loadOrdersFailed": "Không thể tải danh sách đơn hàng.",
+    "noMatchingOrders": "Không có đơn hàng nào phù hợp với bộ lọc đã chọn.",
+    "bulkAction": "Đồng bộ đơn đã chọn lên Pancake",
+    "bulkWorking": "Đang xếp hàng…",
+    "bulkQueued": "Đã thêm {count} đơn vào hàng đợi đồng bộ.",
+    "bulkSkipped": "Đã bỏ qua {count} đơn.",
+    "bulkFailed": "Không thể thêm các đơn đã chọn vào hàng đợi đồng bộ Pancake. Vui lòng thử lại.",
+    "selectionChanged": "Các đơn đã chọn vừa thay đổi. Vui lòng kiểm tra trạng thái rồi thử lại.",
+    "selected": "Đã chọn {count} đơn",
+    "selectPage": "Chọn tất cả đơn đủ điều kiện trên trang này",
+    "selectOrder": "Chọn đơn {number}",
+    "statusDetails": "Chi tiết đồng bộ Pancake của đơn {number} ({status})",
+    "connectShop": "Kết nối cửa hàng",
+    "status": {
+      "NOT_SYNCED": "Chưa đồng bộ",
+      "PENDING": "Đang đồng bộ",
+      "SYNCED": "Đã đồng bộ",
+      "FAILED": "Đồng bộ thất bại",
+      "VERIFY": "Cần xác minh",
+      "LINKED_REVIEW": "Đã liên kết · Cần kiểm tra",
+      "SKIPPED": "Đã bỏ qua",
+      "UNAVAILABLE": "Không khả dụng"
+    },
     "remoteOrderClosed": "Đơn hàng tương ứng trên Pancake đã bị hủy hoặc xóa. Vui lòng kiểm tra đơn trên Pancake."
   },
   "Checkout": {

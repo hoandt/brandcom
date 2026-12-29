@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Link2, LoaderCircle } from "lucide-react";
+import { ArrowUpRight, Check, Link2, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -10,10 +10,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { PancakeSummary } from "@/lib/pancake-orders";
 
-const statusLabels = {
-  NOT_SYNCED: "Not synced", PENDING: "Pending", SYNCED: "Synced", FAILED: "Failed",
-  VERIFY: "Needs verification", SKIPPED: "Not synced",
-};
 const operations = { CREATE: "Create order", UPDATE: "Update order", CANCEL: "Cancel order" };
 const quickLinkClass = cn(buttonVariants({ variant: "outline", size: "xs" }), "h-auto min-h-8 max-w-full gap-1.5 rounded-md px-3 py-1 text-left whitespace-normal tracking-normal");
 const messages: Record<string, string> = {
@@ -108,13 +104,17 @@ export function LinkedPlatforms({ orderId, locale, cancelled }: { orderId: strin
       if (!response.ok) throw new Error(data.error ?? "Could not start Pancake sync.");
       if (data.result === "NOT_AVAILABLE") throw new Error("A check is already running. Refresh the status shortly.");
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: key }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "orders"] }),
+    ]),
   });
   const data = query.data;
   const isSyncing = data?.status === "PENDING" || (action.isPending && action.variables === "sync");
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
   const showsSync = data && data.status !== "VERIFY" && (!cancelled || data.linkedOrderId);
   const needsReview = data?.linkedOrderId && ["ORDER_TOTAL_MISMATCH", "PAYMENT_MISMATCH"].includes(data.errorCode ?? "");
+  const displayStatus = isSyncing ? "PENDING" : needsReview ? "LINKED_REVIEW" : data?.status ?? "NOT_SYNCED";
   const syncMessage = data?.errorCode === "ORDER_CLOSED" ? t("remoteOrderClosed") : messages[data?.errorCode ?? ""];
 
   return (
@@ -132,12 +132,15 @@ export function LinkedPlatforms({ orderId, locale, cancelled }: { orderId: strin
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
               <Link2 className="size-4" aria-hidden /> Pancake POS
-              <span className={cn("rounded-sm px-2 py-1 text-xs", {
-                "bg-green-100 text-green-800": data.status === "SYNCED",
-                "bg-amber-100 text-amber-900": data.status === "PENDING" || data.status === "VERIFY",
-                "bg-red-100 text-red-800": data.status === "FAILED",
-                "bg-muted text-muted-foreground": data.status === "NOT_SYNCED" || data.status === "SKIPPED",
-              })} role="status">{isSyncing ? "Sync in progress" : needsReview ? "Linked · Review needed" : statusLabels[data.status]}</span>
+              <span className={cn("inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs", {
+                "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300": displayStatus === "SYNCED",
+                "bg-amber-100 text-amber-900": displayStatus === "PENDING" || displayStatus === "VERIFY",
+                "bg-red-100 text-red-800": displayStatus === "FAILED" || displayStatus === "LINKED_REVIEW",
+                "bg-muted text-muted-foreground": displayStatus === "NOT_SYNCED" || displayStatus === "SKIPPED",
+              })} role="status">
+                {displayStatus === "SYNCED" && <Check className="size-3.5 shrink-0" strokeWidth={3} aria-hidden />}
+                {t(`status.${displayStatus}`)}
+              </span>
             </div>
             {data.configured && showsSync && (
               <Button type="button" size="xs" variant="outline" className="rounded-md tracking-normal"

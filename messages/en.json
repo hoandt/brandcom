@@ -793,6 +793,31 @@
     "percentageLabel": "{percent}% off selected rewards"
   },
   "PancakeOrderSync": {
+    "column": "Pancake sync",
+    "filterUnavailable": "Pancake sync status is unavailable. Choose All under Pancake sync to view orders.",
+    "loadOrdersFailed": "Could not load orders.",
+    "noMatchingOrders": "No orders match the selected filters.",
+    "bulkAction": "Sync selected to Pancake",
+    "bulkWorking": "Queuing…",
+    "bulkQueued": "{count, plural, one {# order queued for sync.} other {# orders queued for sync.}}",
+    "bulkSkipped": "{count, plural, one {# order skipped.} other {# orders skipped.}}",
+    "bulkFailed": "Could not queue the selected orders for Pancake. Try again.",
+    "selectionChanged": "The selected orders changed. Review their current status and try again.",
+    "selected": "{count} selected",
+    "selectPage": "Select all eligible orders on this page",
+    "selectOrder": "Select order {number}",
+    "statusDetails": "Pancake sync details for order {number} ({status})",
+    "connectShop": "Connect shop",
+    "status": {
+      "NOT_SYNCED": "Not synced",
+      "PENDING": "Sync in progress",
+      "SYNCED": "Synced",
+      "FAILED": "Failed",
+      "VERIFY": "Needs verification",
+      "LINKED_REVIEW": "Linked · Review needed",
+      "SKIPPED": "Skipped",
+      "UNAVAILABLE": "Unavailable"
+    },
     "remoteOrderClosed": "The matching Pancake order was cancelled or deleted. Review the order in Pancake."
   },
   "Checkout": {

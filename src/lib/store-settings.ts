@@ -57,11 +57,11 @@ export const getStoreSettings = cache(async (tenantId = DEFAULT_TENANT_ID) => {
   });
 
   if (!settings) {
-    settings = await prisma.storeSettings.upsert({
-      where: { tenantId },
-      update: {},
-      create: { ...DEFAULT_STORE_SETTINGS, tenantId },
+    const [created] = await prisma.storeSettings.createManyAndReturn({
+      data: { ...DEFAULT_STORE_SETTINGS, tenantId },
+      skipDuplicates: true,
     });
+    settings = created ?? await prisma.storeSettings.findUniqueOrThrow({ where: { tenantId } });
   }
 
   globalForStoreSettings.__storeSettingsCache = { data: settings, expiresAt: now + CACHE_TTL_MS };

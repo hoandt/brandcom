@@ -17,6 +17,7 @@ const paidVietQrOrder = {
   vietQrReceipt: { is: { currency: "VND" } },
 } satisfies Prisma.OrderWhereInput;
 const unverifiedCreate = { status: "VERIFY", errorCode: "CREATE_UNCERTAIN", pancakeOrderId: null } as const;
+const dispatchBatchSize = 5;
 
 type PancakeOrderQuickActions = {
   warehouses: { id: string; name: string }[];
@@ -384,9 +385,9 @@ export async function dispatchPancakeOrders(ids?: string[]) {
         { OR: [{ status: "PENDING" }, { ...unverifiedCreate, order: paidVietQrOrder }] },
       ],
     },
-    take: 5, orderBy: [{ updatedAt: "asc" }, { orderId: "asc" }],
+    take: ids ? undefined : dispatchBatchSize, orderBy: [{ updatedAt: "asc" }, { orderId: "asc" }],
   });
-  const results = await Promise.allSettled(jobs.map(async (job) => {
+  async function dispatchJob(job: PancakeOrderSync) {
     const config = configs.get(job.shopId)!;
     if (job.status === "PENDING") return syncOrder(job, config);
 
@@ -398,8 +399,14 @@ export async function dispatchPancakeOrders(ids?: string[]) {
 
     const linked = await prisma.pancakeOrderSync.findUnique({ where: { orderId: job.orderId } });
     if (linked?.status === "PENDING") await syncOrder(linked, config);
-  }));
-  return { configured: true, processed: jobs.length, errors: results.filter(result => result.status === "rejected").length };
+  }
+  let errors = 0;
+  for (let start = 0; start < jobs.length; start += dispatchBatchSize) {
+    const batch = jobs.slice(start, start + dispatchBatchSize);
+    const results = await Promise.allSettled(batch.map(dispatchJob));
+    errors += results.filter(result => result.status === "rejected").length;
+  }
+  return { configured: true, processed: jobs.length, errors };
 }
 
 export function dispatchPancakeAfterResponse(ids: string[]) {

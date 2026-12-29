@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { requireAdminApi } from "@/lib/admin-authorization";
+import { getAdminPancakeStatuses, pancakeOrderFilter, queueBulkPancakeOrders, unavailablePancakeStatus } from "@/lib/admin-pancake-orders";
 import { restoreOrderInventory } from "@/lib/inventory";
 import {
-  ADMIN_ORDERS_PAGE_SIZE, ADMIN_ORDER_STATUSES, ADMIN_PAYMENT_STATUSES,
+  ADMIN_ORDERS_PAGE_SIZE, ADMIN_ORDER_STATUSES, ADMIN_PANCAKE_FILTERS, ADMIN_PAYMENT_STATUSES,
   DELETED_ORDER_STATUS, canBulkDeleteOrder, type AdminOrdersPage,
 } from "@/lib/order-management";
 import { dispatchPancakeAfterResponse, queuePancakeOrders } from "@/lib/pancake-orders";
@@ -15,19 +16,56 @@ import { getStoreSettings } from "@/lib/store-settings";
 import { getVietQrTransferReports } from "@/lib/vietqr-transfer-reports";
 import { isVietQrPaymentMethod } from "@/lib/vietqr";
 
+export const maxDuration = 120;
+
 const filters = z.object({
   status: z.enum(ADMIN_ORDER_STATUSES),
   payment: z.enum(ADMIN_PAYMENT_STATUSES),
+  sync: z.enum(ADMIN_PANCAKE_FILTERS),
   cursor: z.string().min(1).max(128).optional(),
 });
-const deleteOrders = z.object({
+const orderSelection = z.object({
   ids: z.array(z.string().min(1).max(128)).min(1).max(ADMIN_ORDERS_PAGE_SIZE),
 });
+const syncOrders = orderSelection.extend({ action: z.literal("syncPancake") });
 
 class OrderSelectionChanged extends Error {}
 
 function failure(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: noStoreHeaders });
+}
+
+async function loadOrderPage(db: Prisma.TransactionClient, { status, payment, sync, cursor }: z.infer<typeof filters>) {
+  const orderWhere: Prisma.OrderWhereInput = {
+    orderStatus: status === "ALL" ? { not: DELETED_ORDER_STATUS } : status,
+    ...(payment !== "ALL" && { paymentStatus: payment }),
+  };
+  const anchor = cursor ? await db.order.findUnique({ where: { id: cursor }, select: { id: true, createdAt: true } }) : null;
+  if (cursor && !anchor) return { orders: [], nextCursor: null, hasPendingSync: false };
+  const rows = await db.order.findMany({
+    where: {
+      ...orderWhere,
+      ...pancakeOrderFilter(sync),
+      // Keep the page boundary even when the cursor order changes sync status.
+      ...(anchor && { OR: [
+        { createdAt: { lt: anchor.createdAt } },
+        { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+      ] }),
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: ADMIN_ORDERS_PAGE_SIZE + 1,
+    select: {
+      id: true, orderNumber: true, customerName: true, customerPhone: true, totalAmount: true,
+      createdAt: true, paymentMethod: true, paymentStatus: true, orderStatus: true,
+    },
+  });
+  const pageRows = rows.slice(0, ADMIN_ORDERS_PAGE_SIZE);
+  const { statuses, hasPendingSync } = await getAdminPancakeStatuses(pageRows, db, sync === "ALL" ? undefined : orderWhere);
+  return {
+    orders: pageRows.map(order => ({ ...order, pancake: statuses.get(order.id) ?? unavailablePancakeStatus })),
+    nextCursor: rows.length > ADMIN_ORDERS_PAGE_SIZE ? pageRows.at(-1)!.id : null,
+    hasPendingSync,
+  };
 }
 
 export async function GET(request: Request) {
@@ -37,47 +75,56 @@ export async function GET(request: Request) {
   const parsed = filters.safeParse({
     status: query.get("status") ?? "ALL",
     payment: query.get("payment") ?? "ALL",
+    sync: query.get("sync") ?? "ALL",
     cursor: query.get("cursor") ?? undefined,
   });
   if (!parsed.success) return failure("invalidFilters", 400);
 
-  const { status, payment, cursor } = parsed.data;
   try {
-    const [rows, { currency }] = await Promise.all([
-      prisma.order.findMany({
-        where: {
-          orderStatus: status === "ALL" ? { not: DELETED_ORDER_STATUS } : status,
-          ...(payment !== "ALL" && { paymentStatus: payment }),
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        ...(cursor && { cursor: { id: cursor }, skip: 1 }),
-        take: ADMIN_ORDERS_PAGE_SIZE + 1,
-        select: {
-          id: true, orderNumber: true, customerName: true, customerPhone: true, totalAmount: true,
-          createdAt: true, paymentMethod: true, paymentStatus: true, orderStatus: true,
-        },
-      }),
+    const [page, { currency }] = await Promise.all([
+      parsed.data.sync === "ALL" ? loadOrderPage(prisma, parsed.data) :
+        prisma.$transaction(tx => loadOrderPage(tx, parsed.data), { isolationLevel: "RepeatableRead" }),
       getStoreSettings(),
     ]);
-    const pageRows = rows.slice(0, ADMIN_ORDERS_PAGE_SIZE);
-    const reports = await getVietQrTransferReports(pageRows
+    const reports = await getVietQrTransferReports(page.orders
       .filter((order) => order.paymentStatus === "PENDING" && isVietQrPaymentMethod(order.paymentMethod))
       .map(({ id }) => id));
-    const orders = pageRows.map(({ createdAt, totalAmount, ...order }) => ({
+    const orders = page.orders.map(({ createdAt, totalAmount, ...order }) => ({
       ...order, createdAt: createdAt.toISOString(), totalAmount: totalAmount.toString(), transferReportedAt: reports.get(order.id) ?? null,
     }));
-    const nextCursor = rows.length > ADMIN_ORDERS_PAGE_SIZE ? orders.at(-1)?.id ?? null : null;
-    return NextResponse.json({ orders, currency, nextCursor } satisfies AdminOrdersPage, { headers: noStoreHeaders });
+    return NextResponse.json({ ...page, orders, currency } satisfies AdminOrdersPage, { headers: noStoreHeaders });
   } catch (error) {
+    if (parsed.data.sync !== "ALL" && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2021") {
+      return failure("syncFilterUnavailable", 503);
+    }
     console.error("[ADMIN_ORDERS] List could not be loaded", error);
     return failure("loadFailed", 500);
+  }
+}
+
+export async function POST(request: Request) {
+  const denial = await requireAdminApi();
+  if (denial) return denial;
+  const parsed = syncOrders.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return failure("invalidSelection", 400);
+  const ids = [...new Set(parsed.data.ids)];
+  try {
+    const queued = await queueBulkPancakeOrders(ids);
+    dispatchPancakeAfterResponse(queued);
+    return NextResponse.json({ queued: queued.length, skipped: ids.length - queued.length }, {
+      status: queued.length ? 202 : 200, headers: noStoreHeaders,
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return failure("ordersChanged", 409);
+    console.error("[ADMIN_ORDERS] Bulk Pancake sync failed", error);
+    return failure("syncFailed", 503);
   }
 }
 
 export async function DELETE(request: Request) {
   const denial = await requireAdminApi();
   if (denial) return denial;
-  const parsed = deleteOrders.safeParse(await request.json().catch(() => null));
+  const parsed = orderSelection.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return failure("invalidSelection", 400);
   const ids = [...new Set(parsed.data.ids)];
 

@@ -38,6 +38,7 @@ export function OrderDetailClient({
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin", "order", orderId] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "orders"] }),
         queryClient.invalidateQueries({ queryKey: ["order", orderId] }),
         queryClient.invalidateQueries({ queryKey: ["orders"] }),
       ]);
