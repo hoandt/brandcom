@@ -226,6 +226,7 @@ model PancakeOrderSync {
   lastOrderStatus String?
   lastWebhookUpdatedAt DateTime?
   lastWebhookStatus    Int?
+  lastWebhookHasTrackingCode Boolean @default(false)
   errorCode       String?
   updatedAt       DateTime              @updatedAt
 

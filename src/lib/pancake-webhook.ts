@@ -31,6 +31,7 @@ const orderId = z.union([z.number().int().safe().nonnegative(), z.string().regex
 const updateTime = z.string().datetime({ offset: true, local: true })
   .transform(value => /(?:Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : value + "Z")
   .pipe(z.coerce.date()).transform(value => value.toISOString());
+const trackingCode = z.string().trim().min(1).refine(value => !value.includes("\0")).nullish().catch(null);
 export const pancakeWebhookOrder = z.object({
   id: orderId,
   system_id: orderId.nullish(),
@@ -39,8 +40,13 @@ export const pancakeWebhookOrder = z.object({
   status: z.number().int(),
   updated_at: updateTime.nullish(),
   is_removed: z.boolean().nullish(),
+  partner: z.object({ extend_code: trackingCode, order_number_vtp: trackingCode }).nullish().catch(null),
 });
 export type PancakeWebhookOrder = z.infer<typeof pancakeWebhookOrder>;
+
+export function pancakeTrackingCode(order: PancakeWebhookOrder) {
+  return order.partner?.extend_code ?? order.partner?.order_number_vtp ?? null;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -64,7 +70,7 @@ export function parsePancakeWebhook(raw: Uint8Array, shopId: number) {
 export function nextPancakeOrderStatus(current: string, order: PancakeWebhookOrder) {
   if (order.is_removed) return null;
   const unshipped = current === "PROCESSING" || current === "PENDING";
-  if (unshipped && order.status === 2) return "SHIPPED";
+  if (unshipped && (order.status === 2 || (order.status === 9 && pancakeTrackingCode(order)))) return "SHIPPED";
   if ((unshipped || current === "SHIPPED") && [3, 16].includes(order.status)) return "DELIVERED";
   if (unshipped && order.status === 6) return "CANCELLED";
   return null;

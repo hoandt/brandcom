@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { restoreOrderInventory } from "@/lib/inventory";
 import { enqueueOrderWebhooks } from "@/lib/order-webhooks";
-import { nextPancakeOrderStatus, type PancakeWebhookOrder } from "@/lib/pancake-webhook";
+import { nextPancakeOrderStatus, pancakeTrackingCode, type PancakeWebhookOrder } from "@/lib/pancake-webhook";
 
 export async function applyPancakeOrderStatus(tx: Prisma.TransactionClient, snapshot: PancakeWebhookOrder) {
   const ids = snapshot.system_id ? [snapshot.id, snapshot.system_id] : [snapshot.id];
@@ -14,8 +14,8 @@ export async function applyPancakeOrderStatus(tx: Prisma.TransactionClient, snap
       ],
     },
     select: {
-      pancakeOrderId: true, lastWebhookUpdatedAt: true, lastWebhookStatus: true,
-      order: { select: { id: true, orderNumber: true, orderStatus: true, paymentStatus: true } },
+      pancakeOrderId: true, lastWebhookUpdatedAt: true, lastWebhookStatus: true, lastWebhookHasTrackingCode: true,
+      order: { select: { id: true, orderNumber: true, orderStatus: true, paymentStatus: true, trackingCode: true } },
     },
     take: 2,
   });
@@ -32,14 +32,17 @@ export async function applyPancakeOrderStatus(tx: Prisma.TransactionClient, snap
   if (link.lastWebhookUpdatedAt && (!updatedAt || updatedAt < link.lastWebhookUpdatedAt)) {
     return { outcome: "STALE", orderId: order.id };
   }
-  if (updatedAt?.getTime() === link.lastWebhookUpdatedAt?.getTime() && remoteStatus === link.lastWebhookStatus) {
+  const trackingCode = pancakeTrackingCode(snapshot);
+  // POS can attach the waybill without advancing the order timestamp or changing status 9.
+  const gainedTracking = remoteStatus === 9 && trackingCode !== null && !link.lastWebhookHasTrackingCode;
+  if (updatedAt?.getTime() === link.lastWebhookUpdatedAt?.getTime() && remoteStatus === link.lastWebhookStatus && !gainedTracking) {
     return { outcome: "NO_CHANGE", orderId: order.id };
   }
   const next = nextPancakeOrderStatus(order.orderStatus, snapshot);
   await tx.pancakeOrderSync.update({
     where: { orderId: order.id },
     data: {
-      lastWebhookUpdatedAt: updatedAt, lastWebhookStatus: remoteStatus,
+      lastWebhookUpdatedAt: updatedAt, lastWebhookStatus: remoteStatus, lastWebhookHasTrackingCode: trackingCode !== null,
       // A future payment sync should preserve the fulfillment state already observed in POS.
       ...(next && { lastOrderStatus: next, revision: { increment: 1 } }),
       ...(next === "CANCELLED" && {
@@ -50,7 +53,10 @@ export async function applyPancakeOrderStatus(tx: Prisma.TransactionClient, snap
   });
   if (!next) return { outcome: "NO_CHANGE", orderId: order.id };
 
-  const updated = await tx.order.update({ where: { id: order.id }, data: { orderStatus: next } });
+  const updated = await tx.order.update({
+    where: { id: order.id },
+    data: { orderStatus: next, ...(next === "SHIPPED" && trackingCode && !order.trackingCode?.trim() && { trackingCode }) },
+  });
   if (next === "CANCELLED") {
     const items = await tx.orderItem.findMany({ where: { orderId: order.id }, include: { allocations: true } });
     await restoreOrderInventory(tx, items);
