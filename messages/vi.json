@@ -818,7 +818,11 @@
       "SKIPPED": "Đã bỏ qua",
       "UNAVAILABLE": "Không khả dụng"
     },
-    "remoteOrderClosed": "Đơn hàng tương ứng trên Pancake đã bị hủy hoặc xóa. Vui lòng kiểm tra đơn trên Pancake."
+    "remoteOrderClosed": "Đơn hàng tương ứng trên Pancake đã bị hủy hoặc xóa. Vui lòng kiểm tra đơn trên Pancake.",
+    "retryOrderValidation": "Lần đồng bộ trước đã dừng khi kiểm tra số tiền hoặc sản phẩm trong đơn. Vui lòng thử đồng bộ lại để kiểm tra.",
+    "invalidAmount": "Đơn hàng có số tiền ngoài phạm vi VND được hỗ trợ. Vui lòng kiểm tra xem giá sản phẩm, phí vận chuyển, tiền giảm giá hoặc số tiền thanh toán có bị âm hay quá lớn không.",
+    "invalidItems": "Đơn hàng cần ít nhất một sản phẩm. Mỗi sản phẩm phải có mã SKU và số lượng lớn hơn 0.",
+    "itemTotalMismatch": "Sau khi làm tròn đến đồng, tổng tiền hàng theo đơn giá và số lượng, cộng phí vận chuyển rồi trừ giảm giá, phải bằng tổng tiền đơn hàng. Vui lòng kiểm tra các khoản này trước khi thử lại."
   },
   "Checkout": {
     "deliveryPin": "Vị trí giao hàng trên bản đồ",

@@ -23,13 +23,20 @@ const messages: Record<string, string> = {
   PAYMENT_MISMATCH: "The shipping fee and discount match. Pancake still shows a different COD or payment amount.",
   REQUEST_REJECTED: "Pancake rejected the request. Check the shop key, matching product SKUs and order details.",
   UNAVAILABLE: "Pancake could not be reached. Try again.",
-  INVALID_ORDER: "Check the order total and make sure each item has a SKU.",
   UNSUPPORTED_CURRENCY: "Pancake sync currently supports VND orders.",
   UNSUPPORTED_STATUS: "This Auria order status cannot be sent to Pancake.",
   RESPONSE_MISMATCH: "Pancake returned different order details. Check the order in Pancake before retrying.",
   ORDER_MISSING: "The Auria order could not be loaded.",
   WAREHOUSE_UNMAPPED: "This order has a missing Pancake warehouse mapping. Map its Auria warehouse, then retry.",
   WAREHOUSE_SPLIT: "This order’s allocations point to more than one Pancake warehouse. Pancake accepts one warehouse per order.",
+};
+
+const localizedErrorKeys: Record<string, string | undefined> = {
+  ORDER_CLOSED: "remoteOrderClosed",
+  INVALID_ORDER: "retryOrderValidation",
+  INVALID_AMOUNT: "invalidAmount",
+  INVALID_ITEMS: "invalidItems",
+  ITEM_TOTAL_MISMATCH: "itemTotalMismatch",
 };
 
 function QuickActions({ data, locale, orderId }: { data: PancakeSummary; locale: string; orderId: string }) {
@@ -115,7 +122,9 @@ export function LinkedPlatforms({ orderId, locale, cancelled }: { orderId: strin
   const showsSync = data && data.status !== "VERIFY" && (!cancelled || data.linkedOrderId);
   const needsReview = data?.linkedOrderId && ["ORDER_TOTAL_MISMATCH", "PAYMENT_MISMATCH"].includes(data.errorCode ?? "");
   const displayStatus = isSyncing ? "PENDING" : needsReview ? "LINKED_REVIEW" : data?.status ?? "NOT_SYNCED";
-  const syncMessage = data?.errorCode === "ORDER_CLOSED" ? t("remoteOrderClosed") : messages[data?.errorCode ?? ""];
+  const errorCode = data?.errorCode ?? "";
+  const messageKey = localizedErrorKeys[errorCode];
+  const syncMessage = messageKey ? t(messageKey) : messages[errorCode];
 
   return (
     <section aria-labelledby="linked-platforms-heading" className="space-y-3 border bg-card p-3 print:hidden">

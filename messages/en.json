@@ -818,7 +818,11 @@
       "SKIPPED": "Skipped",
       "UNAVAILABLE": "Unavailable"
     },
-    "remoteOrderClosed": "The matching Pancake order was cancelled or deleted. Review the order in Pancake."
+    "remoteOrderClosed": "The matching Pancake order was cancelled or deleted. Review the order in Pancake.",
+    "retryOrderValidation": "The previous sync stopped while checking order amounts or items. Retry sync to check them again.",
+    "invalidAmount": "An order amount is outside the supported VND range. Check item prices, shipping, the discount and payments for negative or unusually large amounts.",
+    "invalidItems": "The order needs at least one item. Each item must have a SKU and a positive quantity.",
+    "itemTotalMismatch": "The item prices and quantities, plus shipping and minus the discount, must add up to the order total in whole đồng. Review these amounts before retrying."
   },
   "Checkout": {
     "deliveryPin": "Delivery pin on map",

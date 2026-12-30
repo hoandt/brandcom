@@ -160,9 +160,16 @@ async function getUnclaimedPancakeOrderId(job: PancakeOrderSync, order: PancakeO
   return id;
 }
 
+function wholeVnd(amount: Prisma.Decimal) {
+  if (!amount.isFinite() || amount.lt(0) || amount.gt(Number.MAX_SAFE_INTEGER)) {
+    throw new PancakeError("INVALID_AMOUNT");
+  }
+  return amount.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber();
+}
+
 function hasOrderAmountMismatch(remote: PancakeOrder, order: Pick<Order, "shippingFee" | "discount">) {
-  return (remote.shipping_fee != null && remote.shipping_fee !== Number(order.shippingFee)) ||
-    (remote.total_discount != null && remote.total_discount !== Number(order.discount));
+  return (remote.shipping_fee != null && remote.shipping_fee !== wholeVnd(order.shippingFee)) ||
+    (remote.total_discount != null && remote.total_discount !== wholeVnd(order.discount));
 }
 
 const orderSelect = {
@@ -189,7 +196,7 @@ export function pancakePaymentAmounts(
     return { cod: isPaid ? 0 : totalAmount, cash: isPaid ? totalAmount : 0 };
   }
   if (isPaid && order.vietQrReceipt?.currency === "VND") {
-    return { cod: 0, transfer_money: Number(order.vietQrReceipt.amount) };
+    return { cod: 0, transfer_money: wholeVnd(order.vietQrReceipt.amount) };
   }
   return { cod: 0 };
 }
@@ -217,22 +224,37 @@ async function syncPayload(order: Order, operation: PancakeSyncOperation, config
   if (status === undefined) throw new PancakeError("UNSUPPORTED_STATUS");
   const settings = await getStoreSettings();
   if (settings.currency !== "VND") throw new PancakeError("UNSUPPORTED_CURRENCY");
-  const totalAmount = Number(order.totalAmount);
+  const totalAmount = wholeVnd(order.totalAmount);
   // Pancake accepts the order-level discount and returns the calculated total_discount.
-  const amounts = { shipping_fee: Number(order.shippingFee), discount: Number(order.discount) };
-  if ([totalAmount, ...Object.values(amounts)].some(amount => !Number.isSafeInteger(amount) || amount < 0)) {
-    throw new PancakeError("INVALID_ORDER");
-  }
+  const amounts = { shipping_fee: wholeVnd(order.shippingFee), discount: wholeVnd(order.discount) };
   const payment = pancakePaymentAmounts(order, totalAmount);
   if (operation === "UPDATE") return { ...payment, ...amounts, ...(lastOrderStatus !== order.orderStatus && { status }) };
 
-  if (!order.items.length || order.items.some(item => !item.sku.trim())) throw new PancakeError("INVALID_ORDER");
+  if (!order.items.length || order.items.some(item => !item.sku.trim() || item.quantity < 1)) {
+    throw new PancakeError("INVALID_ITEMS");
+  }
   const warehouseId = resolvePancakeWarehouse(order.items, config.warehouseRouting);
   const mappings = await prisma.pancakeVariantMapping.findMany({
     where: { shopId: config.shopId, auriaVariantId: { in: order.items.map(item => item.variantId) } },
     select: { auriaVariantId: true, pancakeProductId: true, pancakeVariationId: true },
   });
   const byVariant = new Map(mappings.map(mapping => [mapping.auriaVariantId, mapping]));
+  const items = order.items.map(item => {
+    const mapping = byVariant.get(item.variantId);
+    return {
+      ...(mapping && { product_id: mapping.pancakeProductId }),
+      variation_id: mapping?.pancakeVariationId ?? item.sku,
+      quantity: item.quantity, variation_info: { retail_price: wholeVnd(item.price) },
+    };
+  });
+  // POS derives the payable total from the whole-dong unit price of each item.
+  const gross = items.reduce(
+    (sum, item) => sum + BigInt(item.quantity) * BigInt(item.variation_info.retail_price),
+    BigInt(amounts.shipping_fee),
+  );
+  if (gross - BigInt(amounts.discount) !== BigInt(totalAmount)) {
+    throw new PancakeError("ITEM_TOTAL_MISMATCH");
+  }
   const fullAddress = [order.address, order.ward, order.district, order.province].filter(Boolean).join(", ");
   return {
     ...payment, ...amounts, status,
@@ -244,14 +266,7 @@ async function syncPayload(order: Order, operation: PancakeSyncOperation, config
     shipping_address: {
       full_name: order.customerName, phone_number: order.customerPhone, address: fullAddress, full_address: fullAddress,
     },
-    items: order.items.map(item => {
-      const mapping = byVariant.get(item.variantId);
-      return {
-        ...(mapping && { product_id: mapping.pancakeProductId }),
-        variation_id: mapping?.pancakeVariationId ?? item.sku,
-        quantity: item.quantity, variation_info: { retail_price: Number(item.price) },
-      };
-    }),
+    items,
   };
 }
 
