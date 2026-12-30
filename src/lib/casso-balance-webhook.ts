@@ -1,32 +1,15 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { balanceHookAccountNumber } from "@/lib/casso-balance-hook-config";
+import { readRequestBody } from "@/lib/read-request-body";
 
 export type BalanceHookWebhookType = "TRANSACTIONS" | "GRANT";
 
 const maxBodyBytes = 64 * 1024;
 const maxTimestampDriftMs = 5 * 60 * 1000;
 
-export async function readBalanceHookBody(request: Request) {
-  if (Number(request.headers.get("content-length")) > maxBodyBytes) return null;
-  if (!request.body) return Buffer.alloc(0);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array<ArrayBufferLike>[] = [];
-  let bytes = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return Buffer.concat(chunks, bytes);
-      bytes += value.byteLength;
-      if (bytes > maxBodyBytes) {
-        await reader.cancel().catch(() => undefined);
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
+export function readBalanceHookBody(request: Request) {
+  return readRequestBody(request, maxBodyBytes);
 }
 
 export function verifyBalanceHookSignature(raw: Uint8Array, headers: Headers, secret: string, now = Date.now()) {

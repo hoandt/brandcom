@@ -371,7 +371,11 @@ async function syncOrder(job: PancakeOrderSync, config: PancakeConfig) {
     }
     return;
   }
-  await completeSync(job, token, "SYNCED", null, { id: confirmedId, orderStatus: order.orderStatus });
+  await completeSync(job, token, "SYNCED", null, {
+    id: confirmedId,
+    // Payment-only updates can finish after an inbound fulfillment change.
+    orderStatus: payload.status !== undefined ? order.orderStatus : undefined,
+  });
 }
 
 export async function dispatchPancakeOrders(ids?: string[]) {

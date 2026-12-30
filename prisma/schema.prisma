@@ -224,11 +224,35 @@ model PancakeOrderSync {
   lastAttemptAt   DateTime?
   lastSyncedAt    DateTime?
   lastOrderStatus String?
+  lastWebhookUpdatedAt DateTime?
+  lastWebhookStatus    Int?
   errorCode       String?
   updatedAt       DateTime              @updatedAt
 
   @@unique([shopId, pancakeOrderId])
   @@index([shopId, status, updatedAt])
+}
+
+enum PancakeWebhookTarget {
+  SWIFTHUB
+  ORDER_STATUS
+}
+
+model PancakeWebhookDelivery {
+  eventId       String
+  target        PancakeWebhookTarget
+  shopId        Int
+  body          Bytes?
+  attemptCount  Int                  @default(0)
+  nextAttemptAt DateTime?            @default(now())
+  receivedAt    DateTime             @default(now())
+  completedAt   DateTime?
+  outcome       String?
+  responseCode  Int?
+  orderId       String?
+
+  @@id([eventId, target])
+  @@index([nextAttemptAt])
 }
 
 model PancakeVariantMapping {

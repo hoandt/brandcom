@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { dispatchPancakeOrders } from "@/lib/pancake-orders";
+import { dispatchPancakeWebhookDeliveries } from "@/lib/pancake-webhook-deliveries";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -14,9 +15,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
   try {
-    const result = await dispatchPancakeOrders();
-    if (!result.configured) return NextResponse.json({ error: "NOT_CONFIGURED" }, { status: 503 });
-    return NextResponse.json(result, { status: result.errors ? 500 : 200 });
+    const [result, webhooks] = await Promise.all([
+      dispatchPancakeOrders(),
+      process.env.PANCAKE_WEBHOOK_SHOPS?.trim() ? dispatchPancakeWebhookDeliveries() : null,
+    ]);
+    if (!result.configured && !webhooks) return NextResponse.json({ error: "NOT_CONFIGURED" }, { status: 503 });
+    return NextResponse.json({ ...result, ...(webhooks && { webhooks }) }, { status: result.errors || webhooks?.errors ? 500 : 200 });
   } catch {
     return NextResponse.json({ error: "DISPATCH_FAILED" }, { status: 500 });
   }

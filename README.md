@@ -174,6 +174,30 @@ curl -fsS -X POST "${AURIA_BASE_URL}/api/internal/pancake/dispatch" \
 
 Use **Retry sync** for rejected requests after resolving the cause. A verified VietQR payment triggers a lookup when Pancake creation is uncertain. Auria sends the payment update when it confirms one active Pancake order with the exact Auria reference. For orders that still need verification, use **Check Pancake** and enter the Pancake order ID if needed.
 
+### Receive Pancake changes and forward them to SwiftHub
+
+Use `POST /api/webhooks/pancake` on the public Auria domain. Auria saves each authenticated delivery before acknowledging it, then sends the original JSON bytes to `https://api.swifthub.net/api/webhook/v1/Pancake/receive`. Order updates use the verified Pancake order link for the sending shop.
+
+1. Apply migration `20261230120000_add_pancake_webhook_deliveries`, run `npx prisma generate`, and deploy the app.
+2. Set `PANCAKE_WEBHOOK_SHOPS` on the server. Replace the example shop ID and use a distinct random secret per shop. If SwiftHub requires request headers, copy their names and values from the existing integration into that shop's optional `swiftHubHeaders` object.
+
+   ```dotenv
+   PANCAKE_WEBHOOK_SHOPS='{"12345":{"secret":"your-random-webhook-secret"}}'
+   ```
+
+3. Verify the authenticated `POST /api/internal/pancake/dispatch` schedule above runs every minute. It recovers both SwiftHub forwards and local order updates after an interruption.
+4. In Pancake POS, open **Settings → Apps → Webhook/API → Webhook URL**. Set the URL to `https://auria.fit/api/webhooks/pancake` for the Auria storefront, enable **Orders** alongside the data types SwiftHub already receives, and add the request header `X-Pancake-Webhook-Secret` with that shop's secret. [Pancake webhook settings](https://pos.pancake.vn/developers/api/en/webhooks)
+
+| Pancake order status | Current Auria status | Automatic change |
+| --- | --- | --- |
+| `2` Shipped | `PENDING`, `PROCESSING` | Set `SHIPPED` |
+| `3` Received or `16` Collected money | `PENDING`, `PROCESSING`, `SHIPPED` | Set `DELIVERED` |
+| `6` Cancelled | `PENDING`, `PROCESSING` | Set `CANCELLED` and restore reserved inventory once |
+
+Packing, returns, deleted orders, and other data types are forwarded to SwiftHub. Payment updates continue through the existing payment workflow. For fulfillment, the receiver checks both the shop and the linked order ID, verifies `custom_id` when supplied, and skips snapshots older than the latest observed `updated_at`. If an order webhook arrives while Auria is creating its Pancake link, the local update can retry after the link is saved. [Pancake order status definitions](https://docs.pancake.biz/pos/st-f13/st-p3?lang=en)
+
+Each SwiftHub retry carries the same body and `Idempotency-Key`. SwiftHub can use the key to deduplicate if its response is lost. Inspect `PancakeWebhookDelivery` for each destination's `outcome`, `responseCode`, `attemptCount`, and `nextAttemptAt`. Failures retry with backoff up to one hour between attempts. Successful jobs clear their saved payload.
+
 ## VietQR payment QR
 
 Configure the merchant bank account with server-only environment variables. `VIETQR_CALLBACK_SECRET` authenticates payment confirmations; it is not used to build the customer QR code and must never be exposed to the browser.
