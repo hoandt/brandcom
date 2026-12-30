@@ -792,6 +792,13 @@
     "freeGiftLabel": "Mua 1 · Chọn quà tặng",
     "percentageLabel": "Giảm {percent}% cho sản phẩm mua kèm"
   },
+  "AdminOrders": {
+    "paymentStatus": "Trạng thái thanh toán",
+    "clearFilters": "Xóa bộ lọc",
+    "advanced": "Nâng cao",
+    "deleteSelected": "Xóa đơn đã chọn",
+    "deleted": "Đã xóa {count} đơn hàng."
+  },
   "PancakeOrderSync": {
     "column": "Đồng bộ Pancake",
     "filterUnavailable": "Hiện chưa thể lọc theo trạng thái đồng bộ Pancake. Chọn Tất cả trong bộ lọc Đồng bộ Pancake để xem đơn hàng.",

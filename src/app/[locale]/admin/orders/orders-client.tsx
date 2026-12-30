@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -11,13 +11,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   ADMIN_ORDER_STATUSES, ADMIN_PANCAKE_FILTERS, ADMIN_PAYMENT_STATUSES, canBulkDeleteOrder,
-  type AdminOrdersPage, type AdminPancakeFilter, type AdminPancakeStatus,
+  type AdminOrdersPage, type AdminPancakeStatus,
 } from "@/lib/order-management";
 import { cn, formatPrice } from "@/lib/utils";
+import { OrderFilters } from "./order-filters";
 
 const endpoint = "/api/admin/orders";
 const queryKey = ["admin", "orders"] as const;
-const filterChip = "inline-flex min-h-8 items-center gap-1 rounded-sm border px-2.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2";
 const checkbox = "size-4 align-middle accent-primary disabled:opacity-50";
 const orderColors: Record<string, string> = {
   PROCESSING: "bg-blue-100 text-blue-800",
@@ -39,37 +39,16 @@ function Badge({ children, color }: { children: ReactNode; color?: string }) {
   return <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider", color ?? "bg-muted text-muted-foreground")}>{children}</span>;
 }
 
-function Filters<T extends string>({ title, options, active, href, label }: {
-  title: string;
-  options: readonly T[];
-  active: T;
-  href: (value: T) => string;
-  label: (value: T) => ReactNode;
+function OrdersTable({ locale, ordersQuery, pageIndex, onPageChange }: {
+  locale: string; ordersQuery: UseQueryResult<AdminOrdersPage>; pageIndex: number; onPageChange: (next?: string) => void;
 }) {
-  return (
-    <nav aria-label={title} className="space-y-1.5">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{title}</p>
-      <div className="flex flex-wrap gap-1">
-        {options.map((value) => (
-          <Link key={value} href={href(value)} prefetch={false} scroll={false} aria-current={active === value ? "page" : undefined}
-            className={cn(filterChip, active === value ? "border-foreground bg-foreground text-background" : "border-border bg-background text-muted-foreground hover:text-foreground")}>
-            {label(value)}
-          </Link>
-        ))}
-      </div>
-    </nav>
-  );
-}
-
-function OrdersTable({ locale, status, payment, syncFilter }: { locale: string; status: string; payment: string; syncFilter: AdminPancakeFilter }) {
   const t = useTranslations("PancakeOrderSync");
+  const labels = useTranslations("AdminOrders");
   const dashboard = useTranslations("AdminDashboard");
   const queryClient = useQueryClient();
-  const [cursors, setCursors] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deletedCount, setDeletedCount] = useState<number>();
-  const cursor = cursors.at(-1);
   const date = useMemo(() => new Intl.DateTimeFormat(locale, {
     year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
   }), [locale]);
@@ -77,23 +56,6 @@ function OrdersTable({ locale, status, payment, syncFilter }: { locale: string; 
     timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   }), [locale]);
 
-  const ordersQuery = useQuery<AdminOrdersPage>({
-    queryKey: [...queryKey, status, payment, syncFilter, cursor],
-    queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({ status, payment, sync: syncFilter });
-      if (cursor) params.set("cursor", cursor);
-      const response = await fetch(`${endpoint}?${params}`, { signal });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(t(body?.error === "syncFilterUnavailable" ? "filterUnavailable" : "loadOrdersFailed"));
-      }
-      return response.json();
-    },
-    staleTime: 15_000,
-    refetchOnWindowFocus: false,
-    refetchInterval: ({ state }) => state.data?.hasPendingSync ? 3_000 : false,
-    placeholderData: keepPreviousData,
-  });
   const { orders = [], nextCursor, currency } = ordersQuery.data ?? {};
   const eligible = orders.filter(order => order.pancake.canSync || canBulkDeleteOrder(order.orderStatus)).map(({ id }) => id);
   const selected = selectedIds.filter((id) => eligible.includes(id));
@@ -137,7 +99,7 @@ function OrdersTable({ locale, status, payment, syncFilter }: { locale: string; 
       setConfirmOpen(false);
       setSelectedIds([]);
       setDeletedCount(deleted);
-      if (cursors.length > 0 && deleted >= orders.length) setCursors((current) => current.slice(0, -1));
+      if (pageIndex > 0 && deleted >= orders.length) onPageChange();
       await queryClient.invalidateQueries({ queryKey });
     },
   });
@@ -150,32 +112,32 @@ function OrdersTable({ locale, status, payment, syncFilter }: { locale: string; 
 
   function changePage(next?: string) {
     changeSelection([]);
-    setCursors((current) => next ? [...current, next] : current.slice(0, -1));
+    onPageChange(next);
   }
 
   const selectionLocked = ordersQuery.isPlaceholderData || ordersQuery.isError || deletion.isPending || sync.isPending;
 
   return (
     <section className="space-y-3" aria-label="Orders">
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-        <div role="status" className="text-sm text-muted-foreground">
-          {sync.data ? <>
-            {t("bulkQueued", { count: sync.data.queued })}{" "}
-            {sync.data.skipped > 0 && t("bulkSkipped", { count: sync.data.skipped })}
-          </> : deletedCount !== undefined ? `${deletedCount} ${deletedCount === 1 ? "order" : "orders"} deleted.` : t("selected", { count: selected.length })}
-        </div>
+      {selected.length > 0 && <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <span role="status" className="text-sm font-medium">{t("selected", { count: selected.length })}</span>
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" className="gap-2 rounded-sm px-3 tracking-normal" disabled={!canSync || selectionLocked}
             aria-busy={sync.isPending} onClick={() => sync.mutate(selected)}>
             <RefreshCw className={cn("size-4", sync.isPending && "motion-safe:animate-spin")} aria-hidden />
             {t(sync.isPending ? "bulkWorking" : "bulkAction")}
           </Button>
-          <Button type="button" size="sm" variant="destructive" className="gap-2 rounded-md px-3 tracking-normal" disabled={!canDelete || selectionLocked}
+          <Button type="button" size="sm" variant="destructive" className="gap-2 rounded-sm px-3 tracking-normal" disabled={!canDelete || selectionLocked}
             onClick={() => { deletion.reset(); setConfirmOpen(true); }}>
-            <Trash2 className="size-4" aria-hidden /> Delete selected
+            <Trash2 className="size-4" aria-hidden /> {labels("deleteSelected")}
           </Button>
         </div>
-      </div>
+      </div>}
+      {sync.data && <p role="status" className="text-sm text-muted-foreground">
+        {t("bulkQueued", { count: sync.data.queued })}{" "}
+        {sync.data.skipped > 0 && t("bulkSkipped", { count: sync.data.skipped })}
+      </p>}
+      {deletedCount !== undefined && <p role="status" className="text-sm text-muted-foreground">{labels("deleted", { count: deletedCount })}</p>}
 
       {sync.isError && <p role="alert" className="text-sm text-destructive">{sync.error.message}</p>}
 
@@ -185,7 +147,7 @@ function OrdersTable({ locale, status, payment, syncFilter }: { locale: string; 
         </p>
       )}
 
-      {ordersQuery.isPending ? (
+      {ordersQuery.isPending || ordersQuery.isPlaceholderData ? (
         <div aria-busy="true" role="status" aria-label="Loading orders" className="divide-y divide-border rounded-md border bg-card">
           {Array.from({ length: 8 }, (_, index) => <div key={index} className="p-3" aria-hidden><Skeleton className="h-6 w-full motion-reduce:animate-none" /></div>)}
         </div>
@@ -264,12 +226,12 @@ function OrdersTable({ locale, status, payment, syncFilter }: { locale: string; 
         <p className="rounded-md border bg-card p-8 text-center text-sm text-muted-foreground">{t("noMatchingOrders")}</p>
       )}
 
-      {Boolean(cursors.length || nextCursor) && (
+      {Boolean(pageIndex || nextCursor) && (
         <div className="flex items-center justify-end gap-2">
-          <Button type="button" size="sm" variant="outline" disabled={!cursors.length || selectionLocked} onClick={() => changePage()}>
+          <Button type="button" size="sm" variant="outline" disabled={!pageIndex || selectionLocked} onClick={() => changePage()}>
             <ChevronLeft className="size-4" aria-hidden /> Previous
           </Button>
-          <span className="text-xs text-muted-foreground">Page {cursors.length + 1}</span>
+          <span className="text-xs text-muted-foreground">Page {pageIndex + 1}</span>
           <Button type="button" size="sm" variant="outline" disabled={!nextCursor || selectionLocked} onClick={() => { if (nextCursor) changePage(nextCursor); }}>
             Next <ChevronRight className="size-4" aria-hidden />
           </Button>
@@ -300,21 +262,43 @@ function OrdersTable({ locale, status, payment, syncFilter }: { locale: string; 
 
 export function OrdersClient({ locale }: { locale: string }) {
   const t = useTranslations("AdminPaymentReconciliation");
-  const dashboard = useTranslations("AdminDashboard");
   const pancake = useTranslations("PancakeOrderSync");
   const search = useSearchParams();
   const status = ADMIN_ORDER_STATUSES.find((value) => value === search.get("status")) ?? "ALL";
   const payment = ADMIN_PAYMENT_STATUSES.find((value) => value === search.get("payment")) ?? "ALL";
   const sync = ADMIN_PANCAKE_FILTERS.find((value) => value === search.get("sync")) ?? "ALL";
+  const filterKey = `${status}:${payment}:${sync}`;
+  const [paging, setPaging] = useState({ filterKey, cursors: [] as string[] });
+  const cursors = paging.filterKey === filterKey ? paging.cursors : [];
+  // A new filter view starts on page one, including browser back/forward navigation.
+  if (paging.filterKey !== filterKey) setPaging({ filterKey, cursors });
+  const cursor = cursors.at(-1);
 
-  function filtersHref(change: Partial<Record<"status" | "payment" | "sync", string>>) {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries({ status, payment, sync, ...change })) {
-      if (value !== "ALL") params.set(key, value);
-    }
-    const query = params.toString();
-    return `/${locale}/admin/orders${query ? `?${query}` : ""}`;
+  function changePage(next?: string) {
+    setPaging(current => current.filterKey !== filterKey ? current : {
+      filterKey,
+      cursors: next ? [...current.cursors, next] : current.cursors.slice(0, -1),
+    });
   }
+
+  const ordersQuery = useQuery<AdminOrdersPage>({
+    queryKey: [...queryKey, payment, sync, status, cursor],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ status, payment, sync });
+      if (cursor) params.set("cursor", cursor);
+      const response = await fetch(`${endpoint}?${params}`, { signal });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(pancake(body?.error === "syncFilterUnavailable" ? "filterUnavailable" : "loadOrdersFailed"));
+      }
+      return response.json();
+    },
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) => state.data?.hasPendingSync ? 3_000 : false,
+    // Tab counts remain valid while another status or page loads with the same secondary filters.
+    placeholderData: (previous, query) => query?.queryKey[2] === payment && query.queryKey[3] === sync ? previous : undefined,
+  });
 
   return (
     <div className="space-y-4">
@@ -327,18 +311,8 @@ export function OrdersClient({ locale }: { locale: string }) {
           {t("title")}
         </Link>
       </header>
-      <div className="flex flex-wrap gap-x-6 gap-y-3 border-b pb-3">
-        <Filters title={dashboard("statusSection")} options={ADMIN_ORDER_STATUSES} active={status} href={status => filtersHref({ status })}
-          label={value => value === "ALL" ? t("filters.all") : dashboard(`statuses.${value}`)} />
-        <Filters title={dashboard("paymentSection")} options={ADMIN_PAYMENT_STATUSES} active={payment} href={payment => filtersHref({ payment })}
-          label={value => value === "ALL" ? t("filters.all") : dashboard(`payments.${value}`)} />
-        <Filters title={pancake("column")} options={ADMIN_PANCAKE_FILTERS} active={sync} href={sync => filtersHref({ sync })}
-          label={value => value === "ALL" ? t("filters.all") : <>
-            {value === "SYNCED" && <Check className="size-3.5 shrink-0 text-green-600" strokeWidth={3} aria-hidden />}
-            {pancake(`status.${value}`)}
-          </>} />
-      </div>
-      <OrdersTable key={`${status}:${payment}:${sync}`} locale={locale} status={status} payment={payment} syncFilter={sync} />
+      <OrderFilters locale={locale} filters={{ status, payment, sync }} counts={ordersQuery.data?.statusCounts} loading={ordersQuery.isPending} />
+      <OrdersTable key={filterKey} locale={locale} ordersQuery={ordersQuery} pageIndex={cursors.length} onPageChange={changePage} />
     </div>
   );
 }

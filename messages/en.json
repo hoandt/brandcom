@@ -792,6 +792,13 @@
     "freeGiftLabel": "Buy 1 · Choose a gift",
     "percentageLabel": "{percent}% off selected rewards"
   },
+  "AdminOrders": {
+    "paymentStatus": "Payment status",
+    "clearFilters": "Clear filters",
+    "advanced": "Advanced",
+    "deleteSelected": "Delete selected",
+    "deleted": "{count, plural, one {# order deleted.} other {# orders deleted.}}"
+  },
   "PancakeOrderSync": {
     "column": "Pancake sync",
     "filterUnavailable": "Pancake sync status is unavailable. Choose All under Pancake sync to view orders.",

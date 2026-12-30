@@ -19,6 +19,7 @@ export type AdminPancakeStatus = {
 };
 
 export type AdminOrdersPage = {
+  statusCounts: Record<string, number>;
   orders: {
     id: string;
     orderNumber: string;

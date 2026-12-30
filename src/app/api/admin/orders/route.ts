@@ -37,15 +37,15 @@ function failure(error: string, status: number) {
 
 async function loadOrderPage(db: Prisma.TransactionClient, { status, payment, sync, cursor }: z.infer<typeof filters>) {
   const orderWhere: Prisma.OrderWhereInput = {
-    orderStatus: status === "ALL" ? { not: DELETED_ORDER_STATUS } : status,
+    orderStatus: { not: DELETED_ORDER_STATUS },
     ...(payment !== "ALL" && { paymentStatus: payment }),
   };
+  const filteredWhere = { ...orderWhere, ...pancakeOrderFilter(sync) };
   const anchor = cursor ? await db.order.findUnique({ where: { id: cursor }, select: { id: true, createdAt: true } }) : null;
-  if (cursor && !anchor) return { orders: [], nextCursor: null, hasPendingSync: false };
-  const rows = await db.order.findMany({
+  const pageQuery = cursor && !anchor ? [] : db.order.findMany({
     where: {
-      ...orderWhere,
-      ...pancakeOrderFilter(sync),
+      ...filteredWhere,
+      ...(status !== "ALL" && { orderStatus: status }),
       // Keep the page boundary even when the cursor order changes sync status.
       ...(anchor && { OR: [
         { createdAt: { lt: anchor.createdAt } },
@@ -59,12 +59,21 @@ async function loadOrderPage(db: Prisma.TransactionClient, { status, payment, sy
       createdAt: true, paymentMethod: true, paymentStatus: true, orderStatus: true,
     },
   });
+  const [rows, groups] = await Promise.all([
+    pageQuery,
+    db.order.groupBy({ by: ["orderStatus"], where: filteredWhere, _count: { _all: true } }),
+  ]);
+  const byStatus = new Map(groups.map(group => [group.orderStatus, group._count._all]));
+  const total = groups.reduce((sum, group) => sum + group._count._all, 0);
+  const statusCounts = Object.fromEntries(ADMIN_ORDER_STATUSES.map(value => [value, value === "ALL" ? total : byStatus.get(value) ?? 0]));
+  if (cursor && !anchor) return { orders: [], nextCursor: null, hasPendingSync: false, statusCounts };
   const pageRows = rows.slice(0, ADMIN_ORDERS_PAGE_SIZE);
   const { statuses, hasPendingSync } = await getAdminPancakeStatuses(pageRows, db, sync === "ALL" ? undefined : orderWhere);
   return {
     orders: pageRows.map(order => ({ ...order, pancake: statuses.get(order.id) ?? unavailablePancakeStatus })),
     nextCursor: rows.length > ADMIN_ORDERS_PAGE_SIZE ? pageRows.at(-1)!.id : null,
     hasPendingSync,
+    statusCounts,
   };
 }
 

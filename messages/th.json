@@ -792,6 +792,13 @@
     "freeGiftLabel": "ซื้อ 1 · เลือกของแถม",
     "percentageLabel": "ลด {percent}% สำหรับสินค้าที่ร่วมรายการ"
   },
+  "AdminOrders": {
+    "paymentStatus": "สถานะการชำระเงิน",
+    "clearFilters": "ล้างตัวกรอง",
+    "advanced": "ขั้นสูง",
+    "deleteSelected": "ลบคำสั่งซื้อที่เลือก",
+    "deleted": "ลบคำสั่งซื้อแล้ว {count} รายการ"
+  },
   "PancakeOrderSync": {
     "column": "การซิงก์กับ Pancake",
     "filterUnavailable": "ยังไม่สามารถกรองตามสถานะการซิงก์กับ Pancake ได้ เลือกทั้งหมดในตัวกรองการซิงก์กับ Pancake เพื่อดูคำสั่งซื้อ",
