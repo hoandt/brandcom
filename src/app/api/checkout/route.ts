@@ -25,6 +25,9 @@ import { getCheckoutVietQrReference } from "@/lib/checkout-vietqr-reference";
 import { getStorefrontCustomer } from "@/lib/storefront-order-access";
 import { getVietQrConfig, getVietQrTransferContent, isVietQrPaymentMethod } from "@/lib/vietqr";
 import { resumePendingVietQrCheckout } from "@/lib/vietqr-checkout-resume";
+import { checkoutReceiptCookie } from "@/lib/checkout-confirmation";
+import { swiftHubEnabled } from "@/lib/swifthub-affiliate";
+import { swiftHubClickId, swiftHubMerchandise } from "@/lib/swifthub-order";
 
 const checkoutSchema = z.object({
   customerName: z.string().min(1, "Name is required"),
@@ -470,6 +473,14 @@ export async function POST(req: Request) {
         data: itemData,
         select: { id: true, sku: true, quantity: true, price: true },
       });
+      const clickId = swiftHubEnabled && storeSettings.currency === "VND" && swiftHubClickId(req.headers.get("cookie"));
+      if (clickId) {
+        const lines = swiftHubMerchandise(itemData, newOrder.subtotal, newOrder.discount);
+        await tx.swiftHubOrderAttribution.create({
+          data: { orderId: newOrder.id, affiliateClickId: clickId,
+            ...(lines && { items: lines, grossVnd: BigInt(lines.reduce((sum, line) => sum + line.lineTotalVnd, 0)) }) },
+        });
+      }
       await tx.orderItemInventoryAllocation.createMany({
         data: itemData.flatMap((item, index) => itemAllocations[index].map((allocation) => ({
           ...allocation,
@@ -504,9 +515,16 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json({ success: true, orderId: order.id, orderNumber: order.orderNumber, ...(resumed && { resumed }) }, {
+    const response = NextResponse.json({ success: true, orderId: order.id, orderNumber: order.orderNumber, ...(resumed && { resumed }) }, {
       status: created ? 201 : 200,
     });
+    if (created && swiftHubEnabled) {
+      response.cookies.set(checkoutReceiptCookie(order.id), order.orderNumber, {
+        path: "/", maxAge: 300, httpOnly: true, sameSite: "lax",
+        secure: process.env.NODE_ENV === "production" || new URL(req.url).protocol === "https:",
+      });
+    }
+    return response;
   } catch (error: unknown) {
     console.error("Checkout Error:", error);
     if (error instanceof z.ZodError) {

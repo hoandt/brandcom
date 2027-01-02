@@ -39,6 +39,7 @@ import {
   checkoutLayout,
   checkoutGrid,
 } from "@/components/checkout/checkout-layout";
+import { useBankCheckoutRecovery } from "@/components/checkout/use-bank-checkout-recovery";
 import { CheckoutVietQrOrder } from "@/components/checkout/checkout-vietqr-order";
 import type { Address, QuickAddressEdit } from "@/components/checkout/address-book-modal";
 import { StaticLocationMap } from "@/components/checkout/static-location-map";
@@ -53,7 +54,9 @@ import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getBestBogoDiscount, getBogoReward } from "@/lib/voucher/bogo";
 import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
 import { getAutomaticShippingDiscount, isInstantShipping } from "@/lib/voucher/shipping-discount";
-import { bankCheckoutCookie, bankCheckoutReceiptSchema, checkoutPaymentPath, vietQrCheckoutKeyStorage } from "@/lib/vietqr-checkout-navigation";
+import { vietQrCheckoutKeyStorage } from "@/lib/vietqr-checkout-navigation";
+import { checkoutOrderPath, type PlacedOrder } from "@/lib/checkout-confirmation";
+import { swiftHubEnabled } from "@/lib/swifthub-affiliate";
 
 const checkoutSchema = z.object({
   customerName: z.string().min(1, "Name is required"),
@@ -72,7 +75,6 @@ const checkoutSchema = z.object({
 });
 
 type CheckoutFormValues = z.infer<typeof checkoutSchema>;
-type PlacedOrder = { orderId: string; orderNumber: string; resumed?: boolean };
 
 const quantityButton = "grid size-7 place-items-center rounded-full text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
 
@@ -213,55 +215,9 @@ export default function CheckoutPage() {
 }
 
 function CheckoutEntry() {
-  const locale = useLocale();
-  const router = useRouter();
-  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const requestedOrder = searchParams.get("paymentOrder");
   const paymentOrder = requestedOrder && /^[A-Za-z0-9_-]{1,128}$/.test(requestedOrder) ? requestedOrder : null;
-  // Recover orders from older checkout tabs that submitted a bank handoff.
-  useEffect(() => {
-    function recoverBankCheckout() {
-      if (document.visibilityState !== "visible") return;
-      const cookie = document.cookie.split("; ").find((entry) => entry.startsWith(`${bankCheckoutCookie}=`));
-      if (!cookie) return;
-
-      try {
-        const receipt = bankCheckoutReceiptSchema.safeParse(JSON.parse(decodeURIComponent(cookie.slice(bankCheckoutCookie.length + 1))));
-        if (!receipt.success) return;
-        const { checkoutKey, orderId } = receipt.data;
-        let currentKey: string | null = null;
-        try {
-          currentKey = sessionStorage.getItem(vietQrCheckoutKeyStorage);
-        } catch {
-          // Match the pending submission or saved order when storage is disabled.
-        }
-        if (paymentOrder ? orderId !== paymentOrder : checkoutKey !== currentKey) return;
-        document.cookie = `${bankCheckoutCookie}=; Max-Age=0; Path=/${locale}/checkout`;
-        if (currentKey === checkoutKey) {
-          try {
-            sessionStorage.removeItem(vietQrCheckoutKeyStorage);
-          } catch {
-            // The payment page can still load the saved order.
-          }
-        }
-        useCartStore.getState().clearCart();
-        void queryClient.invalidateQueries({ queryKey: ["orders"], refetchType: "none" });
-
-        if (!paymentOrder) router.replace(checkoutPaymentPath(locale, orderId));
-      } catch {
-        // The saved order is still available when the browser blocks storage.
-      }
-    }
-
-    recoverBankCheckout();
-    window.addEventListener("pageshow", recoverBankCheckout);
-    document.addEventListener("visibilitychange", recoverBankCheckout);
-    return () => {
-      window.removeEventListener("pageshow", recoverBankCheckout);
-      document.removeEventListener("visibilitychange", recoverBankCheckout);
-    };
-  }, [locale, paymentOrder, queryClient, router]);
 
   if (paymentOrder) {
     return <CheckoutVietQrOrder key={paymentOrder} id={paymentOrder} resumed={searchParams.get("resumed") === "1"} />;
@@ -271,6 +227,7 @@ function CheckoutEntry() {
 }
 
 function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null }) {
+  useBankCheckoutRecovery(null);
   const t = useTranslations("Checkout");
   const cartT = useTranslations("ProductOffer");
   const dealsT = useTranslations("Promotions");
@@ -608,7 +565,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
         }
         throw new Error(t("errorOrder"));
       }
-      return response.json();
+      return { ...await response.json(), created: response.status === 201 };
     },
     onError: () => {
       checkoutSubmitted.current = false;
@@ -617,9 +574,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
 
   const { data: placedOrder } = mutation;
   const isPlacingOrder = mutation.isPending;
-  const orderHref = placedOrder && (mutation.variables?.paymentMethod === "VNPAY"
-    ? checkoutPaymentPath(locale, placedOrder.orderId, placedOrder.resumed)
-    : `/${locale}/account/orders/${encodeURIComponent(placedOrder.orderId)}`);
+  const orderHref = placedOrder && checkoutOrderPath(locale, placedOrder, mutation.variables?.paymentMethod);
 
   useEffect(() => {
     if (!isPlacingOrder) return;
@@ -642,8 +597,9 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
   useEffect(() => {
     if (!orderHref || orderNavigationStarted.current) return;
     orderNavigationStarted.current = true;
-    router.replace(orderHref);
-  }, [orderHref, router]);
+    if (swiftHubEnabled && placedOrder?.created) window.location.replace(orderHref);
+    else router.replace(orderHref);
+  }, [orderHref, placedOrder, router]);
 
   const paymentOptions = [
     {
@@ -718,7 +674,7 @@ function CheckoutForm({ bankCheckoutError }: { bankCheckoutError: string | null 
               {t("orderConfirmationNumber", { number: placedOrder.orderNumber })}
             </p>
           </div>
-          <Button className="mt-5 w-full rounded-lg" render={<Link href={orderHref} prefetch={false} />}>
+          <Button className="mt-5 w-full rounded-lg" render={<a href={orderHref} />}>
             {t("viewPlacedOrder")}
           </Button>
         </Section>

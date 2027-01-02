@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { openStoreCheckout } from "@/lib/swifthub-affiliate";
 import { ShoppingBag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -49,7 +50,7 @@ export function CartIcon({ placement = "header", className }: { placement?: "hea
       onRemove={removeItem}
       onCheckout={() => {
         close();
-        router.push(`/${locale}/checkout`);
+        openStoreCheckout(locale, router);
       }}
       trigger={
         <Button

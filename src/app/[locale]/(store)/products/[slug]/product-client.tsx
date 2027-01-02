@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useCartStore, type CartItem } from "@/stores/cart-store";
 import { useTranslations, useLocale } from "next-intl";
 import { useRouter } from "next/navigation";
+import { openStoreCheckout } from "@/lib/swifthub-affiliate";
 import { cn, formatPrice } from "@/lib/utils";
 import { Check, ChevronLeft, ChevronRight, ShoppingCart, X } from "lucide-react";
 import { ProductOffersOverview } from "@/components/store/product-offers-overview";
@@ -318,7 +319,7 @@ export function ProductClient({
       setCartSheetVariantId(variantId);
       openCartDrawer("product");
     } else {
-      router.push(`/${locale}/checkout`);
+      openStoreCheckout(locale, router);
     }
   }
 
@@ -377,7 +378,7 @@ export function ProductClient({
   function handleCheckout() {
     trackOffer("begin_checkout", { value: cartSubtotal, items: items.map((item) => ({ item_id: item.variantId, price: item.price, quantity: item.quantity })) });
     closeCartDrawer();
-    router.push(`/${locale}/checkout`);
+    openStoreCheckout(locale, router);
   }
 
   const detailsHeading = "flex cursor-pointer list-none items-center justify-between gap-3 text-[0.9375rem] font-semibold leading-6 text-foreground [&::-webkit-details-marker]:hidden";

@@ -6,7 +6,6 @@ import { ArrowRight, Banknote, Check, ChevronRight, Gift, LoaderCircle, MapPin, 
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AddressPayload } from "@/components/checkout/address-book-modal";
 import { addressBookQueryOptions, checkoutLocationFromAddress, saveAddress, updateSavedAddressCache } from "@/components/checkout/address-book-query";
@@ -16,7 +15,8 @@ import { Button } from "@/components/ui/button";
 import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
 import { getCheckoutCarriers, getVisibleShippingCarriers, shippingCarriersQueryOptions, type ShippingCarrier } from "@/lib/shipping/storefront-carriers";
 import { cn, formatPrice } from "@/lib/utils";
-import { checkoutPaymentPath } from "@/lib/vietqr-checkout-navigation";
+import { checkoutOrderPath, type PlacedOrder } from "@/lib/checkout-confirmation";
+import { swiftHubEnabled } from "@/lib/swifthub-affiliate";
 import { getBestBogoDiscount, getBogoReward, isBogoBenefit } from "@/lib/voucher/bogo";
 import { cartVouchersQueryOptions } from "@/lib/voucher/cart-vouchers";
 import { getAutomaticPaymentDiscount } from "@/lib/voucher/payment-discount";
@@ -57,7 +57,6 @@ const ZaloLoginDialog = dynamic(
   },
 );
 
-type PlacedOrder = { orderId: string; orderNumber: string; resumed?: boolean };
 type Selection = Omit<QuickOrderSelection, "orderKey">;
 type OrderRequest = { payload: Record<string, unknown>; selection: QuickOrderSelection };
 type OrderVerification = { id: string; phone: string; orderKey: string };
@@ -96,12 +95,6 @@ function savedDeliveryPin(address?: AddressPayload): DeliveryPin | undefined {
     && typeof longitude === "number" && Math.abs(longitude) <= 180) {
     return { latitude, longitude };
   }
-}
-
-function orderDestination(locale: string, order: PlacedOrder, paymentMethod?: QuickOrderPayment) {
-  return paymentMethod === "VNPAY"
-    ? checkoutPaymentPath(locale, order.orderId, order.resumed)
-    : `/${locale}/account/orders/${encodeURIComponent(order.orderId)}`;
 }
 
 const quickOption = "flex w-full min-w-0 items-center gap-2 rounded-lg border border-transparent px-2 py-2.5 text-left transition-colors";
@@ -383,7 +376,7 @@ export function QuickOrderForm({
       }).catch(() => null);
       if (!response) throw new Error(checkout("errorOrder"));
       const result = await response.json().catch(() => null);
-      if (response.ok && result?.orderId && result.orderNumber) return result;
+      if (response.ok && result?.orderId && result.orderNumber) return { ...result, created: response.status === 201 };
 
       const invalidate = (queryKey: readonly unknown[]) => void queryClient.invalidateQueries({ queryKey });
       switch (result?.code) {
@@ -423,7 +416,9 @@ export function QuickOrderForm({
         url.searchParams.delete("quickOrder");
         window.history.replaceState(null, "", url);
       }
-      startOrderNavigation(() => router.push(orderDestination(locale, placedOrder, selection.paymentMethod)));
+      const href = checkoutOrderPath(locale, placedOrder, selection.paymentMethod);
+      if (swiftHubEnabled && placedOrder.created) window.location.assign(href);
+      else startOrderNavigation(() => router.push(href));
     },
   });
 
@@ -571,7 +566,7 @@ export function QuickOrderForm({
   const needsAddress = stock > 0 && !location && !isLoadingSavedAddress && !addressLoadError;
   const isOrderBusy = isSubmittingOrder || Boolean(orderVerification);
   const showPriceBreakdown = total !== undefined || discount > 0;
-  const orderHref = order.data && orderDestination(locale, order.data, order.variables?.selection.paymentMethod);
+  const orderHref = order.data && checkoutOrderPath(locale, order.data, order.variables?.selection.paymentMethod);
   const payments: { value: QuickOrderPayment; label: string; subtitle?: string; savings: number }[] = [
     { value: "Cash on Delivery", label: checkout("cod"), subtitle: checkout("codDescription"), savings: codSavings },
   ];
@@ -604,7 +599,7 @@ export function QuickOrderForm({
               <p className="m-0 break-words text-xs text-muted-foreground">{checkout("orderConfirmationNumber", { number: order.data.orderNumber })}</p>
             </div>
           </div>
-          <Button size="sm" className="rounded-[10px]" render={<Link href={orderHref} prefetch={false} />}>
+          <Button size="sm" className="rounded-[10px]" render={<a href={orderHref} />}>
             {order.variables?.selection.paymentMethod === "VNPAY" ? t("continuePayment") : checkout("viewPlacedOrder")}
           </Button>
         </div>

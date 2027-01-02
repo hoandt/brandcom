@@ -182,11 +182,29 @@ model Order {
   vietQrTransferReport VietQrTransferReport?
   vietQrCheckoutAttempts VietQrCheckoutAttempt[]
   pancakeSync      PancakeOrderSync?
+  swiftHubAttribution SwiftHubOrderAttribution?
   webhookVersion   Int         @default(1) @ignore // Accessed only by the optional webhook publisher.
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
   @@index([userId, createdAt])
+}
+
+model SwiftHubOrderAttribution {
+  orderId          String @id
+  order            Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  affiliateClickId String @db.Uuid
+  items            Json?
+  grossVnd         BigInt?
+  cancelledVnd     BigInt @default(0)
+  returnedVnd      BigInt @default(0)
+  revision         Int    @default(1)
+}
+
+model SwiftHubOrderCredential {
+  tenantId String @id
+  digest   String
+  version  String @db.Uuid
 }
 
 model VietQrCheckoutAttempt {

@@ -5,11 +5,14 @@ import { noStoreHeaders as headers } from "@/lib/storefront-cache";
 import { getStorefrontCustomer, storefrontOrderWhere } from "@/lib/storefront-order-access";
 import { getVietQrPaymentDetails, isVietQrPaymentMethod } from "@/lib/vietqr";
 import { getVietQrTransferReports } from "@/lib/vietqr-transfer-reports";
+import { lookupSwiftHubOrder } from "@/lib/swifthub-order-lookup";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
+  const authorization = request.headers.get("authorization");
+  if (authorization !== null) return lookupSwiftHubOrder(authorization, (await params).orderId);
   try {
     const customer = await getStorefrontCustomer();
     if (!customer) {

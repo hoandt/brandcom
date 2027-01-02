@@ -193,6 +193,24 @@
       "test": "Test"
     }
   },
+  "SwiftHubToken": {
+    "title": "SwiftHub Affiliate order lookup",
+    "purpose": "Read-only Bearer token for attributed orders. Permission",
+    "url": "Order API URL",
+    "loading": "Loading token status",
+    "unavailable": "Could not access the token settings.",
+    "retry": "Retry",
+    "create": "Generate token",
+    "rotate": "Rotate token",
+    "revoke": "Revoke token",
+    "replaceConfirm": "Replace the current token? Update SwiftHub with the new token to resume lookups.",
+    "revokeConfirm": "Revoke this token? SwiftHub order lookups will stop.",
+    "once": "Copy this token now and enter it directly in SwiftHub. It is shown only once.",
+    "copy": "Copy token",
+    "copied": "Copied",
+    "hide": "Dismiss",
+    "conflict": "Another admin changed this token. Review the latest status before trying again."
+  },
   "AdminWebhooks": {
     "title": "Order webhooks",
     "description": "Send order creation, order status, and payment status events to your external system.",

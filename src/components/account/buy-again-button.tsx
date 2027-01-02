@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { useTranslations } from "next-intl"
 import { useCartStore } from "@/stores/cart-store"
 import { useRouter } from "next/navigation"
+import { openStoreCheckout } from "@/lib/swifthub-affiliate"
 
 interface BuyAgainItem {
   variantId: string;
@@ -40,7 +41,7 @@ export function BuyAgainButton({ items, locale }: BuyAgainButtonProps) {
       })
     })
 
-    router.push(`/${locale}/checkout`)
+    openStoreCheckout(locale, router)
   }
 
   return (

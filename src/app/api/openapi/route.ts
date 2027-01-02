@@ -1,17 +1,33 @@
 import { NextResponse } from "next/server";
+import { brandConfig } from "@/lib/brand-config";
 
 export function GET(request: Request) {
-  const origin = new URL(request.url).origin;
+  const origin = new URL(process.env.NODE_ENV === "production" ? brandConfig.siteUrl : request.url).origin;
   return NextResponse.json({
     openapi: "3.1.0",
     info: {
       title: "Auria OpenAPI",
-      version: "1.1.0",
-      description: "Server-to-server order and product creation for Auria. Use the Authorize button to enter both required API keys.",
+      version: "1.2.0",
+      description: "Auria order and product imports use the two API keys. SwiftHub affiliate order lookups use a dedicated read-only Bearer token.",
     },
     externalDocs: { description: "Interactive Swagger UI", url: `${origin}/api/openapi/docs` },
     servers: [{ url: origin }],
     paths: {
+      "/api/orders/{orderId}": {
+        get: {
+          operationId: "readSwiftHubOrder",
+          summary: "Read an attributed order by its exact merchant order number",
+          security: [{ SwiftHubOrderToken: [] }],
+          parameters: [{ in: "path", name: "orderId", required: true, schema: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$" } }],
+          responses: {
+            "200": { description: "SwiftHub merchandise snapshot in VND", content: { "application/json": { schema: { $ref: "#/components/schemas/SwiftHubOrder" } } } },
+            "401": { description: "Missing or invalid read token" },
+            "404": { description: "No attributed order matches the merchant number" },
+            "422": { description: "The actual order cannot be represented by the SwiftHub contract" },
+            "503": { description: "Lookup temporarily unavailable" },
+          },
+        },
+      },
       "/api/openapi/orders": {
         post: {
           operationId: "createOrder",
@@ -87,10 +103,25 @@ export function GET(request: Request) {
     },
     components: {
       securitySchemes: {
+        SwiftHubOrderToken: { type: "http", scheme: "bearer", description: "orders:read. Issued in Admin → Webhooks → SwiftHub Affiliate." },
         AppKey: { type: "apiKey", in: "header", name: "X-App-Key" },
         SecretKey: { type: "apiKey", in: "header", name: "X-Secret-Key" },
       },
       schemas: {
+        SwiftHubOrder: {
+          type: "object", additionalProperties: false,
+          required: ["orderId", "affiliateClickId", "placedAt", "revision", "status", "totalVnd", "cancelledVnd", "returnedVnd", "items"],
+          properties: {
+            orderId: { type: "string" }, affiliateClickId: { type: "string", format: "uuid" },
+            placedAt: { type: "string", format: "date-time" }, revision: { type: "integer", minimum: 1 },
+            status: { type: "string", enum: ["PLACED", "DELIVERED", "CANCELLED", "PARTIAL_RETURN", "RETURNED"] },
+            totalVnd: { type: "integer", minimum: 0 }, cancelledVnd: { type: "integer", minimum: 0 }, returnedVnd: { type: "integer", minimum: 0 },
+            items: { type: "array", minItems: 1, maxItems: 100, items: {
+              type: "object", additionalProperties: false, required: ["sku", "productName", "quantity", "lineTotalVnd"],
+              properties: { sku: { type: "string" }, productName: { type: "string" }, quantity: { type: "integer", minimum: 1 }, lineTotalVnd: { type: "integer", minimum: 0 } },
+            } },
+          },
+        },
         CreateOrderRequest: {
           type: "object",
           required: ["customer", "paymentMethod", "items"],

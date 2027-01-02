@@ -10,10 +10,21 @@ The API lets an approved server create orders and products in Auria. Created rec
 | `GET` | `/api/openapi/docs` | Interactive Swagger UI |
 | `POST` | `/api/openapi/orders` | Create an order |
 | `POST` | `/api/openapi/products` | Create a product |
+| `GET` | `/api/orders/{orderId}` | Read one SwiftHub-attributed order by its merchant number using a scoped Bearer token |
 
 Open `/api/openapi/docs`, select **Authorize**, and enter both `X-App-Key` and `X-Secret-Key` to test requests. Swagger does not persist the credentials in browser storage.
 
 The interactive application page is not an API endpoint. Created orders can be reviewed at `/vi/admin/orders`.
+
+## SwiftHub Affiliate order lookup
+
+In Auria **Admin → Webhooks → SwiftHub Affiliate order lookup**, generate a token with the fixed permission `orders:read`. Copy it once into SwiftHub. Admins can rotate or revoke it on this page. Auria stores its digest.
+
+In SwiftHub **Website → Cấu hình theo dõi → Đồng bộ đơn từ hệ thống bán hàng**, enter `https://auria.fit/api/orders/{orderId}` and the Bearer token. For Vietnamese checkout, set **Trang thanh toán** to `/vi/checkout` and **Trang cảm ơn** to `/vi/checkout/thank-you`. Select **Tham số URL** and enter `orderNumber`. SwiftHub substitutes that exact merchant number for `{orderId}`. Select **Tra cứu đơn** for an existing attributed order, then **Lưu cấu hình**.
+
+The Bearer lookup returns one JSON object with the original click UUID, placement time, revision, status, cumulative merchandise deductions and original discounted line values in whole VND. Shipping is excluded. Order-wide merchandise discounts are allocated proportionally across original lines. Auria captures SwiftHub's website-specific click cookie when a new VND storefront order is committed. An order without that original attribution returns `404`, including earlier orders. Reopening or retrying checkout preserves the original attribution.
+
+Full cancellations and full-order refunds are recorded as cumulative adjustments. Partial returns require an actual returned merchandise amount. Auria's current order controls record full refunds only. An unsupported state or amount returns `422`. SwiftHub responses are limited to 100 lines and 64 KiB. This read operation does not reconcile payments or dispatch webhooks.
 
 ## Create a product
 
@@ -62,7 +73,7 @@ The success response includes `imagesUsePlaceholder: true` when the product has 
 
 ## Authentication
 
-Every order request requires two server-only headers:
+Order and product imports require two server-only headers:
 
 ```http
 X-App-Key: your-app-key

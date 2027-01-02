@@ -193,6 +193,24 @@
       "test": "Gửi thử"
     }
   },
+  "SwiftHubToken": {
+    "title": "Tra cứu đơn qua SwiftHub Affiliate",
+    "purpose": "Bearer token chỉ đọc dành cho đơn qua liên kết KOC. Quyền",
+    "url": "URL API đơn hàng",
+    "loading": "Đang tải trạng thái token",
+    "unavailable": "Không thể truy cập cài đặt token.",
+    "retry": "Thử lại",
+    "create": "Tạo token",
+    "rotate": "Đổi token",
+    "revoke": "Thu hồi token",
+    "replaceConfirm": "Thay token hiện tại? Bạn cần nhập token mới vào SwiftHub để tiếp tục tra cứu.",
+    "revokeConfirm": "Thu hồi token này? SwiftHub sẽ ngừng tra cứu đơn.",
+    "once": "Sao chép token và nhập trực tiếp vào SwiftHub. Token chỉ hiển thị một lần.",
+    "copy": "Sao chép token",
+    "copied": "Đã sao chép",
+    "hide": "Đóng",
+    "conflict": "Quản trị viên khác đã thay đổi token. Kiểm tra trạng thái mới trước khi thử lại."
+  },
   "AdminWebhooks": {
     "title": "Webhook đơn hàng",
     "description": "Gửi sự kiện tạo đơn, thay đổi trạng thái đơn và trạng thái thanh toán đến hệ thống của bạn.",

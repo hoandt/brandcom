@@ -3,7 +3,8 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { POST as placeOrder } from "@/app/api/checkout/route";
 import { noStoreHeaders } from "@/lib/storefront-cache";
-import { bankCheckoutCookie, bankCheckoutReceiptSchema, checkoutBankSelectionSchema, checkoutPaymentPath } from "@/lib/vietqr-checkout-navigation";
+import { bankCheckoutCookie, bankCheckoutReceiptSchema, checkoutBankSelectionSchema } from "@/lib/vietqr-checkout-navigation";
+import { checkoutOrderPath, checkoutReceiptCookie } from "@/lib/checkout-confirmation";
 import { getVietQrConfig, isVietQrPaymentMethod } from "@/lib/vietqr";
 import { getStoreSettings } from "@/lib/store-settings";
 
@@ -14,7 +15,9 @@ const checkoutPayload = z.object({
   vietQrCheckoutKey: z.string().regex(/^[a-f0-9]{32}$/),
   totalAmount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).passthrough();
-const orderResult = z.object({ success: z.literal(true), orderId: bankCheckoutReceiptSchema.shape.orderId });
+const orderResult = z.object({
+  success: z.literal(true), orderId: bankCheckoutReceiptSchema.shape.orderId, orderNumber: z.string(), resumed: z.boolean().optional(),
+});
 
 function redirect(location: string) {
   return new NextResponse(null, { status: 303, headers: { ...noStoreHeaders, Location: location } });
@@ -69,7 +72,9 @@ export async function POST(request: Request) {
   }
 
   const { orderId } = parsedOrder.data;
-  const response = redirect(checkoutPaymentPath(locale, orderId));
+  const response = redirect(checkoutOrderPath(locale, { ...parsedOrder.data, created: saved.status === 201 }, "VNPAY"));
+  const receipt = saved.cookies.get(checkoutReceiptCookie(orderId));
+  if (receipt) response.cookies.set(receipt);
   response.cookies.set(bankCheckoutCookie, JSON.stringify({ checkoutKey, orderId }), {
     path: `/${locale}/checkout`,
     maxAge: 300,

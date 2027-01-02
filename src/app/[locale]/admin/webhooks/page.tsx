@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SwiftHubToken } from "./swifthub-token";
 import type { OrderWebhookSettings, OrderWebhookTestResult } from "@/lib/order-webhook-settings";
 
 const endpoint = "/api/admin/webhooks";
@@ -132,6 +133,7 @@ export default function WebhooksPage() {
         <h1 className="mb-1 font-sans text-2xl font-semibold">{t("title")}</h1>
         <p className="text-sm text-muted-foreground">{t("description")}</p>
       </header>
+      <SwiftHubToken />
       {saved && <p role="status" className="text-sm font-medium text-primary">{t("saved")}</p>}
       {settings.data ? (
         <WebhookForm key={JSON.stringify(settings.data)} settings={settings.data}

@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { vietQrAppId, vietQrAppPlatform } from "@/lib/vietqr-bank-apps";
+import { checkoutPaymentPath } from "@/lib/checkout-confirmation";
+
+export { checkoutPaymentPath };
 
 export const vietQrCheckoutKeyStorage = "auria-vietqr-checkout-key";
 export const bankCheckoutCookie = "auria-bank-checkout-result";
@@ -16,12 +19,6 @@ export const bankCheckoutReceiptSchema = z.object({
   checkoutKey: z.string().regex(/^[a-f0-9]{32}$/),
   orderId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
 });
-
-export function checkoutPaymentPath(locale: string, orderId: string, resumed = false) {
-  const params = new URLSearchParams({ paymentOrder: orderId });
-  if (resumed) params.set("resumed", "1");
-  return `/${locale}/checkout?${params}`;
-}
 
 export function resolveBankAppReturn(saved: string | undefined) {
   const match = /^(vi|en|th):([A-Za-z0-9_-]{1,128})$/.exec(saved ?? "");

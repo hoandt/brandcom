@@ -11,8 +11,10 @@ import { cn, formatPrice } from "@/lib/utils";
 import { PaymentSupportButton } from "./payment-support-button";
 import { VietQrPayment, VietQrPaymentSkeleton } from "./vietqr-payment";
 import { VietQrPaidReceipt } from "./vietqr-paid-receipt";
+import { useBankCheckoutRecovery } from "./use-bank-checkout-recovery";
 
 export function CheckoutVietQrOrder({ id, resumed = false }: { id: string; resumed?: boolean }) {
+  useBankCheckoutRecovery(id);
   const t = useTranslations("Checkout");
   const account = useTranslations("Account");
   const locale = useLocale();

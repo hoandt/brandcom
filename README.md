@@ -328,6 +328,10 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
+## SwiftHub Affiliate
+
+The Auria storefront loads the SwiftHub website tag, and new orders use `/vi/checkout/thank-you?orderNumber=…` for Vietnamese purchase recognition. Generate the read-only `orders:read` token under **Admin → Webhooks**. Configure the lookup URL as `https://auria.fit/api/orders/{orderId}`. SwiftHub sends `Authorization: Bearer <token>` and receives a merchandise-only snapshot for an order with an original SwiftHub click. [Configuration and status mapping](docs/openapi-orders.md#swifthub-affiliate-order-lookup)
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.

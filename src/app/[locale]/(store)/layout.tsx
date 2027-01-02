@@ -2,6 +2,7 @@ import { Navbar } from "@/components/storefront/navbar"
 import { Topbar } from "@/components/storefront/topbar"
 import { Footer } from "@/components/storefront/footer"
 import { ZaloChatWidget } from "@/components/storefront/zalo-chat-widget"
+import { swiftHubEnabled, swiftHubScript } from "@/lib/swifthub-affiliate"
 import { CartDrawerProvider } from "@/components/store/cart-drawer-context"
 import { getLocale } from "next-intl/server"
 import { cookies } from "next/headers"
@@ -36,6 +37,7 @@ export default async function StoreLayout({
         <main className="flex-1">{children}</main>
       </CartDrawerProvider>
       <Footer locale={locale} dynamicFooter={footerData} logoUrl={logoUrl} />
+      {swiftHubEnabled && <script defer src={swiftHubScript} />}
       <ZaloChatWidget locale={locale} />
     </div>
   )
