@@ -12,6 +12,7 @@ import { addressBookQueryOptions, checkoutLocationFromAddress, saveAddress, upda
 import { ProductDeliveryDetails, ProductPurchaseAssurances } from "@/components/store/product-purchase-benefits";
 import { productActivityQueryOptions } from "@/components/storefront/product-urgency";
 import { Button } from "@/components/ui/button";
+import { formatVietnamesePhone } from "@/lib/auth/phone-otp";
 import { GRAB_CARRIER } from "@/lib/shipping/carrier-availability";
 import { getCheckoutCarriers, getVisibleShippingCarriers, shippingCarriersQueryOptions, type ShippingCarrier } from "@/lib/shipping/storefront-carriers";
 import { cn, formatPrice } from "@/lib/utils";
@@ -144,7 +145,8 @@ export function QuickOrderForm({
   const [carrierChoice, setCarrierChoice] = useState<{ provinceId: string; carrierId: string }>();
   const [pinEditor, setPinEditor] = useState<{ destination: string; carrierId?: string }>();
   const [payment, setPayment] = useState<QuickOrderPayment>("Cash on Delivery");
-  const [orderVerification, setOrderVerification] = useState<OrderVerification>();
+  const [verificationDialog, setVerificationDialog] = useState<{ request: OrderVerification; open: boolean }>();
+  const orderVerification = verificationDialog?.open ? verificationDialog.request : undefined;
   const [returningConfirmation, setReturningConfirmation] = useState<QuickOrderConfirmation>();
   const [confirmationMessage, setConfirmationMessage] = useState<"reviewOrder" | "totalChanged">();
   const [isResumingOrder, startOrderResume] = useTransition();
@@ -335,9 +337,10 @@ export function QuickOrderForm({
       return;
     }
 
-    const verification = { id, phone: selection.address.phone, orderKey: selection.orderKey };
+    const phone = formatVietnamesePhone(selection.address.phone.replace(/\D/g, ""));
+    const verification = { id, phone, orderKey: selection.orderKey };
     activeVerification.current = verification;
-    setOrderVerification(verification);
+    setVerificationDialog({ request: verification, open: true });
   }
 
   function closeOrderVerification(verification: OrderVerification) {
@@ -345,7 +348,7 @@ export function QuickOrderForm({
       activeVerification.current = null;
       clearQuickOrderConfirmation(verification.orderKey);
     }
-    setOrderVerification((current) => current === verification ? undefined : current);
+    setVerificationDialog((current) => current?.request === verification ? { ...current, open: false } : current);
   }
 
   function resumeVerifiedOrder(verification: OrderVerification) {
@@ -954,13 +957,13 @@ export function QuickOrderForm({
         </form>
       )}
 
-      {orderVerification && (
+      {verificationDialog && (
         <ZaloLoginDialog
-          key={orderVerification.id}
-          open
-          orderConfirmation={{ phone: orderVerification.phone }}
-          onOpenChange={(open) => { if (!open) closeOrderVerification(orderVerification); }}
-          onSuccess={() => resumeVerifiedOrder(orderVerification)}
+          key={verificationDialog.request.phone}
+          open={verificationDialog.open}
+          orderConfirmation={{ phone: verificationDialog.request.phone }}
+          onOpenChange={(open) => { if (!open) closeOrderVerification(verificationDialog.request); }}
+          onSuccess={() => resumeVerifiedOrder(verificationDialog.request)}
         />
       )}
 

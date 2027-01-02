@@ -49,17 +49,16 @@ export const useCartStore = create<CartState>()(
             i.variantId === variantId ? { ...i, quantity } : i
           ),
         })),
-      syncPrices: (prices) =>
-        set((state) => {
-          let changed = false;
-          const items = state.items.map((item) => {
-            const price = prices[item.variantId];
-            if (!Number.isFinite(price) || price < 0 || price === item.price) return item;
-            changed = true;
-            return { ...item, price };
-          });
-          return changed ? { items } : state;
-        }),
+      syncPrices: (prices) => {
+        let changed = false;
+        const items = get().items.map((item) => {
+          const price = prices[item.variantId];
+          if (!Number.isFinite(price) || price < 0 || price === item.price) return item;
+          changed = true;
+          return { ...item, price };
+        });
+        if (changed) set({ items });
+      },
       replaceOne: (oldVariantId, replacement, maxQuantity) => {
         if (oldVariantId === replacement.variantId) return false;
         const { items } = get();
@@ -81,6 +80,10 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: brandConfig.cartStorageKey,
+      merge: (persisted, current) => ({
+        ...current,
+        items: (persisted as Pick<CartState, 'items'> | undefined)?.items ?? [],
+      }),
     }
   )
 );

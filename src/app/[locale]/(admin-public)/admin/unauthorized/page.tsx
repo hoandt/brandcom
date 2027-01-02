@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect } from "react";
-import { signOutAndClearCart } from "@/lib/auth/client-sign-out";
+import { signOut } from "next-auth/react";
 import { useLocale } from "next-intl";
 import { Loader2 } from "lucide-react";
 
@@ -10,7 +10,7 @@ export default function AdminUnauthorizedPage() {
 
   useEffect(() => {
     // Automatically log out non-admin user when trying to access admin
-    void signOutAndClearCart({ callbackUrl: `/${locale}/admin/login` });
+    void signOut({ callbackUrl: `/${locale}/admin/login` });
   }, [locale]);
 
   return (

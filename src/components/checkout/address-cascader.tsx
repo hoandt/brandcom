@@ -50,7 +50,7 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
 
   const [activeTab, setActiveTab] = useState<"province" | "child">("province");
   const [searchQuery, setSearchQuery] = useState("");
-  const popupRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const [tempProvince, setTempProvince] = useState<Location | undefined>(value?.province);
@@ -62,6 +62,7 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
     setActiveTab(tab);
     setSearchQuery("");
     if (listRef.current) listRef.current.scrollTop = 0;
+    searchRef.current?.focus({ preventScroll: true });
   }
 
   function changeOpen(nextOpen: boolean) {
@@ -97,7 +98,6 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
   });
 
   const handleProvinceSelect = (province: Location) => {
-    popupRef.current?.focus({ preventScroll: true });
     setTempProvince(province);
     setTempChild(undefined);
     changeTab("child");
@@ -147,7 +147,7 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
         )}
       </PopoverTrigger>
       <PopoverContent
-        ref={popupRef}
+        initialFocus={searchRef}
         positionMethod="fixed"
         align="start"
         className={cn("w-[340px] max-w-(--available-width) max-h-(--available-height) p-0 gap-0 border-0 ring-1 ring-black/5 dark:ring-white/10 shadow-2xl overflow-hidden bg-background", square ? "rounded-none" : "rounded-2xl")}
@@ -184,6 +184,7 @@ export function AddressCascader({ value, onChange, error, square = false }: Addr
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <input
+              ref={searchRef}
               type="text"
               placeholder="Tìm kiếm..."
               value={searchQuery}

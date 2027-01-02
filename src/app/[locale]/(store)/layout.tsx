@@ -32,7 +32,7 @@ export default async function StoreLayout({
   return (
     <div data-storefront-layout className="flex min-h-screen flex-col">
       <Topbar data={topbarData} initialDismissedUntil={topbarDismissedUntil} />
-      <CartDrawerProvider>
+      <CartDrawerProvider userId={session?.user?.id}>
         <Navbar session={session} dynamicMenu={mainMenu} logoUrl={logoUrl} />
         <main className="flex-1">{children}</main>
       </CartDrawerProvider>

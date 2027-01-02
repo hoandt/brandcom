@@ -97,36 +97,47 @@ export function ZaloLoginDialog({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loginMode, setLoginMode] = useState<"zalo" | "password">("zalo");
-  const [resendSeconds, setResendSeconds] = useState(0);
+  const [resendAt, setResendAt] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const resendSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
+  const waitingToResend = resendSeconds > 0;
   const pendingAuthCompleteRef = useRef(false);
-  const sentOnOpen = useRef(false);
+  const wasOpen = useRef(false);
   const isPhoneValid = isValidVietnamesePhone(phone);
 
   const finishLogin = async () => {
     pendingAuthCompleteRef.current = false;
     await onSuccess?.();
+    resetDialog();
     onOpenChange(false);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && verifyAccountPhone && verifyOtpMutation.isPending) return;
-    if (!nextOpen && pendingAuthCompleteRef.current) {
-      void finishLogin();
-      return;
+    if (!nextOpen) {
+      if (verifyOtpMutation.isPending || savePasswordMutation.isPending) return;
+      if (pendingAuthCompleteRef.current) {
+        void finishLogin();
+        return;
+      }
+      if (step === "otp") {
+        setOtp("");
+        verifyOtpMutation.reset();
+      } else {
+        resetDialog();
+      }
     }
     onOpenChange(nextOpen);
   };
 
   useEffect(() => {
-    if (resendSeconds <= 0) return;
-    const timer = window.setInterval(() => {
-      setResendSeconds((value) => Math.max(0, value - 1));
-    }, 1000);
+    if (!open || !waitingToResend) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [resendSeconds]);
+  }, [open, waitingToResend]);
 
-  useEffect(() => {
-    if (open) return;
+  function resetDialog() {
     setStep(sendOnOpen ? "otp" : "phone");
     setPhone(initialPhone);
     setOtp("");
@@ -135,10 +146,11 @@ export function ZaloLoginDialog({
     setShowPassword(false);
     setShowConfirmPassword(false);
     setLoginMode("zalo");
-    setResendSeconds(0);
-    pendingAuthCompleteRef.current = false;
-    sentOnOpen.current = false;
-  }, [initialPhone, open, sendOnOpen]);
+    setResendAt(0);
+    sendOtpMutation.reset();
+    verifyOtpMutation.reset();
+    savePasswordMutation.reset();
+  }
 
   const sendOtpMutation = useMutation({
     mutationFn: async (requestedPhone: string) => {
@@ -148,25 +160,29 @@ export function ZaloLoginDialog({
 
       if (!result.success || !result.data) {
         if (result.retryAfterSeconds) {
-          setResendSeconds(result.retryAfterSeconds);
+          setResendAt(Date.now() + result.retryAfterSeconds * 1000);
         }
         throw new ZaloLoginError(result.code || "OTP_DELIVERY_UNAVAILABLE");
       }
 
-      return result.data;
+      return { ...result.data, expiresAt: Date.now() + result.data.expiresInSeconds * 1000 };
     },
     onSuccess: (data) => {
       setPhone(data.phone);
-      setResendSeconds(data.resendAfterSeconds);
+      setResendAt(Date.now() + data.resendAfterSeconds * 1000);
     },
   });
 
-  const sendOtp = sendOtpMutation.mutate;
+  const { mutate: sendOtp, data: delivery, isIdle: hasNotSent } = sendOtpMutation;
   useEffect(() => {
-    if (!open || !sendOnOpen || sentOnOpen.current) return;
-    sentOnOpen.current = true;
-    sendOtp(initialPhone);
-  }, [initialPhone, open, sendOnOpen, sendOtp]);
+    const opening = open && !wasOpen.current;
+    wasOpen.current = open;
+    if (!opening || step !== "otp") return;
+    const time = Date.now();
+    const expired = delivery && delivery.expiresAt <= time;
+    if (sendOnOpen && (hasNotSent || (expired && resendAt <= time))) sendOtp(phone);
+    if (!sendOnOpen && expired) setStep("phone");
+  }, [open, step, sendOnOpen, hasNotSent, delivery, resendAt, sendOtp, phone]);
 
   const verifyOtpMutation = useMutation({
     mutationFn: async () => {
@@ -217,7 +233,7 @@ export function ZaloLoginDialog({
   const currentError =
     step === "password"
       ? savePasswordMutation.error
-      : sendOtpMutation.error || verifyOtpMutation.error;
+      : verifyOtpMutation.error || sendOtpMutation.error;
   const errorCode =
     currentError instanceof ZaloLoginError
       ? currentError.code
@@ -230,7 +246,7 @@ export function ZaloLoginDialog({
       : t("errors.UNKNOWN")
     : null;
   const canVerifyOtp =
-    otp.length === 6 && sendOtpMutation.isSuccess && !verifyOtpMutation.isPending;
+    isPhoneValid && otp.length === 6 && !sendOtpMutation.isPending && !verifyOtpMutation.isPending;
 
   const submitPhone = (event: React.FormEvent) => {
     event.preventDefault();
@@ -264,6 +280,7 @@ export function ZaloLoginDialog({
   const changeOtpPhone = () => {
     setStep("phone");
     setOtp("");
+    setResendAt(0);
     sendOtpMutation.reset();
     verifyOtpMutation.reset();
   };
@@ -465,7 +482,7 @@ export function ZaloLoginDialog({
                 label={t("otpLabel")}
                 placeholder={t("otpPlaceholder")}
                 invalid={verifyOtpMutation.isError}
-                disabled={verifyOtpMutation.isPending || sendOtpMutation.isError}
+                disabled={verifyOtpMutation.isPending}
               />
 
               {errorMessage && (
